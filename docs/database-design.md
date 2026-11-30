@@ -446,6 +446,27 @@ one before `reverts/20261113090000_grade_scale_2026_11.sql`, which inserts bands
 in the sheet. If per-session attendance is later required, add `participation_records
 (enrollment_id, session_date, status)` and a documented formula producing the PARTICIPATION mark.
 
+### generation_chats, chat_link_codes, chat_notifications (migration `20261124120000_group_chat_notices`)
+
+Telegram group notices (docs/plan-group-chat-notifications.md). Enums `ChatLinkStatus` (LINKED,
+BROKEN), `ChatNotificationKind` (TERM_RELEASED, TERM_UPDATED, TEST), `ChatNotificationStatus`
+(PENDING, SENDING, SENT, FAILED, SKIPPED).
+
+- `generation_chats`: one per generation (`generation_id` unique), `chat_id` text unique (CHECK
+  numeric), `status`, `broken_reason` (only when BROKEN), `enabled` (default false), `verified_at`
+  (a test message succeeded), `linked_at`, `linked_by_code_id` (no FK), `last_sent_at`,
+  `last_error_code`, `last_error_at`. Configuration: unlinking deletes the row (audited).
+- `chat_link_codes`: `generation_id`, `code_hash` (SHA-256 hex of the normalized code, unique,
+  CHECK 64 hex), `expires_at` (> `created_at`), `used_at`, `revoked_at`, `created_by_id` (no FK).
+  The code itself is never stored. Index `(generation_id, created_at DESC)`.
+- `chat_notifications`: `generation_id`, `term_id` (FK, RESTRICT; required for TERM_*, null for
+  TEST), `kind`, `status`, `dedupe_key` unique, `requested_by_id` (no FK), `chat_id` and `text`
+  (as sent), `attempts` (≥ 0), `external_message_id`, `reason`, `created_at`, `sent_at` (required
+  when SENT). Indexes `(generation_id, created_at DESC)`, `(term_id, created_at DESC)`,
+  `(status, created_at)`. Kept as history.
+
+The app role gets the tables through the default privileges of `20261118120000_app_role`.
+
 ## Roles (migration `20261118120000_app_role`)
 
 | Role                                                          | Used by                                                                  | Rights                                                                                                                                                                                                       |

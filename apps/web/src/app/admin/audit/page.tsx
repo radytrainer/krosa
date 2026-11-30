@@ -31,6 +31,8 @@ const ACTION_GROUPS = [
   ['sync.', 'Synchronization'],
   ['mapping.', 'Tab mappings'],
   ['term.', 'Term release'],
+  ['group_chat.', 'Telegram group'],
+  ['notification.', 'Telegram notices'],
   ['scheme.', 'Grading schemes'],
   ['admin.', 'Administrators'],
 ] as const;

@@ -3,8 +3,9 @@ import {
   ConflictException,
   NotFoundException,
   ServiceUnavailableException,
+  type ArgumentsHost,
 } from '@nestjs/common';
-import { toErrorEnvelope } from './http-exception.filter.js';
+import { HttpExceptionFilter, toErrorEnvelope } from './http-exception.filter.js';
 
 describe('toErrorEnvelope', () => {
   it('maps a plain HttpException to a default code', () => {
@@ -87,5 +88,60 @@ describe('toErrorEnvelope, errors from outside Nest', () => {
 
   it('stays an opaque 500 for anything else', () => {
     expect(toErrorEnvelope(new Error('boom')).status).toBe(500);
+  });
+});
+
+function hostFor(req: object, res: object): ArgumentsHost {
+  return {
+    switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
+  } as unknown as ArgumentsHost;
+}
+
+describe('HttpExceptionFilter logging', () => {
+  it('logs the original error with the request id at error level, then answers opaquely', () => {
+    const errorLog = vi.fn();
+    const req = { id: 'req-abc', log: { error: errorLog } };
+    const json = vi.fn();
+    const status = vi.fn(() => ({ json }));
+    const res = { headersSent: false, status };
+
+    new HttpExceptionFilter().catch(new Error('boom-secret'), hostFor(req, res));
+
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    const [payload, message] = errorLog.mock.calls[0]!;
+    expect(payload).toMatchObject({
+      requestId: 'req-abc',
+      error: {
+        name: 'Error',
+        message: 'boom-secret',
+        stack: expect.stringContaining('boom-secret'),
+      },
+    });
+    expect(message).toBe('Unhandled exception');
+    expect(status).toHaveBeenCalledWith(500);
+    const body = json.mock.calls[0]![0];
+    expect(body).toEqual({
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'An unexpected error occurred',
+        requestId: 'req-abc',
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain('boom-secret');
+  });
+
+  it('falls back to the Nest logger when pino-http has not attached req.log', () => {
+    const filter = new HttpExceptionFilter();
+    const logger = (filter as unknown as { logger: { error: (...args: unknown[]) => void } })
+      .logger;
+    const logSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const json = vi.fn();
+    const status = vi.fn(() => ({ json }));
+
+    filter.catch(new Error('boom'), hostFor({ id: 'req-1' }, { headersSent: false, status }));
+
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[requestId=req-1]'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    logSpy.mockRestore();
   });
 });

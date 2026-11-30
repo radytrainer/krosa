@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testAdminPassword, testSecret } from './credentials.js';
+import { TELEGRAM } from './telegram.js';
 
 /** Repository root (this file is e2e/support/stack.ts). */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -48,6 +49,10 @@ export function serviceEnv(): NodeJS.ProcessEnv {
     ACCESS_TOKEN_TTL_SECONDS: process.env['E2E_ACCESS_TOKEN_TTL_SECONDS'] ?? '900',
     // Serve the fixture workbook; takes precedence over any Google credentials in .env.
     SHEETS_TEST_MODE: 'fixtures',
+    // Telegram group notices: the bot username only. The token and the fake server's address go
+    // to the worker alone (global-setup.ts), as in production.
+    TELEGRAM_BOT_USERNAME: TELEGRAM.botUsername,
+    TELEGRAM_BOT_TOKEN: '', // never one from .env
   };
 }
 

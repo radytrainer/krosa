@@ -47,7 +47,13 @@ export class SheetsSourcesController {
   @Post('sources/release')
   @HttpCode(HttpStatus.OK)
   setRelease(@Body() dto: SetSourceReleaseDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
-    return this.release.setReleased(dto.sourceIds, dto.visible, user, requestMeta(req));
+    return this.release.setReleased(
+      dto.sourceIds,
+      dto.visible,
+      user,
+      requestMeta(req),
+      dto.notifyGroup ?? false,
+    );
   }
 
   /** The email administrators must share spreadsheets with (Viewer access). */

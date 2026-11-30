@@ -173,6 +173,79 @@ Signs: the disk check fails (healthchecks.io email, `journalctl -u ssrs-disk`), 
 6. Still full: grow the volume (EC2 → Volumes → Modify → larger size), then on the server
    `growpart /dev/nvme0n1 1 && resize2fs /dev/nvme0n1p1` (check the device with `lsblk`).
 
+## Service worker
+
+The web app installs a service worker (`apps/web/public/sw.js`) so it can be added to a phone's
+home screen and shows an offline page. It caches only the build's static files, the icons and
+`/offline.html`. It never stores pages, `/api/*` responses or user data. Signing out, an idle
+sign-out and "signed in elsewhere" clear its caches.
+
+**New release:** nothing to do. Each build registers `/sw.js?v=<build id>`, and `/sw.js` is served
+with `Cache-Control: no-cache`. A browser's next visit installs the new worker, which takes over
+at once and deletes the previous build's cache.
+
+**Kill switch** (a broken worker sticks, pages fail to load or show old files):
+
+1. Replace the whole of `apps/web/public/sw.js` with:
+
+   ```js
+   // Kill switch: removes this service worker and every cache. It handles no requests, so pages
+   // load straight from the network; it never reloads them (no loop if step 2 is missed).
+   self.addEventListener('install', () => self.skipWaiting());
+   self.addEventListener('activate', (event) => {
+     event.waitUntil(
+       (async () => {
+         for (const key of await caches.keys()) await caches.delete(key);
+         await self.registration.unregister();
+       })(),
+     );
+   });
+   ```
+
+2. In `apps/web/src/lib/pwa.ts`, set `SERVICE_WORKER_ENABLED = false`. Pages then unregister the
+   worker and clear its caches instead of registering it. Ship steps 1 and 2 **in the same
+   deploy**: with step 1 alone, each page load registers the kill switch again (harmless, but
+   wasted work).
+3. Deploy as usual. Browsers check `/sw.js` on their next visit (it is never served from a cache),
+   get the kill switch, and drop the worker. No one needs to clear anything by hand.
+4. Leave both in place for at least two weeks, so that rarely used browsers get the kill switch.
+   Then fix the worker, restore `sw.js` and the flag, and deploy again.
+
+To check one browser: DevTools → Application → Service workers (should be empty after the kill
+switch) and Cache storage (no `krosa-static-*` caches).
+
+## Replace the Telegram bot
+
+Group notices (docs/plan-group-chat-notifications.md) use one Telegram bot. Its username and token
+are configuration only, so moving from the test bot to a PNC-owned bot needs no code change. The
+token is a secret: it lives only in the worker's environment, never in the database, the UI, logs,
+a chat message or a command argument.
+
+1. **Create the bot.** In Telegram, talk to `@BotFather`: `/newbot`, choose a name and a username
+   ending in `bot`. Keep **privacy mode on** (the default; `/setprivacy` → Enable): the bot then
+   only receives commands addressed to it and service messages. Do not add a webhook.
+2. **Set the configuration** in the server's env file (`/etc/ssrs/app.env`; with Compose,
+   `/opt/ssrs/.env`), with `nano`, never by pasting the token in a command:
+   - `TELEGRAM_BOT_TOKEN=<token from BotFather>` (worker only),
+   - `TELEGRAM_BOT_USERNAME=<username without @>` (worker and API),
+   - `WEB_ORIGIN=https://<public host>` must be set for the worker (notice links),
+   - leave `TELEGRAM_API_BASE` unset (the worker refuses any other value in production).
+   Store the token in the school's password manager.
+3. **Restart the worker and the API** so both read the new values (native beta:
+   `sudo systemctl restart ssrs-worker ssrs-api`). In the worker log, check
+   `Telegram poller lock acquired` and no `TELEGRAM_BOT_USERNAME is not the bot of
+   TELEGRAM_BOT_TOKEN`; a username that does not match the token stops polling.
+4. **Re-link every group.** Links made with the old bot do not move: for each generation, open
+   **Group chat** → **Link a group**, add the new bot to the group, and type the shown
+   `/link@<new bot> CODE` there within 10 minutes. Every re-linked group, the same one included,
+   starts off and unverified: send a test message from the card, then turn the group on.
+5. **Remove the old bot.** Remove it from every group (or in BotFather `/revoke` its token, then
+   `/deletebot`). Notices still queued for the old bot fail or are skipped; they are never resent
+   by the new one.
+
+Turning notices off entirely: blank `TELEGRAM_BOT_TOKEN` and restart the worker. The poller stops,
+and any queued notice is marked skipped (`NOT_CONFIGURED`).
+
 ## Server lost
 
 Launch a new instance (checklist steps 6, 11–16) and move the Elastic IP to it (EC2 → Elastic IPs

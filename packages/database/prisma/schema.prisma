@@ -85,18 +85,18 @@ model User {
 }
 
 model AuthSession {
-  id           String               @id @default(uuid(7)) @db.Uuid
-  userId       String               @map("user_id") @db.Uuid
-  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  lastUsedAt   DateTime             @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  id             String               @id @default(uuid(7)) @db.Uuid
+  userId         String               @map("user_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt     DateTime             @default(now()) @map("last_used_at") @db.Timestamptz(3)
   /// Last user activity: set at login and by POST /auth/heartbeat only (decisions.md SR2).
-  lastActivityAt DateTime           @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  lastActivityAt DateTime             @default(now()) @map("last_activity_at") @db.Timestamptz(3)
   /// Absolute lifetime; refresh never extends it.
-  expiresAt    DateTime             @map("expires_at") @db.Timestamptz(3)
-  revokedAt    DateTime?            @map("revoked_at") @db.Timestamptz(3)
-  revokeReason SessionRevokeReason? @map("revoke_reason")
-  ip           String?
-  userAgent    String?              @map("user_agent")
+  expiresAt      DateTime             @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime?            @map("revoked_at") @db.Timestamptz(3)
+  revokeReason   SessionRevokeReason? @map("revoke_reason")
+  ip             String?
+  userAgent      String?              @map("user_agent")
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
@@ -151,6 +151,9 @@ model Generation {
   students   Student[]
   syncJobs   SyncJob[]
   gradeScale GradeScale?
+  chat       GenerationChat?
+  chatCodes  ChatLinkCode[]
+  notices    ChatNotification[]
 
   @@map("generations")
 }
@@ -173,6 +176,7 @@ model Term {
   programs      TermProgram[]
   studentTerms  StudentTerm[]
   studentIssues StudentTermIssue[]
+  notices       ChatNotification[]
 
   @@unique([generationId, number])
   /// Target of the composite FK that keeps course_offerings.generation_id consistent.
@@ -1022,4 +1026,101 @@ model AuditLog {
   @@index([actorUserId, createdAt(sort: Desc)])
   @@index([action, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Group chat notices (docs/plan-group-chat-notifications.md)
+// ---------------------------------------------------------------------------------------------
+
+enum ChatLinkStatus {
+  LINKED
+  BROKEN
+}
+
+enum ChatNotificationKind {
+  TERM_RELEASED
+  TERM_UPDATED
+  TERM_HIDDEN
+  TEST
+}
+
+enum ChatNotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// One Telegram group per generation. Configuration: unlinking deletes the row (audited).
+model GenerationChat {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  generationId   String         @unique @map("generation_id") @db.Uuid
+  /// Telegram chat id as text, e.g. "-1001234567890". Never returned to the web.
+  chatId         String         @unique @map("chat_id")
+  status         ChatLinkStatus @default(LINKED)
+  brokenReason   String?        @map("broken_reason")
+  /// Off until an admin turns it on; can only be turned on once verified.
+  enabled        Boolean        @default(false)
+  /// Set when a test message succeeds.
+  verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(3)
+  linkedAt       DateTime       @map("linked_at") @db.Timestamptz(3)
+  /// The link code that linked this chat (no foreign key).
+  linkedByCodeId String?        @map("linked_by_code_id") @db.Uuid
+  lastSentAt     DateTime?      @map("last_sent_at") @db.Timestamptz(3)
+  lastErrorCode  String?        @map("last_error_code")
+  lastErrorAt    DateTime?      @map("last_error_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  generation Generation @relation(fields: [generationId], references: [id])
+
+  @@map("generation_chats")
+}
+
+/// One-time link codes. Only the SHA-256 hash of the normalized code is stored.
+model ChatLinkCode {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  generationId String    @map("generation_id") @db.Uuid
+  /// sha256 hex of the normalized code.
+  codeHash     String    @unique @map("code_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// No foreign key (like audit_logs): the admin's account may be deleted.
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  generation Generation @relation(fields: [generationId], references: [id])
+
+  @@index([generationId, createdAt(sort: Desc)])
+  @@map("chat_link_codes")
+}
+
+/// A notice to a generation's group (release, update or test). Kept as history.
+model ChatNotification {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  generationId      String                 @map("generation_id") @db.Uuid
+  termId            String?                @map("term_id") @db.Uuid
+  kind              ChatNotificationKind
+  status            ChatNotificationStatus @default(PENDING)
+  dedupeKey         String                 @unique @map("dedupe_key")
+  /// No foreign key (like audit_logs).
+  requestedById     String?                @map("requested_by_id") @db.Uuid
+  /// The chat id and text actually sent (set when sent).
+  chatId            String?                @map("chat_id")
+  text              String?
+  attempts          Int                    @default(0)
+  externalMessageId String?                @map("external_message_id")
+  reason            String?
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt            DateTime?              @map("sent_at") @db.Timestamptz(3)
+
+  generation Generation @relation(fields: [generationId], references: [id])
+  term       Term?      @relation(fields: [termId], references: [id], onDelete: Restrict)
+
+  @@index([generationId, createdAt(sort: Desc)])
+  @@index([termId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@map("chat_notifications")
 }

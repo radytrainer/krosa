@@ -87,4 +87,13 @@ export class ReleaseTermDto {
   @ApiProperty({ description: 'true shows the term to students, false hides it again' })
   @IsBoolean()
   visible!: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      "Post a notice to the generation's Telegram group: on release, when this makes the whole term released; on hide, when the term was fully released before",
+  })
+  @IsOptional()
+  @IsBoolean()
+  notifyGroup?: boolean;
 }

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors, onSubmit } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
@@ -19,10 +19,13 @@ import { StatusPill } from '@/components/app/status';
 import { PageSkeleton, useLoading } from '@/components/app/loading';
 import { ErrorState } from '@/components/app/states';
 import { TermSheet } from '@/components/admin/term-sheet';
+import { GroupChatCard } from '@/components/admin/group-chat-card';
 import { SyncPlanButton } from '@/components/admin/sync-confirm';
+import { TermNoticeButton } from '@/components/admin/term-notice';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -33,6 +36,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -46,7 +50,7 @@ import { apiFetch, errorCode } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { requestAutoDetect } from '@/lib/auto-detect';
 import { json, useApi, useApiMutation, useFreshApi } from '@/lib/query';
-import type { GenerationDetail, Source, Term, TermDetail } from '@/lib/types';
+import type { GenerationDetail, NoticeOutcome, Source, Term, TermDetail } from '@/lib/types';
 
 function DatesFields({
   start,
@@ -313,18 +317,47 @@ function ConnectWorkbookDialog({
   );
 }
 
-function ReleaseButton({ term, disabled }: { term: TermDetail; disabled: boolean }) {
+function ReleaseButton({
+  term,
+  disabled,
+  groupActive,
+}: {
+  term: TermDetail;
+  disabled: boolean;
+  groupActive: boolean;
+}) {
   const released = term.subjects > 0 && term.visibleSubjects === term.subjects;
+  const [notify, setNotify] = useState(true);
+  const notifyId = useId();
+  // Hide notice: offered only when hiding a fully released term (the Hide button
+  // shows only then) to an active group; unticked by default.
+  const [hideNotify, setHideNotify] = useState(false);
+  const hideNotifyId = useId();
   const release = useApiMutation(
-    (visible: boolean) =>
-      apiFetch<{ visible: boolean }>(`/admin/terms/${term.id}/release`, json({ visible })),
+    (body: { visible: boolean; notifyGroup?: boolean }) =>
+      apiFetch<{ visible: boolean; notice?: NoticeOutcome }>(
+        `/admin/terms/${term.id}/release`,
+        json(body),
+      ),
     {
       success: (r) =>
-        r.visible ? `${term.name} released to students.` : `${term.name} hidden from students.`,
+        !r.visible
+          ? r.notice === 'QUEUED'
+            ? `${term.name} hidden from students. Notice queued.`
+            : r.notice === 'NOT_SENT'
+              ? `${term.name} hidden from students. The group notice was not sent (one was sent in the last 10 minutes, or the group is off).`
+              : `${term.name} hidden from students.`
+          : r.notice === 'QUEUED'
+            ? `${term.name} released to students. Notice queued.`
+            : r.notice === 'NOT_SENT'
+              ? `${term.name} released to students. The group notice was not sent (one notice per term per hour, and only to an active group).`
+              : `${term.name} released to students.`,
       invalidate: ['/admin/generations', '/admin/dashboard'],
     },
   );
   if (term.subjects === 0) return null;
+  // Shown only when this release makes the whole term released (plan N2).
+  const offerNotice = groupActive && !released;
   return released ? (
     <Confirm
       trigger={
@@ -335,8 +368,36 @@ function ReleaseButton({ term, disabled }: { term: TermDetail; disabled: boolean
       title={`Hide ${term.name} from students?`}
       description="Students stop seeing the scores of this term until you release it again. Nothing is deleted."
       confirmLabel="Hide scores"
-      onConfirm={() => release.mutateAsync(false)}
-    />
+      // Unticked by default every time the dialog opens.
+      onOpenChange={(open) => {
+        if (open) setHideNotify(false);
+      }}
+      onConfirm={() =>
+        release.mutateAsync(
+          groupActive ? { visible: false, notifyGroup: hideNotify } : { visible: false },
+        )
+      }
+    >
+      {groupActive ? (
+        <div className="flex items-start gap-2 text-left" data-slot="notify-group">
+          <Checkbox
+            id={hideNotifyId}
+            checked={hideNotify}
+            disabled={release.isPending}
+            onCheckedChange={(value) => setHideNotify(value === true)}
+          />
+          <div className="grid gap-1">
+            <Label htmlFor={hideNotifyId} className="font-normal">
+              Notify the Telegram group
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              A short notice that {term.name} results are temporarily unavailable, without names or
+              marks. At most one per term every 10 minutes.
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </Confirm>
   ) : (
     <Confirm
       trigger={
@@ -347,8 +408,35 @@ function ReleaseButton({ term, disabled }: { term: TermDetail; disabled: boolean
       title={`Release ${term.name} to students?`}
       description={`Students will see their scores for all ${term.subjects} subjects of this term.`}
       confirmLabel="Release scores"
-      onConfirm={() => release.mutateAsync(true)}
-    />
+      // Ticked by default every time the dialog opens.
+      onOpenChange={(open) => {
+        if (open) setNotify(true);
+      }}
+      onConfirm={() =>
+        release.mutateAsync(
+          offerNotice ? { visible: true, notifyGroup: notify } : { visible: true },
+        )
+      }
+    >
+      {offerNotice ? (
+        <div className="flex items-start gap-2 text-left" data-slot="notify-group">
+          <Checkbox
+            id={notifyId}
+            checked={notify}
+            disabled={release.isPending}
+            onCheckedChange={(value) => setNotify(value === true)}
+          />
+          <div className="grid gap-1">
+            <Label htmlFor={notifyId} className="font-normal">
+              Notify the Telegram group
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              A short notice that {term.name} results are available, without names or marks.
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </Confirm>
   );
 }
 
@@ -589,7 +677,19 @@ export default function GenerationDetailPage() {
                             >
                               Classes and students
                             </Link>
-                            <ReleaseButton term={t} disabled={archived} />
+                            {g.groupActive && t.subjects > 0 && t.visibleSubjects === t.subjects ? (
+                              <TermNoticeButton
+                                term={t}
+                                generationId={g.id}
+                                generationName={g.name}
+                                disabled={archived}
+                              />
+                            ) : null}
+                            <ReleaseButton
+                              term={t}
+                              disabled={archived}
+                              groupActive={g.groupActive === true}
+                            />
                             <EditTermDialog term={t} disabled={archived} generationId={g.id} />
                           </span>
                         </TableCell>
@@ -601,6 +701,8 @@ export default function GenerationDetailPage() {
             </div>
           </Section>
         </div>
+
+        <GroupChatCard generationId={g.id} generationName={g.name} />
       </div>
     </>
   );

@@ -14,6 +14,7 @@ import {
   start,
   waitForUrl,
 } from './support/stack.js';
+import { TELEGRAM, TELEGRAM_API_BASE, startFakeTelegram } from './support/telegram.js';
 
 export const PIDS_FILE = path.join(ROOT, 'e2e', 'test-results', 'pids.json');
 
@@ -22,11 +23,13 @@ export const PIDS_FILE = path.join(ROOT, 'e2e', 'test-results', 'pids.json');
  * the Google Sheets fixture (SHEETS_TEST_MODE=fixtures). Starts from an empty, migrated database
  * and one administrator created through the real CLI.
  */
-export default async function globalSetup(): Promise<void> {
+export default async function globalSetup(): Promise<() => Promise<void>> {
   loadRootEnv();
   requireBuilt();
   await assertPortFree(E2E.apiPort);
   await assertPortFree(E2E.webPort);
+  await assertPortFree(TELEGRAM.port);
+  await assertPortFree(TELEGRAM.controlPort);
 
   const env = serviceEnv();
   // Migrations and the role setup run as the owner; the services use env['DATABASE_URL'] (app role).
@@ -57,8 +60,15 @@ export default async function globalSetup(): Promise<void> {
   );
   if (admin.status !== 0) throw new Error(`create-admin failed: ${admin.stderr || admin.stdout}`);
 
+  // The fake Telegram server runs before the worker, which checks the bot with getMe at start.
+  const stopTelegram = await startFakeTelegram();
+
   const api = start('api', ['apps/api/dist/main.js'], env);
-  const worker = start('worker', ['apps/worker/dist/main.js'], env);
+  const worker = start('worker', ['apps/worker/dist/main.js'], {
+    ...env,
+    TELEGRAM_BOT_TOKEN: TELEGRAM.token,
+    TELEGRAM_API_BASE: TELEGRAM_API_BASE,
+  });
   const web = start(
     'web',
     [
@@ -74,4 +84,6 @@ export default async function globalSetup(): Promise<void> {
 
   await waitForUrl(`${API_URL}/api/v1/health/ready`);
   await waitForUrl(`${WEB_URL}/api/v1/health`);
+  // Playwright calls the returned function at teardown: it stops the fake Telegram server.
+  return stopTelegram;
 }

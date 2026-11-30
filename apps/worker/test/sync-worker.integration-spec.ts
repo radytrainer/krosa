@@ -33,6 +33,8 @@ function testEnv() {
     LOG_LEVEL: 'silent',
     DATABASE_URL: db,
     REDIS_URL: redis,
+    // Never reach Telegram from these tests, whatever the root .env says.
+    TELEGRAM_BOT_TOKEN: undefined,
   });
 }
 

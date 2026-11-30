@@ -7,6 +7,20 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-11-18_
 
+## Telegram group notices (2026-11-24, built, not deployed)
+
+Plan: `plan-group-chat-notifications.md`; decisions TG1–TG6. Uncommitted on `feature/pwa`.
+Migration `20261124120000_group_chat_notices` applied to `ssrs_test` only; `krosa_beta` and `ssrs`
+untouched. Team mode with task-reviewer and security-reviewer (PASS WITH FIXES, all fixed).
+
+| Check | Result |
+| ----- | ------ |
+| lint, typecheck, build | pass |
+| unit (`pnpm test`) | 523 pass |
+| integration | database 62, sync 63, worker 56 (+2 skipped), api 587: pass |
+| e2e (`E2E_CHANNEL=msedge`) | 71 pass, 11 skipped (session-rules specs, skipped before too); new `group-chat.spec.ts` 8/8 with a fake Telegram server |
+| Not covered by e2e | Sync Center tick box (API integration only); "Send release notice" after release-after-sync; the notice preview dialog |
+
 ## Phases
 
 | Phase                         | Status     | Notes                                                                                                                                                                                                      |

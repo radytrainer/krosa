@@ -9,6 +9,11 @@ import {
 import type { Request, Response } from 'express';
 import { reportError } from '@ssrs/shared/node';
 
+/** pino-http's request-scoped child logger (attached to the request as `req.log`). */
+interface PinoRequestLogger {
+  error(obj: Record<string, unknown>, msg?: string): void;
+}
+
 export interface ErrorDetail {
   field?: string;
   message: string;
@@ -194,15 +199,27 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
-    const req = ctx.getRequest<Request & { id?: unknown }>();
+    // pino-http attaches a request-scoped logger to `req.log`; using it keeps the original
+    // error next to pino's "failed with status code 500" line, with the same request id.
+    const req = ctx.getRequest<Request & { id?: unknown; log?: PinoRequestLogger }>();
     const res = ctx.getResponse<Response>();
     const requestId = typeof req.id === 'string' ? req.id : undefined;
 
     const { status, body } = toErrorEnvelope(exception, requestId);
     if (status >= 500) {
-      this.logger.error(
-        exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),
-      );
+      const error =
+        exception instanceof Error
+          ? {
+              name: exception.name,
+              message: exception.message,
+              stack: exception.stack ?? exception.message,
+            }
+          : { name: typeof exception, message: String(exception), stack: String(exception) };
+      if (req.log) {
+        req.log.error({ requestId, error }, 'Unhandled exception');
+      } else {
+        this.logger.error(`[requestId=${requestId ?? 'unknown'}] ${error.stack}`);
+      }
       // Expected dependency failures (503 from Google or the queue) are not bugs.
       if (!(exception instanceof HttpException) && status !== HttpStatus.SERVICE_UNAVAILABLE) {
         reportError(exception, { requestId });

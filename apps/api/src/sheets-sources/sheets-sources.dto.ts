@@ -83,6 +83,15 @@ export class SetSourceReleaseDto {
   @ApiProperty({ description: 'true releases, false hides' })
   @IsBoolean()
   visible!: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      "Post a notice to each generation's Telegram group: on release, for terms this makes fully released; on hide, for terms that were fully released before",
+  })
+  @IsOptional()
+  @IsBoolean()
+  notifyGroup?: boolean;
 }
 
 export class SourceReleaseQueryDto {

@@ -20,6 +20,7 @@ import {
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import { RateLimitedException } from '../common/rate-limited.exception.js';
 import type { RequestMeta } from '../common/request-meta.js';
+import { GroupChatService } from '../group-chat/group-chat.service.js';
 import { PrismaService } from '../infra/prisma.service.js';
 import {
   sourceReleaseViews,
@@ -133,6 +134,7 @@ export class SyncService {
     private readonly queue: SyncQueueService,
     private readonly audit: AuditService,
     private readonly limiter: RateLimiter,
+    private readonly groupChat: GroupChatService,
   ) {}
 
   async request(
@@ -200,7 +202,11 @@ export class SyncService {
   async plan(query: SyncPlanQueryDto): Promise<SourceReleaseView[]> {
     if (query.scope === 'TERM') {
       const sourceId = await this.termSource(query.generationId ?? '', query.termId ?? '');
-      return sourceReleaseViews(this.prisma.client, { id: sourceId });
+      return sourceReleaseViews(
+        this.prisma.client,
+        { id: sourceId },
+        { botConfigured: this.groupChat.botConfigured },
+      );
     }
     return sourceReleaseViews(
       this.prisma.client,
@@ -209,6 +215,7 @@ export class SyncService {
         generationId: query.generationId,
         termNumber: query.scope === 'ALL' ? query.termNumber : null,
       }),
+      { botConfigured: this.groupChat.botConfigured },
     );
   }
 
