@@ -808,7 +808,12 @@ describe('Term workbooks (integration)', () => {
       const released = await admin
         .post(`${V1}/terms/${termIds[1]}/release`, { visible: true })
         .expect(200);
-      expect(released.body).toEqual({ termId: termIds[1], visible: true, subjects: 1 });
+      expect(released.body).toEqual({
+        termId: termIds[1],
+        visible: true,
+        subjects: 1,
+        notice: null,
+      });
       expect(await ctx.prisma.auditLog.count({ where: { action: 'term.released' } })).toBe(1);
       // Every subject of the term: VISIBLE and marked as set by an admin; one audit entry.
       const offerings = await ctx.prisma.courseOffering.findMany({ where: { termId: termIds[1] } });

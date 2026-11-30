@@ -214,6 +214,38 @@ at once and deletes the previous build's cache.
 To check one browser: DevTools → Application → Service workers (should be empty after the kill
 switch) and Cache storage (no `krosa-static-*` caches).
 
+## Replace the Telegram bot
+
+Group notices (docs/plan-group-chat-notifications.md) use one Telegram bot. Its username and token
+are configuration only, so moving from the test bot to a PNC-owned bot needs no code change. The
+token is a secret: it lives only in the worker's environment, never in the database, the UI, logs,
+a chat message or a command argument.
+
+1. **Create the bot.** In Telegram, talk to `@BotFather`: `/newbot`, choose a name and a username
+   ending in `bot`. Keep **privacy mode on** (the default; `/setprivacy` → Enable): the bot then
+   only receives commands addressed to it and service messages. Do not add a webhook.
+2. **Set the configuration** in the server's env file (`/etc/ssrs/app.env`; with Compose,
+   `/opt/ssrs/.env`), with `nano`, never by pasting the token in a command:
+   - `TELEGRAM_BOT_TOKEN=<token from BotFather>` (worker only),
+   - `TELEGRAM_BOT_USERNAME=<username without @>` (worker and API),
+   - `WEB_ORIGIN=https://<public host>` must be set for the worker (notice links),
+   - leave `TELEGRAM_API_BASE` unset (the worker refuses any other value in production).
+   Store the token in the school's password manager.
+3. **Restart the worker and the API** so both read the new values (native beta:
+   `sudo systemctl restart ssrs-worker ssrs-api`). In the worker log, check
+   `Telegram poller lock acquired` and no `TELEGRAM_BOT_USERNAME is not the bot of
+   TELEGRAM_BOT_TOKEN`; a username that does not match the token stops polling.
+4. **Re-link every group.** Links made with the old bot do not move: for each generation, open
+   **Group chat** → **Link a group**, add the new bot to the group, and type the shown
+   `/link@<new bot> CODE` there within 10 minutes. Every re-linked group, the same one included,
+   starts off and unverified: send a test message from the card, then turn the group on.
+5. **Remove the old bot.** Remove it from every group (or in BotFather `/revoke` its token, then
+   `/deletebot`). Notices still queued for the old bot fail or are skipped; they are never resent
+   by the new one.
+
+Turning notices off entirely: blank `TELEGRAM_BOT_TOKEN` and restart the worker. The poller stops,
+and any queued notice is marked skipped (`NOT_CONFIGURED`).
+
 ## Server lost
 
 Launch a new instance (checklist steps 6, 11–16) and move the Elastic IP to it (EC2 → Elastic IPs

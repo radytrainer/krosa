@@ -5,7 +5,21 @@ import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { RequestMeta } from '../common/request-meta.js';
+import { GroupChatService, type ReleaseNotice } from '../group-chat/group-chat.service.js';
+import { groupActiveByGeneration, lockTermNotices } from '../group-chat/notices.js';
 import { PrismaService } from '../infra/prisma.service.js';
+
+/**
+ * Reasons a notice was not queued for a term that could have been notified, reported as
+ * NOT_SENT; other reasons answer null. Release: newly fully released with an active group, but
+ * too soon (already released or an inactive group: null). Hide: a fully released term whose
+ * group is not active, or a hide notice within the last 10 minutes (not fully released before:
+ * null).
+ */
+const NOTIFIABLE_REASONS = {
+  release: new Set(['NOTICE_TOO_SOON']),
+  hide: new Set(['GROUP_NOT_ACTIVE', 'HIDE_NOTICE_TOO_SOON']),
+};
 
 /** One source's release state: its term's subjects, how many are released, who they reach. */
 export interface SourceReleaseView {
@@ -18,6 +32,8 @@ export interface SourceReleaseView {
   subjects: number;
   visibleSubjects: number;
   students: number;
+  /** The source's generation has an active Telegram group (a release can notify it). */
+  groupActive: boolean;
 }
 
 export interface SourceReleaseResult {
@@ -27,6 +43,8 @@ export interface SourceReleaseResult {
   newState: ReleaseState;
   subjects: number;
   students: number;
+  /** QUEUED: a release notice was queued for the term; NOT_SENT: asked, not queued; null: not asked. */
+  notice: ReleaseNotice;
 }
 
 const SOURCE_SELECT = {
@@ -39,15 +57,21 @@ const SOURCE_SELECT = {
 
 /** Release state of the given sources, in the given order (decisions.md R1–R3). */
 export async function sourceReleaseViews(
-  db: Pick<PrismaClient, 'googleSheetSource' | 'courseOffering' | 'enrollment'>,
+  db: Pick<PrismaClient, 'googleSheetSource' | 'courseOffering' | 'enrollment' | 'generationChat'>,
   where: Prisma.GoogleSheetSourceWhereInput,
-  order?: readonly string[],
+  options: { botConfigured: boolean; order?: readonly string[] },
 ): Promise<SourceReleaseView[]> {
+  const { order } = options;
   const sources = await db.googleSheetSource.findMany({
     where,
     select: SOURCE_SELECT,
     orderBy: { createdAt: 'asc' },
   });
+  const active = await groupActiveByGeneration(
+    db,
+    sources.map((s) => s.generation.id),
+    options.botConfigured,
+  );
   const facts = new Map<string, Awaited<ReturnType<typeof termReleaseFacts>>>();
   const views: SourceReleaseView[] = [];
   for (const s of sources) {
@@ -63,6 +87,7 @@ export async function sourceReleaseViews(
       subjects: f.subjects,
       visibleSubjects: f.visibleSubjects,
       students: f.students,
+      groupActive: active.get(s.generation.id) ?? false,
     });
   }
   if (!order) return views;
@@ -80,10 +105,15 @@ export class SourceReleaseService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly guard: AcademicGuardService,
+    private readonly groupChat: GroupChatService,
   ) {}
 
   status(sourceIds: readonly string[]): Promise<SourceReleaseView[]> {
-    return sourceReleaseViews(this.prisma.client, { id: { in: [...sourceIds] } }, sourceIds);
+    return sourceReleaseViews(
+      this.prisma.client,
+      { id: { in: [...sourceIds] } },
+      { botConfigured: this.groupChat.botConfigured, order: sourceIds },
+    );
   }
 
   /**
@@ -96,6 +126,7 @@ export class SourceReleaseService {
     visible: boolean,
     actor: AuthUser,
     meta: RequestMeta,
+    notifyGroup = false,
   ): Promise<SourceReleaseResult[]> {
     const ids = [...new Set(sourceIds)];
     const rows = await this.prisma.client.googleSheetSource.findMany({
@@ -110,7 +141,14 @@ export class SourceReleaseService {
       await this.guard.assertGenerationEditable(generationId);
     }
 
-    return this.prisma.client.$transaction(async (tx) => {
+    const notificationIds: (string | null)[] = [];
+    const released = await this.prisma.client.$transaction(async (tx) => {
+      // Every term's notice lock first, in one order, so concurrent multi-source releases (and
+      // the notice route) cannot deadlock.
+      if (notifyGroup) {
+        const termIds = [...new Set(rows.map((s) => s.term.id))].toSorted();
+        for (const termId of termIds) await lockTermNotices(tx, termId);
+      }
       const results: SourceReleaseResult[] = [];
       const done = new Map<string, SourceReleaseResult>();
       for (const source of ids.flatMap((id) => sources.get(id) ?? [])) {
@@ -122,7 +160,44 @@ export class SourceReleaseService {
             message: `${source.generation.name}, ${source.term.name} has no synced subjects yet.`,
           });
         }
-        const result = { ...change, sourceId: source.id };
+        // One notice decision per term, carried by its first source only (the active and the
+        // pending sheet of one term may both be listed); the others get null.
+        let notice: ReleaseNotice = null;
+        let noticeMeta: Record<string, unknown> = {};
+        if (!already) {
+          const outcome = await this.groupChat.queueVisibilityNotice(tx, {
+            notifyGroup,
+            visible,
+            generationId: source.generation.id,
+            termId: source.term.id,
+            oldState: change.oldState,
+            newState: change.newState,
+            actorUserId: actor.userId,
+          });
+          // NOT_SENT only for terms that could have been notified; the rest of the list is null.
+          notice =
+            outcome.reason &&
+            !NOTIFIABLE_REASONS[visible ? 'release' : 'hide'].has(outcome.reason)
+              ? null
+              : outcome.notice;
+          notificationIds.push(outcome.notificationId);
+          if (outcome.notice) {
+            noticeMeta = {
+              notice: outcome.notice,
+              notificationId: outcome.notificationId,
+              noticeReason: outcome.reason,
+            };
+          }
+        }
+        const result: SourceReleaseResult = {
+          sourceId: source.id,
+          termId: change.termId,
+          oldState: change.oldState,
+          newState: change.newState,
+          subjects: change.subjects,
+          students: change.students,
+          notice,
+        };
         done.set(source.term.id, result);
         results.push(result);
         await this.audit.record(
@@ -140,6 +215,7 @@ export class SourceReleaseService {
               newState: change.newState,
               subjects: change.subjects,
               students: change.students,
+              ...noticeMeta,
             },
             context: meta,
           },
@@ -148,5 +224,7 @@ export class SourceReleaseService {
       }
       return results;
     });
+    await this.groupChat.enqueueAfterCommit(notificationIds);
+    return released;
   }
 }

@@ -127,6 +127,8 @@ services:
       SESSION_HEARTBEAT_INTERVAL_SECONDS: ${SESSION_HEARTBEAT_INTERVAL_SECONDS:-300}
       LIVE_MAX_PER_SESSION: ${LIVE_MAX_PER_SESSION:-3}
       LIVE_MAX_PER_USER: ${LIVE_MAX_PER_USER:-5}
+      # Shows /link@<bot> CODE. The bot token never goes to the api.
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
     secrets: [google-sa.json]
     # The key file is root:<SECRETS_GID> 0440 on the host; this group lets `node` read it.
     group_add: ['${SECRETS_GID:-2000}']
@@ -162,6 +164,11 @@ services:
       NODE_OPTIONS: --max-old-space-size=192
       DATABASE_POOL_MAX: '4'
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      # Telegram group notices. Empty token: notices off. Worker only (not in x-app-env).
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      WEB_ORIGIN: https://${BETA_DOMAIN:?}
+      NOTIFY_PER_MINUTE: ${NOTIFY_PER_MINUTE:-20}
     secrets: [google-sa.json]
     group_add: ['${SECRETS_GID:-2000}']
     mem_limit: 320m

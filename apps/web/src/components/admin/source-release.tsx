@@ -29,7 +29,13 @@ import {
 import { apiFetch } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { json, qs, useApi, useApiMutation } from '@/lib/query';
-import type { ReleaseState, SourceReleaseView, SyncJob } from '@/lib/types';
+import type {
+  NoticeOutcome,
+  ReleaseState,
+  SourceReleaseResult,
+  SourceReleaseView,
+  SyncJob,
+} from '@/lib/types';
 
 /** Paths whose data a release changes. */
 export const RELEASE_INVALIDATES = [
@@ -87,6 +93,8 @@ export function ReleaseDialog({
   busy,
   onOpenChange,
   onConfirm,
+  notify,
+  onNotifyChange,
 }: {
   rows: SourceReleaseView[];
   visible: boolean;
@@ -94,9 +102,17 @@ export function ReleaseDialog({
   busy: boolean;
   onOpenChange(open: boolean): void;
   onConfirm(): void;
+  /**
+   * "Notify the Telegram group": shown only for terms this release makes fully released, or
+   * for fully released terms this hide makes no longer released.
+   */
+  notify?: boolean;
+  onNotifyChange?(value: boolean): void;
 }) {
   const one = rows.length === 1 ? rows[0] : undefined;
   const students = rows.reduce((n, r) => n + r.students, 0);
+  const notifiable = noticeRows(rows, visible);
+  const notifyId = useId();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -130,6 +146,32 @@ export function ReleaseDialog({
             ? `${plural(one.students, 'student')} affected.`
             : `${plural(students, 'student enrollment')} affected across ${rows.length} terms (a student in two terms counts twice).`}
         </p>
+        {notifiable.length && onNotifyChange ? (
+          <div className="flex items-start gap-2" data-slot="notify-group">
+            <Checkbox
+              id={notifyId}
+              checked={notify === true}
+              disabled={busy}
+              onCheckedChange={(value) => onNotifyChange(value === true)}
+            />
+            <div className="grid gap-1">
+              <Label htmlFor={notifyId} className="font-normal">
+                Notify the Telegram group
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {visible
+                  ? 'A short notice that results are available'
+                  : 'A short notice that results are temporarily unavailable'}
+                , without names or marks, goes to the generation&apos;s group for{' '}
+                {notifiable.map(termOf).join('; ')}.
+                {!visible && notifiable.length < rows.length
+                  ? ' Terms that were not fully released, or whose group is off, get no notice.'
+                  : null}
+                {!visible ? ' At most one per term every 10 minutes.' : null}
+              </p>
+            </div>
+          </div>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button variant={visible ? 'default' : 'destructive'} disabled={busy} onClick={onConfirm}>
@@ -141,22 +183,93 @@ export function ReleaseDialog({
   );
 }
 
+/**
+ * Rows whose term this release makes fully released and whose generation has an active group:
+ * only these can send a release notice (plan N2). Terms already released never do.
+ */
+export function notifiableRows(rows: readonly SourceReleaseView[]): SourceReleaseView[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    if (!r.groupActive || r.state === 'RELEASED' || r.subjects === 0 || seen.has(r.term.id))
+      return false;
+    seen.add(r.term.id);
+    return true;
+  });
+}
+
+/**
+ * Rows whose term is fully released and whose generation has an active group: only these can
+ * send a hide notice when hidden. Partly released or hidden terms never do.
+ */
+export function hideNotifiableRows(rows: readonly SourceReleaseView[]): SourceReleaseView[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    if (!r.groupActive || r.state !== 'RELEASED' || r.subjects === 0 || seen.has(r.term.id))
+      return false;
+    seen.add(r.term.id);
+    return true;
+  });
+}
+
+/** The rows the tick box applies to, for a release or a hide. */
+export function noticeRows(
+  rows: readonly SourceReleaseView[],
+  visible: boolean,
+): SourceReleaseView[] {
+  return visible ? notifiableRows(rows) : hideNotifiableRows(rows);
+}
+
+/**
+ * Toast text for a release: workbooks changed, and group notices queued or not sent, counted once
+ * per term and only for terms the tick box offered.
+ */
+function releaseMessage(
+  results: SourceReleaseResult[],
+  visible: boolean,
+  rows: readonly SourceReleaseView[],
+): string {
+  const base = `${visible ? 'Released' : 'Hid'} the scores of ${plural(results.length, 'workbook')}.`;
+  const offered = new Set(noticeRows(rows, visible).map((r) => r.term.id));
+  const termsWith = (notice: NoticeOutcome) =>
+    new Set(
+      results.flatMap((r) =>
+        r.termId && r.notice === notice && offered.has(r.termId) ? [r.termId] : [],
+      ),
+    ).size;
+  const queued = termsWith('QUEUED');
+  const notSent = termsWith('NOT_SENT');
+  const parts = [base];
+  if (queued) parts.push(queued === 1 ? 'Notice queued.' : `${queued} notices queued.`);
+  if (notSent)
+    parts.push(
+      visible
+        ? `${plural(notSent, 'notice')} not sent (a notice was sent less than an hour ago, or the group is off).`
+        : `${plural(notSent, 'notice')} not sent (a notice was sent in the last 10 minutes, or the group is off).`,
+    );
+  return parts.join(' ');
+}
+
 /** POST /admin/sources/release, with its confirmation dialog state. */
 function useReleaseAction() {
-  const [pending, setPending] = useState<{ rows: SourceReleaseView[]; visible: boolean } | null>(
-    null,
-  );
+  const [pending, setPending] = useState<{
+    rows: SourceReleaseView[];
+    visible: boolean;
+    notify: boolean;
+  } | null>(null);
   const mutation = useApiMutation(
-    (body: { sourceIds: string[]; visible: boolean }) =>
-      apiFetch<unknown[]>('/admin/sources/release', json(body)),
+    (body: { sourceIds: string[]; visible: boolean; notifyGroup?: boolean }) =>
+      apiFetch<SourceReleaseResult[]>('/admin/sources/release', json(body)),
     {
       success: (results) =>
-        `${pending?.visible ? 'Released' : 'Hid'} the scores of ${plural(results.length, 'workbook')}.`,
+        releaseMessage(results ?? [], pending?.visible ?? false, pending?.rows ?? []),
       invalidate: RELEASE_INVALIDATES,
       onSuccess: () => setPending(null),
     },
   );
-  return { pending, setPending, mutation };
+  // Every time the dialog opens, the tick box is ticked for a release and unticked for a hide.
+  const open = (rows: SourceReleaseView[], visible: boolean) =>
+    setPending({ rows, visible, notify: visible });
+  return { pending, setPending, open, mutation };
 }
 
 /**
@@ -168,7 +281,7 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
   const status = useReleaseStatus(sourceIds);
   const byId = new Map(status.data?.map((r) => [r.sourceId, r]));
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const { pending, setPending, mutation } = useReleaseAction();
+  const { pending, setPending, open: openRelease, mutation } = useReleaseAction();
   const selectable = (status.data ?? []).filter((r) => r.state !== 'EMPTY');
   const chosen = selectable.filter((r) => selected.has(r.sourceId));
   const allId = useId();
@@ -196,7 +309,7 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
         <Button
           size="sm"
           disabled={!chosen.length || mutation.isPending}
-          onClick={() => setPending({ rows: chosen, visible: true })}
+          onClick={() => openRelease(chosen, true)}
         >
           <Eye aria-hidden />
           Release selected
@@ -205,7 +318,7 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
           size="sm"
           variant="outline"
           disabled={!chosen.length || mutation.isPending}
-          onClick={() => setPending({ rows: chosen, visible: false })}
+          onClick={() => openRelease(chosen, false)}
         >
           <EyeOff aria-hidden />
           Hide selected
@@ -290,7 +403,7 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
                         <Button
                           size="sm"
                           disabled={mutation.isPending}
-                          onClick={() => setPending({ rows: [row], visible: true })}
+                          onClick={() => openRelease([row], true)}
                         >
                           Release scores<span className="sr-only"> of {target}</span>
                         </Button>
@@ -299,7 +412,7 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
                           size="sm"
                           variant="outline"
                           disabled={mutation.isPending}
-                          onClick={() => setPending({ rows: [row], visible: false })}
+                          onClick={() => openRelease([row], false)}
                         >
                           Hide scores<span className="sr-only"> of {target}</span>
                         </Button>
@@ -328,10 +441,14 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
           onOpenChange={(open) => {
             if (!open && !mutation.isPending) setPending(null);
           }}
+          notify={pending.notify}
+          onNotifyChange={(notify) => setPending({ ...pending, notify })}
           onConfirm={() =>
             mutation.mutate({
               sourceIds: pending.rows.map((r) => r.sourceId),
               visible: pending.visible,
+              // Sent only when the tick box was shown and ticked.
+              notifyGroup: pending.notify && noticeRows(pending.rows, pending.visible).length > 0,
             })
           }
         />

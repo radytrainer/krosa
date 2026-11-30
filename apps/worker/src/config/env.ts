@@ -1,6 +1,16 @@
 import { envFields, parseEnv } from '@ssrs/shared';
 import { z } from 'zod';
 
+export const TELEGRAM_DEFAULT_API_BASE = 'https://api.telegram.org';
+
+/** Blank means "not set" (env files and Compose pass empty strings). */
+function blankAsUnset<T extends z.ZodType>(schema: T) {
+  return z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    schema.optional(),
+  );
+}
+
 export const workerEnvSchema = z
   .object({
     NODE_ENV: envFields.nodeEnv,
@@ -31,10 +41,65 @@ export const workerEnvSchema = z
     GOOGLE_PRIVATE_KEY: z.string().min(1).optional(),
     /** End-to-end test mode: serve the fixture workbook instead of Google. Never in production. */
     SHEETS_TEST_MODE: z.literal('fixtures').optional(),
+
+    // Telegram group notices (docs/plan-group-chat-notifications.md §2). Unset token: feature off
+    // (no poller; queued notices are marked SKIPPED NOT_CONFIGURED). The token is a secret: it is
+    // never logged, and validation messages never echo it.
+    TELEGRAM_BOT_TOKEN: blankAsUnset(
+      z.string().regex(/^\d{1,20}:[A-Za-z0-9_-]{1,100}$/, 'must look like <bot id>:<secret>'),
+    ),
+    /** Without "@". Required with a token; checked against getMe at start. */
+    TELEGRAM_BOT_USERNAME: blankAsUnset(
+      z.string().regex(/^[A-Za-z0-9_]{5,32}$/, 'must be 5-32 letters, digits or _ (no @)'),
+    ),
+    /** Tests point this at a fake server; any other value is refused in production. */
+    TELEGRAM_API_BASE: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z
+        .string()
+        .url()
+        .refine((v) => /^https?:\/\//.test(v), 'must be an http(s) URL')
+        .transform((v) => v.replace(/\/+$/, ''))
+        .default(TELEGRAM_DEFAULT_API_BASE),
+    ),
+    /** Public origin of the web app: notices link to `${WEB_ORIGIN}/student/results`. */
+    WEB_ORIGIN: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      envFields.origin.optional(),
+    ),
+    /** Upper bound on notices sent per minute (Telegram allows ~20 per minute per group). */
+    NOTIFY_PER_MINUTE: z.coerce.number().int().min(1).max(60).default(20),
+    /** getUpdates long-poll timeout, seconds. 0 = short polling (tests). */
+    TELEGRAM_POLL_TIMEOUT_S: z.coerce.number().int().min(0).max(50).default(30),
   })
   .refine((env) => !(env.SHEETS_TEST_MODE && env.NODE_ENV === 'production'), {
     path: ['SHEETS_TEST_MODE'],
     message: 'test mode cannot be enabled in production',
+  })
+  .superRefine((env, ctx) => {
+    if (env.TELEGRAM_API_BASE !== TELEGRAM_DEFAULT_API_BASE && env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TELEGRAM_API_BASE'],
+        message: 'only the default Telegram API can be used in production',
+      });
+    }
+    if (env.TELEGRAM_BOT_TOKEN) {
+      if (!env.TELEGRAM_BOT_USERNAME) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TELEGRAM_BOT_USERNAME'],
+          message: 'is required when TELEGRAM_BOT_TOKEN is set',
+        });
+      }
+      if (!env.WEB_ORIGIN) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['WEB_ORIGIN'],
+          message: 'is required when TELEGRAM_BOT_TOKEN is set (notice links)',
+        });
+      }
+    }
   });
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
