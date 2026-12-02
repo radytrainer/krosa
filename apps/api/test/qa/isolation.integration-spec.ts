@@ -53,18 +53,21 @@ describe('QA B: authorization and data isolation', () => {
     // Counted from the controllers: generations 9, programs 7, sheets-sources 11, sync 8,
     // audit-logs 1, dashboard 1, monitoring 4, sheet-mappings 9, students 7 = 57 admin;
     // + auth 7, health 2, student/me 5 = 71 (students 7 since PATCH :id/name, 2026-11-14;
-    // auth 7 since heartbeat and live, 2026-11-17).
+    // auth 7 since heartbeat and live, 2026-11-17). Group chat 7 since 2026-11-24 (chat GET/PUT/
+    // DELETE, link-code, test, notifications, terms/:id/notice) = 64 admin, 78 in all. Transcripts 15
+    // since 2026-12-01 (settings 2, signature 3, subjects 2, offering 1, study-status 1, student
+    // check/export 2, generation check/export 2, export view/download 2) = 79 admin, 93 in all.
     const MONITORING_ROUTES = [
       '/api/v1/admin/monitoring/generations',
       '/api/v1/admin/monitoring/terms/:generationId/:termNumber/subjects',
       '/api/v1/admin/monitoring/subjects/summary',
       '/api/v1/admin/monitoring/subjects/students',
     ];
-    it('sanity: the live route list matches the documented 71 routes', () => {
+    it('sanity: the live route list matches the documented 93 routes', () => {
       const routes = liveRoutes(ctx);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(57);
+      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(79);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
-      expect(routes).toHaveLength(71);
+      expect(routes).toHaveLength(93);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);

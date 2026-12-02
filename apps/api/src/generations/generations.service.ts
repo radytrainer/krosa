@@ -11,12 +11,18 @@ import {
   type Prisma,
   type Term,
 } from '@ssrs/database';
-import { TERMS_PER_GENERATION } from '@ssrs/shared';
+import { TERMS_PER_GENERATION, type ChatNotificationKind } from '@ssrs/shared';
 import { setTermVisibility } from '@ssrs/sync';
 import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { formatDateOnly, parseDateOnly } from '../common/dates.js';
+import { GroupChatService, type ReleaseNotice } from '../group-chat/group-chat.service.js';
+import {
+  groupActiveByGeneration,
+  lockTermNotices,
+  termNoticeFacts,
+} from '../group-chat/notices.js';
 import { paginated, skipTake, type Paginated } from '../common/pagination.js';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import type { RequestMeta } from '../common/request-meta.js';
@@ -42,6 +48,8 @@ export interface GenerationView {
   name: string;
   startDate: string;
   endDate: string | null;
+  /** Printed on transcripts; null = not set (warning). */
+  batchNumber: number | null;
   status: 'ACTIVE' | 'ARCHIVED';
   createdAt: string;
   updatedAt: string;
@@ -51,11 +59,30 @@ export interface TermDetailView extends TermView {
   /** Subjects synced into this term, and how many of them students can see. */
   subjects: number;
   visibleSubjects: number;
+  /** Group notices for this term (docs/plan-group-chat-notifications.md). */
+  notice: {
+    lastAt: string | null;
+    lastKind: ChatNotificationKind | null;
+    /** When the next notice is allowed (one per term per hour); null = now. */
+    nextAllowedAt: string | null;
+    /** A release notice was sent: the term button sends an update notice. */
+    releaseNoticeSent: boolean;
+  };
 }
 
 export interface GenerationDetailView extends GenerationView {
   terms: TermDetailView[];
   counts: { students: number; offerings: number; sources: number };
+  /** The generation's Telegram group is configured, linked, verified and on. */
+  groupActive: boolean;
+}
+
+export interface TermReleaseResult {
+  termId: string;
+  visible: boolean;
+  subjects: number;
+  /** QUEUED: a release notice was queued; NOT_SENT: asked but not queued; null: not asked. */
+  notice: ReleaseNotice;
 }
 
 export function toTermView(t: Term): TermView {
@@ -75,6 +102,7 @@ function toView(g: Generation): GenerationView {
     name: g.name,
     startDate: formatDateOnly(g.startDate),
     endDate: formatDateOnly(g.endDate),
+    batchNumber: g.batchNumber,
     status: g.status,
     createdAt: g.createdAt.toISOString(),
     updatedAt: g.updatedAt.toISOString(),
@@ -96,6 +124,7 @@ export class GenerationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly guard: AcademicGuardService,
+    private readonly groupChat: GroupChatService,
   ) {}
 
   async list(query: ListGenerationsQueryDto): Promise<Paginated<GenerationView>> {
@@ -140,14 +169,31 @@ export class GenerationsService {
     });
     if (!generation)
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
+    const [notices, active] = await Promise.all([
+      termNoticeFacts(
+        this.prisma.client,
+        generation.terms.map((t) => t.id),
+      ),
+      groupActiveByGeneration(this.prisma.client, [id], this.groupChat.botConfigured),
+    ]);
     return {
       ...toView(generation),
-      terms: generation.terms.map((t) => ({
-        ...toTermView(t),
-        subjects: t.offerings.length,
-        visibleSubjects: t.offerings.filter((o) => o.visibility === 'VISIBLE').length,
-      })),
+      terms: generation.terms.map((t) => {
+        const n = notices.get(t.id);
+        return {
+          ...toTermView(t),
+          subjects: t.offerings.length,
+          visibleSubjects: t.offerings.filter((o) => o.visibility === 'VISIBLE').length,
+          notice: {
+            lastAt: n?.lastAt?.toISOString() ?? null,
+            lastKind: n?.lastKind ?? null,
+            nextAllowedAt: n?.nextAllowedAt?.toISOString() ?? null,
+            releaseNoticeSent: n?.releaseNoticeSent ?? false,
+          },
+        };
+      }),
       counts: generation._count,
+      groupActive: active.get(id) ?? false,
     };
   }
 
@@ -157,13 +203,16 @@ export class GenerationsService {
     visible: boolean,
     actor: AuthUser,
     meta: RequestMeta,
-  ): Promise<{ termId: string; visible: boolean; subjects: number }> {
+    notifyGroup = false,
+  ): Promise<TermReleaseResult> {
     const term = await this.prisma.client.term.findUnique({ where: { id: termId } });
     if (!term) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Term not found' });
     await this.guard.assertGenerationEditable(term.generationId);
 
     // Same logic as Hide / Release on the Sync Center's per-source list (setTermVisibility).
-    const subjects = await this.prisma.client.$transaction(async (tx) => {
+    const { subjects, outcome } = await this.prisma.client.$transaction(async (tx) => {
+      // The notice lock before any row lock, in the same order as the notice route.
+      if (notifyGroup) await lockTermNotices(tx, termId);
       const change = await setTermVisibility(tx, termId, visible);
       if (!change) {
         throw new UnprocessableEntityException({
@@ -171,6 +220,16 @@ export class GenerationsService {
           message: 'This term has no synced subjects yet.',
         });
       }
+      // Only the notice row is part of the release or hide; the worker sends it.
+      const notice = await this.groupChat.queueVisibilityNotice(tx, {
+        notifyGroup,
+        visible,
+        generationId: term.generationId,
+        termId,
+        oldState: change.oldState,
+        newState: change.newState,
+        actorUserId: actor.userId,
+      });
       await this.audit.record(
         {
           action: visible ? 'term.released' : 'term.hidden',
@@ -183,14 +242,22 @@ export class GenerationsService {
             oldState: change.oldState,
             newState: change.newState,
             students: change.students,
+            ...(notice.notice
+              ? {
+                  notice: notice.notice,
+                  notificationId: notice.notificationId,
+                  noticeReason: notice.reason,
+                }
+              : {}),
           },
           context: meta,
         },
         tx,
       );
-      return change.subjects;
+      return { subjects: change.subjects, outcome: notice };
     });
-    return { termId, visible, subjects };
+    await this.groupChat.enqueueAfterCommit([outcome.notificationId]);
+    return { termId, visible, subjects, notice: outcome.notice };
   }
 
   /** Creates the generation and its five terms atomically. */
@@ -269,7 +336,12 @@ export class GenerationsService {
     await this.prisma.client.$transaction(async (tx) => {
       await tx.generation.update({
         where: { id },
-        data: { name: dto.name ?? existing.name, startDate, endDate },
+        data: {
+          name: dto.name ?? existing.name,
+          startDate,
+          endDate,
+          ...(dto.batchNumber === undefined ? {} : { batchNumber: dto.batchNumber }),
+        },
       });
       // The generation name is part of every cached student view.
       await this.guard.bumpCacheVersion(id, tx);

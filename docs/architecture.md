@@ -1,6 +1,7 @@
 # Architecture
 
-Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
+Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree. Updated 2026-12-02 for
+Telegram group notices and transcript export.
 
 ## 1. Overview
 
@@ -25,7 +26,10 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
   (accepted: an admin is waiting and nothing academic is imported). Sync work runs in the worker.
 - **worker**: consumes the `sync` queue, reads spreadsheets, validates, applies changes, provisions
   student accounts, invalidates caches. Separately deployable and horizontally scalable (per-source
-  locking makes concurrent workers safe).
+  locking makes concurrent workers safe). It also sends Telegram group notices (queue `notify`, and
+  a `getUpdates` long-poller for group linking) and builds generation transcript ZIPs (queue
+  `transcripts`, PDF through LibreOffice headless). Only the worker talks to Telegram; the API never
+  holds the bot token.
 - **PostgreSQL**: authoritative store for all academic data, users, sessions, jobs and audit logs.
 - **Redis**: BullMQ queues, cache, throttler storage, revoked-session denylist. Never authoritative;
   losing Redis loses only cache and in-flight queue state (jobs are re-creatable from `sync_jobs`).
@@ -49,15 +53,16 @@ student-score-system/            (repository root = this folder)
     sync/                        Sync engine: roster provisioning, per-course apply, sheet change,
                                  preview, parent jobs
                                  (framework-free; run by the worker, tested against PostgreSQL)
+    transcript/                  Transcript export: fills the anonymized Word template
+                                 (template/transcript.base.docx), PDF via LibreOffice headless,
+                                 generation ZIP (used by the API for one student, the worker for all)
     config/                      tsconfig bases
   docs/
   scripts/                       load test, workbook verifier, .xlsx converter
-    server/                      bootstrap, deploy, backup, restore, disk check (beta server)
   e2e/                           Playwright tests
-  docker/                        worker health check, local PostgreSQL init
-  Dockerfile                     production images (web, api, worker; migrations run from api)
+  docker/                        local PostgreSQL init
   docker-compose.yml             local development (postgres, redis)
-  deploy/                        server stack (compose.yml, Caddyfile), env template, systemd, AWS
+  deploy/                        beta server: Caddyfile, app.env template (native, no Docker)
   .env.example
 ```
 
@@ -68,21 +73,23 @@ the generated client. The term-workbook parser lives in `packages/sheets` becaus
 
 ## 3. Backend modules (api)
 
-| Module                       | Responsibility                                                                      |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| EnvModule                    | Validated env (Zod), fails fast at startup.                                         |
-| InfraModule                  | PrismaClient lifecycle; ioredis connection shared by cache, limits, denylist.       |
-| AuthModule                   | login/refresh/logout/change-password/me, AuthGuard (`jose`), CSRF guard, policy.    |
-| AcademicModule               | Guard that blocks changes to an archived generation.                                |
-| StudentsModule               | Admin student list/detail, status, password reset, credential issuance.             |
-| GenerationsModule            | Generations, automatic terms, term edit, term release and hide.                     |
-| ResultsModule (ScoresModule) | Result assembly + calculation for students and admins, student self-profile, cache. |
-| SheetsSourcesModule          | Connect, check, replace, remove and discard sheets; workbooks by term.              |
-| SheetMappingsModule          | Term workbook tabs: detect, confirm, ignore, reopen; preview.                       |
-| SyncModule                   | Job creation, listing, details, retry (enqueue only).                               |
-| DashboardModule              | Admin dashboard counts.                                                             |
-| AuditModule                  | Append-only audit writer + query API.                                               |
-| HealthModule                 | Liveness and readiness (Prisma and Redis ping, hand-written).                       |
+| Module                       | Responsibility                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| EnvModule                    | Validated env (Zod), fails fast at startup.                                          |
+| InfraModule                  | PrismaClient lifecycle; ioredis connection shared by cache, limits, denylist.        |
+| AuthModule                   | login/refresh/logout/change-password/me, AuthGuard (`jose`), CSRF guard, policy.     |
+| AcademicModule               | Guard that blocks changes to an archived generation.                                 |
+| StudentsModule               | Admin student list/detail, status, password reset, credential issuance.              |
+| GenerationsModule            | Generations, automatic terms, term edit, term release and hide.                      |
+| ResultsModule (ScoresModule) | Result assembly + calculation for students and admins, student self-profile, cache.  |
+| SheetsSourcesModule          | Connect, check, replace, remove and discard sheets; workbooks by term.               |
+| SheetMappingsModule          | Term workbook tabs: detect, confirm, ignore, reopen; preview.                        |
+| SyncModule                   | Job creation, listing, details, retry (enqueue only).                                |
+| DashboardModule              | Admin dashboard counts.                                                              |
+| GroupChatModule              | Telegram group per generation: link code, test, on/off, notices (queued for worker). |
+| TranscriptsModule            | Transcript settings, subject details, study status, one-student export, ZIP jobs.    |
+| AuditModule                  | Append-only audit writer + query API.                                                |
+| HealthModule                 | Liveness and readiness (Prisma and Redis ping, hand-written).                        |
 
 Cross-cutting: global `ValidationPipe` (whitelist, forbidNonWhitelisted, transform), global
 exception filter producing the standard error envelope, `RolesGuard`, `MustChangePasswordGuard`,
@@ -99,6 +106,14 @@ exception filter producing the standard error envelope, `RolesGuard`, `MustChang
 - Crash recovery: BullMQ stalled-job detection re-queues stalled jobs; at startup the worker marks
   `sync_jobs` rows stuck in RUNNING with no live BullMQ job as FAILED (`WORKER_LOST`, retryable).
 - Heartbeat: the worker writes one to Redis (`apps/worker/src/heartbeat/`). Nothing reads it yet.
+- `NotifyProcessor` (queue `notify`, `apps/worker/src/notify/`): sends one queued group notice
+  after re-checking the term's release state. `TelegramPoller` long-polls `getUpdates` (one poller
+  at a time, Redis lock) for `/link CODE` commands and bot-removed / supergroup events. Off when
+  `TELEGRAM_BOT_TOKEN` is blank (decisions TG1–TG6).
+- `TranscriptsProcessor` (queue `transcripts`, concurrency 1, `apps/worker/src/transcripts/`): builds a
+  generation's ZIP student by student with a heartbeat, stores it in `transcript_exports` for one
+  hour. A sweep every 10 minutes expires old ZIPs, fails exports whose heartbeat is older than
+  10 minutes (`INTERRUPTED`) and re-enqueues QUEUED ones (decisions TR8, TR9, TR14).
 
 ## 5. Synchronization pipeline (per source) — implemented in `packages/sync`
 
@@ -199,7 +214,8 @@ life to show.
 ## 7. Web app (`apps/web`)
 
 - **Routes.** `/login`, `/change-password` (forced after a temporary password), `/admin/*` (dashboard,
-  generations, sources, students, sync center and job pages, audit log, account) and `/student/*` (overview with term chart,
+  generations, sources, students, sync center and job pages, monitoring, transcript settings, audit
+  log, account) and `/student/*` (overview with term chart,
   results by term, course detail, profile).
 - **Access.** The API enforces every rule. On the web side, `src/proxy.ts` redirects visitors without
   the `ssrs_csrf` cookie to `/login` (session cookies are scoped to `/api`, so the proxy cannot see
@@ -239,8 +255,8 @@ Prisma's generated client lives in `packages/database/src/generated/` (git-ignor
 
 ## 9. Environments
 
-| Env        | Notes                                                                                                                                                                                                 |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| local      | `docker compose up` for postgres/redis; apps via `pnpm dev`.                                                                                                                                          |
-| test/CI    | GitHub Actions service containers for postgres/redis; fake Google client injected for integration/E2E (the real client is used in production code paths; only the transport is substituted in tests). |
-| production | Single Linux VPS with Docker Compose + Caddy (automatic HTTPS). Postgres/Redis on an internal network only.                                                                                           |
+| Env   | Notes                                                                                                                                                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| local | `docker compose up` for postgres/redis; apps via `pnpm dev`.                                                                                                                                                        |
+| test  | Run on developer machines (no CI yet): `ssrs_test` and Redis DB 15; fake Google client injected for integration/E2E (the real client is used in production code paths; only the transport is substituted in tests). |
+| beta  | One EC2 instance, native: systemd services, Caddy (automatic HTTPS), PostgreSQL and Redis on the server only (docs/deployment.md).                                                                                  |

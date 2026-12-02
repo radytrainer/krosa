@@ -9,6 +9,8 @@ export const apiEnvSchema = z
     DATABASE_URL: envFields.postgresUrl,
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     REDIS_URL: envFields.redisUrl,
+    /** LibreOffice for transcript PDFs (docs/deployment.md). Missing binary: PDF export is 503. */
+    SOFFICE_BIN: z.string().trim().min(1).default('soffice'),
     WEB_ORIGIN: envFields.origin,
     /** Number of reverse-proxy hops to trust for client IPs (0 = none). */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
@@ -71,6 +73,17 @@ export const apiEnvSchema = z
     GOOGLE_PRIVATE_KEY: z.string().min(1).optional(),
     /** End-to-end test mode: serve the fixture workbook instead of Google. Never in production. */
     SHEETS_TEST_MODE: z.literal('fixtures').optional(),
+    /**
+     * Telegram bot username for group notices (docs/plan-group-chat-notifications.md). Not a
+     * secret; the API never holds the token. Unset (or empty): group notices are off.
+     */
+    TELEGRAM_BOT_USERNAME: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_]{5,32}$/, 'must be 5-32 letters, digits or _ (no @)')
+        .optional(),
+    ),
   })
   .superRefine((env, ctx) => {
     if (env.SESSION_HEARTBEAT_INTERVAL_SECONDS * 3 > env.SESSION_IDLE_TIMEOUT_SECONDS) {

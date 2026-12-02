@@ -1,5 +1,6 @@
-# Reverse proxy and TLS for the beta server (docs/deployment.md). SITE_ADDRESS is BETA_DOMAIN from
-# /opt/ssrs/.env; Caddy obtains and renews its certificate automatically (Let's Encrypt) and
+# Reverse proxy and TLS for the beta server (docs/deployment.md). Copied to /etc/caddy/Caddyfile
+# with SITE_ADDRESS and ACME_EMAIL filled in. The api (4000) and web (3000) run on the same host,
+# on 127.0.0.1 only. Caddy obtains and renews its certificate automatically (Let's Encrypt) and
 # redirects HTTP to HTTPS.
 {
 	email {$ACME_EMAIL}
@@ -21,7 +22,7 @@
 	# 503 otherwise. Says nothing else (no versions, no latencies, no data).
 	handle /health {
 		rewrite * /api/v1/health/ready
-		reverse_proxy api:4000 {
+		reverse_proxy 127.0.0.1:4000 {
 			@ready status 2xx
 			handle_response @ready {
 				header Cache-Control "no-store"
@@ -35,14 +36,14 @@
 	}
 
 	# The API's own health routes report per-dependency latencies and are not rate limited: they
-	# stay inside Docker (container health checks call them directly). /health above is public.
+	# stay on the server (call them on 127.0.0.1:4000). /health above is public.
 	handle /api/v1/health* {
 		respond 404
 	}
 
 	# The API serves /api/v1/*; Swagger stays off in production (SWAGGER_ENABLED=false).
 	handle /api/* {
-		reverse_proxy api:4000 {
+		reverse_proxy 127.0.0.1:4000 {
 			# Streams (text/event-stream) are flushed immediately; this keeps every response unbuffered.
 			flush_interval -1
 			header_up X-Request-Id {http.request.uuid}
@@ -50,7 +51,7 @@
 	}
 
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy 127.0.0.1:3000
 	}
 
 	log {

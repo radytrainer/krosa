@@ -3,6 +3,7 @@
 import type { MonitoringGenerationOption, MonitoringSubjectRow } from '@ssrs/shared';
 import { BookOpen, CalendarRange } from 'lucide-react';
 import { Suspense } from 'react';
+import { GenerationTranscriptExport } from '@/components/admin/generation-transcript-export';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { Field, NativeSelect } from '@/components/app/form';
 import { PageHeader } from '@/components/app/page-header';
@@ -137,6 +138,7 @@ function Monitoring() {
             />
             Include archived subjects
           </label>
+          {generation ? <GenerationTranscriptExport generation={generation} /> : null}
         </div>
       </div>
 

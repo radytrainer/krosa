@@ -24,6 +24,9 @@ export function Confirm({
   description,
   confirmLabel,
   destructive,
+  confirmDisabled,
+  children,
+  onOpenChange,
   onConfirm,
 }: {
   trigger: ReactElement;
@@ -31,29 +34,40 @@ export function Confirm({
   description: ReactNode;
   confirmLabel: string;
   destructive?: boolean;
+  /** Keeps the confirm button disabled, e.g. while what it lists is still loading. */
+  confirmDisabled?: boolean;
+  /** Extra content between the description and the buttons (a list, an option). */
+  children?: ReactNode;
+  /** Called when the dialog opens or closes, e.g. to reset an option to its default. */
+  onOpenChange?(open: boolean): void;
   onConfirm(): unknown;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const change = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog open={open} onOpenChange={change}>
       <AlertDialogTrigger render={trigger} />
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button
             variant={destructive ? 'destructive' : 'default'}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             aria-busy={busy || undefined}
             onClick={async () => {
               setBusy(true);
               try {
                 await onConfirm();
-                setOpen(false);
+                change(false);
               } finally {
                 setBusy(false);
               }

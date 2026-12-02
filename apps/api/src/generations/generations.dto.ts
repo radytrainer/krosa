@@ -1,5 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEnum, IsOptional, IsString, Length, Matches } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import { PaginationQueryDto } from '../common/pagination.js';
 import { IsDateOnly, Trim } from '../common/validation.js';
 
@@ -48,6 +59,19 @@ export class UpdateGenerationDto {
   @IsOptional()
   @IsDateOnly()
   endDate?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    minimum: 1,
+    maximum: 32767,
+    description: 'Transcript batch',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsInt()
+  @Min(1)
+  @Max(32767)
+  batchNumber?: number | null;
 }
 
 export class ListGenerationsQueryDto extends PaginationQueryDto {
@@ -87,4 +111,13 @@ export class ReleaseTermDto {
   @ApiProperty({ description: 'true shows the term to students, false hides it again' })
   @IsBoolean()
   visible!: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      "Post a notice to the generation's Telegram group: on release, when this makes the whole term released; on hide, when the term was fully released before",
+  })
+  @IsOptional()
+  @IsBoolean()
+  notifyGroup?: boolean;
 }

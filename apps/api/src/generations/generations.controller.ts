@@ -91,7 +91,13 @@ export class GenerationsController {
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ) {
-    return this.generations.setTermRelease(id, dto.visible, user, requestMeta(req));
+    return this.generations.setTermRelease(
+      id,
+      dto.visible,
+      user,
+      requestMeta(req),
+      dto.notifyGroup ?? false,
+    );
   }
 
   @Patch('terms/:id')

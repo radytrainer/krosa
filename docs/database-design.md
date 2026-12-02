@@ -446,12 +446,63 @@ one before `reverts/20261113090000_grade_scale_2026_11.sql`, which inserts bands
 in the sheet. If per-session attendance is later required, add `participation_records
 (enrollment_id, session_date, status)` and a documented formula producing the PARTICIPATION mark.
 
+### generation_chats, chat_link_codes, chat_notifications (migration `20261124120000_group_chat_notices`)
+
+Telegram group notices (docs/plan-group-chat-notifications.md). Enums `ChatLinkStatus` (LINKED,
+BROKEN), `ChatNotificationKind` (TERM_RELEASED, TERM_UPDATED, TEST), `ChatNotificationStatus`
+(PENDING, SENDING, SENT, FAILED, SKIPPED).
+
+- `generation_chats`: one per generation (`generation_id` unique), `chat_id` text unique (CHECK
+  numeric), `status`, `broken_reason` (only when BROKEN), `enabled` (default false), `verified_at`
+  (a test message succeeded), `linked_at`, `linked_by_code_id` (no FK), `last_sent_at`,
+  `last_error_code`, `last_error_at`. Configuration: unlinking deletes the row (audited).
+- `chat_link_codes`: `generation_id`, `code_hash` (SHA-256 hex of the normalized code, unique,
+  CHECK 64 hex), `expires_at` (> `created_at`), `used_at`, `revoked_at`, `created_by_id` (no FK).
+  The code itself is never stored. Index `(generation_id, created_at DESC)`.
+- `chat_notifications`: `generation_id`, `term_id` (FK, RESTRICT; required for TERM_*, null for
+  TEST), `kind`, `status`, `dedupe_key` unique, `requested_by_id` (no FK), `chat_id` and `text`
+  (as sent), `attempts` (≥ 0), `external_message_id`, `reason`, `created_at`, `sent_at` (required
+  when SENT). Indexes `(generation_id, created_at DESC)`, `(term_id, created_at DESC)`,
+  `(status, created_at)`. Kept as history.
+
+The app role gets the tables through the default privileges of `20261118120000_app_role`.
+
+### Transcripts (migration `20261201120000_transcripts`)
+
+Transcript export (docs/plan-transcript-export.md). Enums `StudyStatus` (ACTIVE, WITHDRAWN,
+DROPPED_OUT), `TranscriptFormat` (DOCX, PDF), `TranscriptExportStatus` (QUEUED, RUNNING,
+SUCCEEDED, FAILED, EXPIRED).
+
+- `course_offerings`: `transcript_title` (official title; trimmed, 1–200, NULL = missing),
+  `transcript_category` (CHECK IT_TRAINING / GENERAL_TRAINING / NONE; NULL = not set yet),
+  `credits_confirmed_at` (set when an admin saves credits; NULL = the default credit was never
+  confirmed). Credits stay in `credits`.
+- `generations.batch_number` smallint NULL (CHECK > 0).
+- `students`: `study_status` (default ACTIVE), `study_status_date` date, `study_status_reason`
+  (≤ 200). CHECK: date and reason are set exactly when the status is not ACTIVE. Admin only; sync
+  never reads or writes them.
+- `transcript_settings`: one row (`id` smallint PK, CHECK = 1): `signer_name`, `signer_title`,
+  `place` (default `Phnom Penh`), `signature` bytea (PNG, re-encoded), `signature_sha256`
+  (64 hex), `signature_width`, `signature_height` (all four set or all NULL), `updated_by` (no
+  FK), `updated_at`. The app role has SELECT, INSERT, UPDATE only (no DELETE).
+- `transcript_exports`: `generation_id` (FK, RESTRICT), `format`, `issue_date`, `status`,
+  `progress_current`, `progress_total`, `exported`, `skipped_count`, `skipped` jsonb
+  (`[{ studentCode, reason }]`, IDs only), `zip` bytea (only while SUCCEEDED; CHECK),
+  `zip_size`, `failure_code`, `requested_by` (no FK), `attempts`, `queued_at`,
+  `started_at`, `finished_at`, `expires_at`. Partial unique index on `generation_id` WHERE
+  status IN (QUEUED, RUNNING): one running export per generation. After an hour the worker sets
+  `zip = NULL` and `status = EXPIRED`; the row stays as the record.
+
+The new tables get the app role's access through the default privileges. The migration also
+redefines `ssrs_grant_app_role()` with one more line, `REVOKE DELETE ON transcript_settings`, so
+the revoke survives a re-grant after a restore.
+
 ## Roles (migration `20261118120000_app_role`)
 
-| Role                                                          | Used by                                                                  | Rights                                                                                                                                                                                                       |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owner (`POSTGRES_USER`, e.g. `ssrs`)                          | `prisma migrate deploy`, `db-guard.sh` maintenance, backups and restores | Owns every object                                                                                                                                                                                            |
-| `<database>_app` (e.g. `ssrs_app`; `ssrs_test_app` for tests) | api and worker (`DATABASE_URL`)                                          | CONNECT; USAGE on `public`; SELECT/INSERT/UPDATE/DELETE on every table except `audit_logs` (SELECT, INSERT) and `_prisma_migrations` (none); USAGE/SELECT on sequences; default privileges for future tables |
+| Role                                                          | Used by                                                                  | Rights                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner (`POSTGRES_USER`, e.g. `ssrs`)                          | `prisma migrate deploy`, `db-guard.sh` maintenance, backups and restores | Owns every object                                                                                                                                                                                                                                                                   |
+| `<database>_app` (e.g. `ssrs_app`; `ssrs_test_app` for tests) | api and worker (`DATABASE_URL`)                                          | CONNECT; USAGE on `public`; SELECT/INSERT/UPDATE/DELETE on every table except `audit_logs` (SELECT, INSERT), `transcript_settings` (no DELETE, since `20261201120000_transcripts`) and `_prisma_migrations` (none); USAGE/SELECT on sequences; default privileges for future tables |
 
 The application role is NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS and
 NOINHERIT. It owns nothing, so it cannot ALTER, DROP or DISABLE TRIGGER on any table; it has no

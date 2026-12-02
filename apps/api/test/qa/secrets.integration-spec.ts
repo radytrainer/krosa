@@ -85,9 +85,15 @@ describe('QA A-25: no hash or token in any response', () => {
     ];
     // GET /auth/live is an endless event stream (and needs X-CSRF-Token); its events are checked
     // for ids in session-rules.integration-spec.ts.
+    // The transcript export routes need an export row; transcripts.integration-spec.ts covers them.
     const gets = liveRoutes(ctx).filter(
-      (r) => r.method === 'get' && r.path !== '/api/v1/auth/live',
+      (r) =>
+        r.method === 'get' &&
+        r.path !== '/api/v1/auth/live' &&
+        !r.path.startsWith('/api/v1/admin/transcript-exports/'),
     );
+    // No signature uploaded yet: its preview is a 404 (a valid state; still checked for secrets).
+    const absent = new Set(['/api/v1/admin/transcript-settings/signature']);
     for (const route of gets) {
       const path = fill(route.path) + (queries[route.path] ?? '');
       expect(path, 'an id was not filled in').not.toContain(':');
@@ -95,7 +101,8 @@ describe('QA A-25: no hash or token in any response', () => {
         ? studentSession.agent
         : h.session.agent;
       const res = await call(agent, 'get', path);
-      expect(res.status, path).toBeLessThan(400);
+      if (absent.has(route.path)) expect(res.status, path).toBe(404);
+      else expect(res.status, path).toBeLessThan(400);
       expect(res.text, path).not.toMatch(SECRET);
       for (const token of tokens) expect(res.text, path).not.toContain(token);
       checked++;

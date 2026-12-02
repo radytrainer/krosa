@@ -23,6 +23,7 @@ import { loadApiEnv, type ApiEnv } from '../../src/config/env.js';
 import { PrismaService } from '../../src/infra/prisma.service.js';
 import { RedisService } from '../../src/infra/redis.service.js';
 import { SHEETS_READER } from '../../src/sheets-sources/sheets-reader.provider.js';
+import { PDF_CONVERTER } from '../../src/transcripts/transcripts.service.js';
 import { TestRoutesController } from './test-routes.controller.js';
 import { testSecret } from './credentials.js';
 
@@ -67,7 +68,14 @@ export interface TestAppOptions {
   sheetsReader?: SheetsReader;
   /** Environment overrides, e.g. `{ RATE_LIMIT_PER_MINUTE: '20' }`. */
   env?: Record<string, string>;
+  /** Replaces LibreOffice (default: a converter that is never available, so no soffice runs). */
+  pdfConverter?: { available(): Promise<boolean>; convert(docx: Uint8Array): Promise<Buffer> };
 }
+
+const NO_PDF = {
+  available: () => Promise.resolve(false),
+  convert: () => Promise.reject(new Error('no PDF converter in tests')),
+};
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestContext> {
   const env = testEnv(options.env);
@@ -77,6 +85,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestC
   })
     .overrideProvider(SHEETS_READER)
     .useValue(options.sheetsReader ?? new InMemorySheetsReader())
+    .overrideProvider(PDF_CONVERTER)
+    .useValue(options.pdfConverter ?? NO_PDF)
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
   configureApp(app, env);

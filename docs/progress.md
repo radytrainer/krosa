@@ -1,11 +1,45 @@
 # Progress
 
-Last verified: 2026-11-18, branch feature/beta-deploy (sections below carry their own dates).
+Last verified: 2026-12-02, branch feature/export-trandscript (sections below carry their own dates).
 
 Legend: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked · unverified = finished at the time, but the
 code was later removed or changed, so it cannot be checked now
 
-_Last updated: 2026-11-18_
+_Last updated: 2026-12-02_
+
+## Transcript export (2026-12-02, built, not deployed)
+
+Plan: `plan-transcript-export.md`; decisions TR1–TR14. Commit 58736ec on
+`feature/export-trandscript` (pull request into `development`). Migration
+`20261201120000_transcripts` applied to `ssrs_test` and, with the owner's approval after a backup,
+to the local `ssrs` (2026-12-02); `krosa_beta` untouched. Team mode with task-reviewer and
+security-reviewer (BLOCK on the grant function, fixed; re-check PASS), then QA PASS.
+
+| Check                      | Result                                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build     | pass (Next.js build prints the known 16.4.3 advisory, see backlog)                                                                                        |
+| unit (`pnpm test`)         | 584 pass                                                                                                                                                  |
+| integration                | api 606 pass plus the 2 QA route-catalogue tests updated for the new routes; database, sync and worker 183 pass                                           |
+| e2e (`E2E_CHANNEL=msedge`) | 74 pass                                                                                                                                                   |
+| Layout                     | Word and LibreOffice renders compared with the sample's measured positions (tables, title, grade scale); 21 subject rows fit before the Term 4 page break |
+| Not verified               | The app's `SofficeConverter` against an installed LibreOffice (renders used a local Docker image); PDF export on Windows (no LibreOffice installed)       |
+
+## Telegram group notices (2026-11-24, merged into `development` 2026-11-30, not deployed)
+
+Plan: `plan-group-chat-notifications.md`; decisions TG1–TG6. Committed ca6940a with the hide-notice
+follow-up (TG3, migration `20261130090000_notice_kind_hidden`), merged into `development` through
+pull request #6 (f46ec8e) together with 19bb411 (5xx errors logged through the request logger with
+the request id). Migrations applied to `ssrs_test` and the local `ssrs`; `krosa_beta` untouched,
+and the beta server does not run it yet. Team mode with task-reviewer and security-reviewer (PASS
+WITH FIXES, all fixed).
+
+| Check                      | Result                                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build     | pass                                                                                                                    |
+| unit (`pnpm test`)         | 523 pass                                                                                                                |
+| integration                | database 62, sync 63, worker 56 (+2 skipped), api 587: pass                                                             |
+| e2e (`E2E_CHANNEL=msedge`) | 71 pass, 11 skipped (session-rules specs, skipped before too); new `group-chat.spec.ts` 8/8 with a fake Telegram server |
+| Not covered by e2e         | Sync Center tick box (API integration only); "Send release notice" after release-after-sync; the notice preview dialog  |
 
 ## Phases
 
@@ -21,7 +55,7 @@ _Last updated: 2026-11-18_
 | 7 Admin frontend              | unverified | Offering and scheme pages removed by D15; the others verified. Originally: all admin pages incl. scheme editor with live 100% total, credential issuance, sync center with polling; `GET /admin/dashboard` |
 | 8 Student frontend            | ✅         | Overview with term chart, results by term (tables → cards on mobile), course detail, profile, forced password change                                                                                       |
 | 9 Security & performance      | ✅         | Nonce CSP, throttling, CORS/CSRF tests, route-policy test, log/Sentry scrubbing, sync run lease, orphan sweep, load test                                                                                   |
-| 10 Testing & deployment       | 🟡         | Dockerfile, production compose, CI, browser test and backup scripts exist. Not deployed; no restore drill recorded                                                                                         |
+| 10 Testing & deployment       | 🟡         | Beta runs natively since 2026-11-19. The Docker/CI/CD setup was never used and was removed 2026-12-02; no backups or restore drill yet                                                                     |
 | S1 Term workbooks (plan v2)   | ✅         | Sprint 1 of `delivery-plan-2027.md`: migration, term-workbook parser, connect + detect API                                                                                                                 |
 | S2 Confirm and sync           | ✅         | Tab mapping API and UI, engine, `NEEDS_REMAP`, `UNMAPPED_TAB`, integration tests. `content_hash` skip not built                                                                                            |
 | Sync center targets, issues   | ✅         | D19–D22: Generation + Term target, term number with all generations, issues roll up on the job page                                                                                                        |

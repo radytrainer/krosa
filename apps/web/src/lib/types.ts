@@ -16,6 +16,8 @@ export type {
   TopScoringSubject,
   TopScoringView,
 } from '@ssrs/shared';
+import type { ChatLinkStatus, ChatNotificationKind, ChatNotificationStatus } from '@ssrs/shared';
+export type { ChatLinkStatus, ChatNotificationKind, ChatNotificationStatus };
 
 export interface Paginated<T> {
   data: T[];
@@ -49,6 +51,8 @@ export interface Term {
 export interface TermDetail extends Term {
   subjects: number;
   visibleSubjects: number;
+  /** Telegram group notice state for this term. */
+  notice?: TermNoticeState;
 }
 
 export interface Generation {
@@ -58,6 +62,8 @@ export interface Generation {
   startDate: string;
   endDate: string | null;
   status: 'ACTIVE' | 'ARCHIVED';
+  /** Batch number printed on transcripts. */
+  batchNumber: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -65,6 +71,8 @@ export interface Generation {
 export interface GenerationDetail extends Generation {
   terms: TermDetail[];
   counts: { students: number; offerings: number; sources: number };
+  /** The generation has an active Telegram group (linked, verified, on, bot configured). */
+  groupActive?: boolean;
 }
 
 export interface Source {
@@ -391,6 +399,10 @@ export interface Student {
   };
   createdAt: string;
   updatedAt: string;
+  /** Transcript eligibility; date and reason are set unless ACTIVE. */
+  studyStatus: StudyStatus;
+  studyStatusDate: string | null;
+  studyStatusReason: string | null;
 }
 
 export interface StudentTerm {
@@ -555,4 +567,104 @@ export interface SourceReleaseView {
   subjects: number;
   visibleSubjects: number;
   students: number;
+  /** That source's generation has an active Telegram group (linked, verified, on). */
+  groupActive: boolean;
+}
+
+/** Response of POST /admin/sources/release, one per source. */
+export interface SourceReleaseResult {
+  sourceId?: string;
+  termId?: string;
+  visible?: boolean;
+  /** null when no notice was asked for. */
+  notice?: NoticeOutcome;
+}
+
+/** Whether a release queued a group notice: null when not asked. */
+export type NoticeOutcome = 'QUEUED' | 'NOT_SENT' | null;
+
+/** Group chat notices (docs/plan-group-chat-notifications.md). */
+export interface GroupChatView {
+  botConfigured: boolean;
+  botUsername: string | null;
+  link: null | {
+    status: ChatLinkStatus;
+    brokenReason: string | null;
+    enabled: boolean;
+    verifiedAt: string | null;
+    linkedAt: string;
+    lastSentAt: string | null;
+    lastErrorCode: string | null;
+    lastErrorAt: string | null;
+  };
+  /** Newest unused, unrevoked, unexpired code. The code itself is only shown once. */
+  pendingCode: null | { expiresAt: string };
+  /** The results link the notices carry (`WEB_ORIGIN/student/results`). */
+  resultsUrl?: string;
+  /** botConfigured && LINKED && verified && enabled. */
+  active: boolean;
+  lastTest: null | { status: ChatNotificationStatus; reason: string | null; createdAt: string };
+}
+
+export interface LinkCodeView {
+  code: string;
+  /** `/link@<bot> <code>`, to type in the group. */
+  command: string;
+  expiresAt: string;
+}
+
+export interface NoticeView {
+  id: string;
+  kind: ChatNotificationKind;
+  status: ChatNotificationStatus;
+  reason: string | null;
+  termNumber: number | null;
+  createdAt: string;
+  sentAt: string | null;
+}
+
+export interface NoticePage {
+  items: NoticeView[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+/** Per-term notice state on the generation detail. */
+export interface TermNoticeState {
+  lastAt: string | null;
+  lastKind: ChatNotificationKind | null;
+  /** When the next release or update notice is allowed; null or past = now. */
+  nextAllowedAt: string | null;
+  releaseNoticeSent: boolean;
+}
+
+// ---- Transcripts ----
+// The contract lives in packages/shared/src/transcript/types.ts.
+import type { StudyStatus, TranscriptCategory } from '@ssrs/shared';
+export type {
+  GenerationTranscriptCheck,
+  StudentTranscriptCheck,
+  StudyStatus,
+  TranscriptCategory,
+  TranscriptExportStatus,
+  TranscriptExportView,
+  TranscriptFormat,
+  TranscriptSettingsView,
+  TranscriptSkipReason,
+  TranscriptSubjectView,
+  TranscriptWarning,
+  TranscriptWarningCode,
+} from '@ssrs/shared';
+
+/** Web-side request bodies (the contract does not define them). */
+export interface StudyStatusBody {
+  status: StudyStatus;
+  date: string | null;
+  reason: string | null;
+}
+export interface OfferingTranscriptBody {
+  transcriptTitle?: string | null;
+  credits?: string;
+  category?: TranscriptCategory | null;
 }

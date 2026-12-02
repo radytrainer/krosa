@@ -122,8 +122,8 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
 
 ## 5. Google credentials
 
-Preferred: mount the service-account JSON as a file (Docker secret) and set
-`GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/google-sa.json`. Alternative for platforms without
+Preferred: the service-account JSON as a file readable only by the app user (beta:
+`/etc/ssrs/google-sa.json`, root:ssrs 440) and `GOOGLE_APPLICATION_CREDENTIALS` pointing at it. Alternative for platforms without
 file secrets: `GOOGLE_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_PRIVATE_KEY` (with `\n` escapes). Exactly one
 mechanism must be configured. Startup validation enforces this. Scope:
 `https://www.googleapis.com/auth/spreadsheets.readonly`. The worker needs the credentials; the API
@@ -194,7 +194,12 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 - The api and worker connect as a restricted database role (data access only, no DDL;
   `audit_logs` INSERT/SELECT only; [database-design.md "Roles"](database-design.md)); migrations
   and backups use the owner.
-- PostgreSQL and Redis reachable only on the internal Docker network; Redis requires a password
+- Transcripts: the signer's signature image is stored in the database (`transcript_settings`,
+  re-encoded PNG), so every `pg_dump` backup includes it; backups stay private. It is served
+  only to admins (`no-store`). Generation ZIPs (student names in the file names) are kept in the
+  database for one hour, admin download only. Logs, audit and README.txt hold IDs and counts,
+  never names, marks, the study-status reason or signature bytes.
+- PostgreSQL and Redis reachable only on the server itself (127.0.0.1); Redis requires a password
   (`requirepass`) and has dangerous commands renamed/disabled.
 
 ## 10. Administrator bootstrap
@@ -230,7 +235,7 @@ creation is audited as `admin.created` (actor SYSTEM).
 
 ## 12. Secrets
 
-All secrets via environment or Docker secrets, validated at startup (Zod). `.env` is git-ignored;
+All secrets via environment (beta: `/etc/ssrs/app.env`, root:ssrs 640) or a key file, validated at startup (Zod). `.env` is git-ignored;
 `.env.example` contains placeholders only. Rotation: changing `JWT_ACCESS_SECRET` invalidates
 access tokens (users silently refresh); revoking all sessions is available via an admin CLI script.
 See §13.
@@ -243,12 +248,12 @@ The rules above stay as written. The code does not meet them yet. Review:
 | Rule                                                             | What the code does                                                                                                                   | Evidence                                                                            | Status             |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------ |
 | Replacement deletions only by an explicit, confirmed replacement | The application role can set the scoped replacement flags itself, so a compromised api or worker could delete a term's score history | `packages/sync/src/replacement.ts` (`set_config`)                                   | Open (backlog)     |
-| §9 backups 30 daily + 12 monthly                                 | 14 daily + 8 weekly (S3 lifecycle), no monthly tier                                                                                  | `deploy/aws/beta.yml` (lifecycle rules)                                             | Fix before go-live |
+| §9 backups 30 daily + 12 monthly                                 | No automatic backups on the native beta server; manual dumps only                                                                    | docs/runbook.md "Backups"                                                           | Fix before go-live |
 | §12 admin CLI revokes all sessions                               | Does not exist                                                                                                                       | `apps/api/src/cli/`                                                                 | Fix before go-live |
 | §1, §8 audit metadata allowlist                                  | Key denylist. Unlisted keys pass, including raw `changes: dto`                                                                       | `apps/api/src/audit/audit.service.ts:17,33`                                         | Open               |
 | §4 student services accept `AuthUser`                            | They take `userId: string`, always from the session. No IDOR path was found                                                          | `apps/api/src/results/results.service.ts:103,134,138,147,163`                       | Open               |
 | §5 exactly one Google mechanism                                  | None is also accepted. The app then reports `GOOGLE_NOT_CONFIGURED`                                                                  | `apps/api/src/config/env.ts:59-60`; `apps/worker/src/config/env.ts:27-29`           | Open               |
 | §8 audit kept 3 years, configurable                              | No setting and no purge job                                                                                                          | No match in code                                                                    | Open               |
 | §9 sync errors kept 1 year                                       | No purge                                                                                                                             | `packages/sync/src/engine.ts:221`                                                   | Open               |
-| §9 Redis dangerous commands disabled                             | `requirepass` only                                                                                                                   | `deploy/compose.yml` (`redis`)                                                      | Open               |
+| §9 Redis dangerous commands disabled                             | `requirepass` only                                                                                                                   | `/etc/redis/ssrs.conf` on the server                                                | Open               |
 | §12 rotation: users silently refresh                             | The CSRF key derives from the same secret, so `/auth/refresh` fails with 403 `CSRF_INVALID` and users sign in again                  | `apps/api/src/auth/token.service.ts:31`; `apps/api/src/auth/session.service.ts:111` | Open               |

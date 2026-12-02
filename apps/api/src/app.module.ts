@@ -8,6 +8,8 @@ import type { ApiEnv } from './config/env.js';
 import { EnvModule } from './config/env.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { GenerationsModule } from './generations/generations.module.js';
+import { GroupChatModule } from './group-chat/group-chat.module.js';
+import { TranscriptsModule } from './transcripts/transcripts.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InfraModule } from './infra/infra.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
@@ -32,6 +34,7 @@ export class AppModule {
         AcademicModule,
         HealthModule,
         GenerationsModule,
+        GroupChatModule,
         StudentsModule,
         ResultsModule,
         ProgramsModule,
@@ -40,6 +43,7 @@ export class AppModule {
         SyncModule,
         DashboardModule,
         MonitoringModule,
+        TranscriptsModule,
       ],
     };
   }

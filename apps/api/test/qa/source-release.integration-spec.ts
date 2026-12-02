@@ -84,6 +84,7 @@ describe('QA R: per-source Hide and Release', () => {
         newState: 'RELEASED',
         subjects: row!.subjects,
         students: row!.students,
+        notice: null,
       },
     ]);
     expect((await status(sourceId))[0]).toMatchObject({

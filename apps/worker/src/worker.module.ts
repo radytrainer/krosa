@@ -1,11 +1,16 @@
-import { Module, type DynamicModule } from '@nestjs/common';
+import { Logger, Module, type DynamicModule } from '@nestjs/common';
 import { createSheetsReader } from '@ssrs/sheets';
+import { SofficeConverter } from '@ssrs/transcript';
 import { LoggerModule } from 'nestjs-pino';
 import { WORKER_ENV, type WorkerEnv } from './config/env.js';
 import { HeartbeatService } from './heartbeat/heartbeat.service.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
+import { NotifyProcessor } from './notify/notify.processor.js';
+import { TELEGRAM_CLIENT, createTelegramClient } from './notify/telegram.client.js';
+import { TelegramPoller } from './notify/telegram.poller.js';
 import { SHEETS_READER, SyncProcessor } from './sync/sync.processor.js';
+import { PDF_CONVERTER, TranscriptsProcessor } from './transcripts/transcripts.processor.js';
 
 @Module({})
 export class WorkerModule {
@@ -20,7 +25,7 @@ export class WorkerModule {
             // The worker has no HTTP requests, so tag every log line via pino's mixin.
             mixin: () => ({ service: 'worker' }),
             redact: {
-              paths: ['*.password', '*.temporaryPassword', '*.token', '*.privateKey'],
+              paths: ['*.password', '*.temporaryPassword', '*.token', '*.privateKey', '*.botToken'],
               censor: '[REDACTED]',
             },
             ...(env.NODE_ENV === 'development'
@@ -36,6 +41,18 @@ export class WorkerModule {
         RedisService,
         HeartbeatService,
         SyncProcessor,
+        {
+          provide: TELEGRAM_CLIENT,
+          useFactory: () =>
+            createTelegramClient(env, (message) => new Logger('TelegramClient').error(message)),
+        },
+        NotifyProcessor,
+        TelegramPoller,
+        {
+          provide: PDF_CONVERTER,
+          useFactory: () => new SofficeConverter({ bin: env.SOFFICE_BIN }),
+        },
+        TranscriptsProcessor,
       ],
       exports: [WORKER_ENV, PrismaService, RedisService],
     };
