@@ -109,6 +109,9 @@ function EditGenerationDialog({ generation }: { generation: GenerationDetail }) 
               name: String(d.get('name')).trim(),
               startDate: String(d.get('startDate')),
               endDate: String(d.get('endDate')) || null,
+              batchNumber: String(d.get('batchNumber') ?? '').trim()
+                ? Number(String(d.get('batchNumber')).trim())
+                : null,
             }),
           )}
         >
@@ -127,6 +130,25 @@ function EditGenerationDialog({ generation }: { generation: GenerationDetail }) 
             errors={errors}
             startRequired
           />
+          <Field
+            label="Batch"
+            hint="Printed on transcripts, e.g. 19. Leave empty if unknown."
+            error={errors.batchNumber}
+          >
+            {(p) => (
+              <Input
+                {...p}
+                name="batchNumber"
+                type="number"
+                min={1}
+                max={32767}
+                step={1}
+                inputMode="numeric"
+                className="w-32"
+                defaultValue={generation.batchNumber ?? ''}
+              />
+            )}
+          </Field>
           <DialogFooter>
             <Button type="submit" disabled={update.isPending}>
               Save changes
@@ -482,6 +504,12 @@ export default function GenerationDetailPage() {
           <>
             <span className="font-mono">{g.code}</span> · {formatDate(g.startDate)} –{' '}
             {g.endDate ? formatDate(g.endDate) : 'ongoing'}
+            {' · '}
+            {g.endDate
+              ? `Academic period ${g.startDate.slice(0, 4)} - ${g.endDate.slice(0, 4)}`
+              : 'Academic period: set an end date for transcripts'}
+            {' · '}
+            {g.batchNumber ? `Batch ${g.batchNumber}` : 'Batch not set'}
           </>
         }
         actions={

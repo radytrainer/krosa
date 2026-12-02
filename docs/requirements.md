@@ -1,6 +1,7 @@
 # Requirements — Student Score Record System
 
-Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
+Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree. Group notices (2.9a) and
+transcripts (2.9b) added 2026-12-02.
 
 Status legend used in `docs/progress.md`: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked.
 
@@ -12,15 +13,20 @@ differ, they win. Rows changed by a decision say so.
 
 ## Glossary
 
-| Term            | Meaning                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| Generation      | One intake of students, with exactly five terms                                                                 |
-| General         | The program of Term 1, taken by every student                                                                   |
-| WEP             | Web Programming, a program from Term 2 (classes A, B, C by default)                                             |
-| SNAC            | System Network Administrators and Cybersecurity, a program from Term 2 (class D by default). Sheets may say SNA |
-| `ALL`           | The roster tab of a term workbook: student ID, name, gender, class, and `CLASS 2` from Term 2                   |
-| Audience        | Who takes a subject tab: Shared (every program of the term) or one program                                      |
-| Term enrollment | A student's program and class in one term (`student_terms`)                                                     |
+| Term            | Meaning                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Generation      | One intake of students, with exactly five terms                                                                  |
+| General         | The program of Term 1, taken by every student                                                                    |
+| WEP             | Web Programming, a program from Term 2 (classes A, B, C by default)                                              |
+| SNAC            | System Network Administrators and Cybersecurity, a program from Term 2 (class D by default). Sheets may say SNA  |
+| `ALL`           | The roster tab of a term workbook: student ID, name, gender, class, and `CLASS 2` from Term 2                    |
+| Audience        | Who takes a subject tab: Shared (every program of the term) or one program                                       |
+| Term enrollment | A student's program and class in one term (`student_terms`)                                                      |
+| Group notice    | A short, generic Telegram message to a generation's group that its term results were released, updated or hidden |
+| Transcript      | The official Word or PDF record of a student's five terms: course title, credits, score and grade per subject    |
+| Category        | Where a subject sits on the transcript: IT Training, General Training or None (a deliberate blank)               |
+| Study status    | ACTIVE, WITHDRAWN or DROPPED_OUT, set by an admin; only ACTIVE students get a transcript                         |
+| Batch           | The generation's batch number, printed on the transcript next to the generation year                             |
 
 ---
 
@@ -34,21 +40,21 @@ REST API backed by PostgreSQL (never from Google Sheets at request time).
 
 ### 2.1 Authentication & accounts (AUTH)
 
-| ID      | Requirement                                                                                                                                     |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| AUTH-01 | Admin logs in with username + password; student logs in with student ID + password.                                                             |
-| AUTH-02 | Passwords hashed with Argon2id. No plaintext passwords stored, logged or returned.                                                              |
-| AUTH-03 | Short-lived access token (15 min) + rotating refresh token (opaque, hashed at rest).                                                            |
-| AUTH-04 | Refresh-token reuse detection revokes the whole session family.                                                                                 |
-| AUTH-05 | Logout revokes the session; revoked sessions cannot be reused (access token included).                                                          |
-| AUTH-06 | Users can change their own password (current password required).                                                                                |
-| AUTH-07 | Forced password change: a user flagged `mustChangePassword` can only call `/auth/me`, `/auth/change-password`, `/auth/logout`, `/auth/refresh`. |
-| AUTH-08 | Rate limiting on login (per IP and per identifier) and temporary lockout per identifier and IP after repeated failures.                         |
-| AUTH-09 | HttpOnly, Secure, SameSite cookies; CSRF protection (double-submit token + Origin check) on state-changing requests.                            |
-| AUTH-10 | Account status checked on every request (PENDING / ACTIVE / DISABLED). Disabling a user revokes all sessions.                                   |
-| AUTH-11 | Admin can reset a student password; result is a one-time temporary password shown once to the admin, flagged must-change, with expiry.          |
-| AUTH-12 | No default admin credentials. First admin created by a CLI bootstrap command.                                                                   |
-| AUTH-13 | One session per user (students and admins): a successful sign-in ends every other session of the account at once (old tokens get 401 `SESSION_REPLACED`; open pages say the account was signed in on another browser or device). Failed sign-ins change nothing. |
+| ID      | Requirement                                                                                                                                                                                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AUTH-01 | Admin logs in with username + password; student logs in with student ID + password.                                                                                                                                                                                                                   |
+| AUTH-02 | Passwords hashed with Argon2id. No plaintext passwords stored, logged or returned.                                                                                                                                                                                                                    |
+| AUTH-03 | Short-lived access token (15 min) + rotating refresh token (opaque, hashed at rest).                                                                                                                                                                                                                  |
+| AUTH-04 | Refresh-token reuse detection revokes the whole session family.                                                                                                                                                                                                                                       |
+| AUTH-05 | Logout revokes the session; revoked sessions cannot be reused (access token included).                                                                                                                                                                                                                |
+| AUTH-06 | Users can change their own password (current password required).                                                                                                                                                                                                                                      |
+| AUTH-07 | Forced password change: a user flagged `mustChangePassword` can only call `/auth/me`, `/auth/change-password`, `/auth/logout`, `/auth/refresh`.                                                                                                                                                       |
+| AUTH-08 | Rate limiting on login (per IP and per identifier) and temporary lockout per identifier and IP after repeated failures.                                                                                                                                                                               |
+| AUTH-09 | HttpOnly, Secure, SameSite cookies; CSRF protection (double-submit token + Origin check) on state-changing requests.                                                                                                                                                                                  |
+| AUTH-10 | Account status checked on every request (PENDING / ACTIVE / DISABLED). Disabling a user revokes all sessions.                                                                                                                                                                                         |
+| AUTH-11 | Admin can reset a student password; result is a one-time temporary password shown once to the admin, flagged must-change, with expiry.                                                                                                                                                                |
+| AUTH-12 | No default admin credentials. First admin created by a CLI bootstrap command.                                                                                                                                                                                                                         |
+| AUTH-13 | One session per user (students and admins): a successful sign-in ends every other session of the account at once (old tokens get 401 `SESSION_REPLACED`; open pages say the account was signed in on another browser or device). Failed sign-ins change nothing.                                      |
 | AUTH-14 | Inactivity logout: the session ends 15 minutes (configurable) after the last moment any tab of the app was visible (401 `SESSION_IDLE`; the login page says why). A visible tab keeps the session alive even with no clicks or typing; hidden, minimised or closed tabs and a sleeping laptop do not. |
 
 ### 2.2 Generations & academic structure (ACAD)
@@ -139,7 +145,33 @@ REST API backed by PostgreSQL (never from Google Sheets at request time).
 
 Pages: dashboard, generations (list/create/edit/details, with term edit and term release), sheet
 sources (tab review and preview), students (list/detail/academic record/status/reset/issue
-credentials), sync center, sync job details, audit logs, account settings.
+credentials), sync center, sync job details, audit logs, account settings. Added later: subject
+monitoring, the generation's Telegram group card, transcript details on the term page, transcript
+export on the student and generation pages, and transcript settings.
+
+### 2.9a Group notices (NOTE) — added 2026-11-24, decisions TG1–TG6
+
+| ID      | Requirement                                                                                                                                                      |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NOTE-01 | An admin links one Telegram group per generation with a one-time code typed in the group (10 characters, valid 10 minutes, single use, stored hashed).           |
+| NOTE-02 | A linked group stays off until a test message succeeds; an admin can turn it on or off and unlink it. A removed bot marks the link BROKEN.                       |
+| NOTE-03 | Nothing is sent automatically. A release that makes the whole term released offers "Notify the Telegram group" (ticked by default); partial releases never send. |
+| NOTE-04 | An already released term has a Send release / update notice button; at most one release or update notice per term per hour.                                      |
+| NOTE-05 | Hiding is silent unless the admin ticks the notice (unticked by default); at most one hide notice per term every 10 minutes.                                     |
+| NOTE-06 | Notices are generic English text with a link to `/student/results`: no marks, names or student IDs. The worker re-checks the term's state before sending.        |
+| NOTE-07 | The bot token lives only in the worker's environment, never in the database, UI or logs. Blank token = feature off.                                              |
+
+### 2.9b Transcripts (TRN) — added 2026-12-02, decisions TR1–TR14
+
+| ID     | Requirement                                                                                                                                                                            |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TRN-01 | An admin exports one student's transcript as Word or PDF, laid out like the official PNC sample (US Letter, five terms, category column, totals, grade scale, place, date, signature). |
+| TRN-02 | An admin exports a whole generation as a ZIP (`<ID>_<LAST>_<FIRST>.<ext>` per student, README listing skipped students by ID and reason), built by the worker, kept 1 hour.            |
+| TRN-03 | Per subject offering: official title, credits (confirmed when an admin saves them) and category; "Copy from previous generation" fills blanks from the same course and term number.    |
+| TRN-04 | Per generation: batch number. Settings: signer name and title, place, signature image (PNG/JPEG ≤ 1 MB, re-encoded).                                                                   |
+| TRN-05 | Only ACTIVE students are exported; WITHDRAWN and DROPPED_OUT (with date and reason, audited) are skipped. Sync never changes study status.                                             |
+| TRN-06 | Score is a whole number rounded half up once from the exact score; the grade comes from the rounded score. Missing titles, credits or categories show as warnings before export.       |
+| TRN-07 | Admin only; every export, download and settings change is audited with IDs and counts only.                                                                                            |
 
 ### 2.10 Audit & monitoring (OBS)
 

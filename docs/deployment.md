@@ -171,6 +171,20 @@ session events reach the browser at once. A proxy added in front later must not 
 `text/event-stream` and must allow 25 s idle between pings. `/health` answers `OK` or 503 from the
 API's readiness check (PostgreSQL and Redis), with no other detail, for an external uptime monitor.
 
+### Transcript PDFs (LibreOffice)
+
+PDF transcripts are converted by LibreOffice headless on the server (decisions.md TR9); Word
+exports never need it. Install it **after growing the disk by 2–4 GB** (it adds about 391 MB):
+
+```bash
+sudo apt-get install -y --no-install-recommends libreoffice-writer-nogui fonts-crosextra-carlito
+```
+
+Carlito stands in for Calibri (`fc-match Calibri` → Carlito). `SOFFICE_BIN` (api and worker,
+default `soffice`) names the binary. Without it, PDF export answers 503 `PDF_UNAVAILABLE` and a
+PDF generation export fails with that code. One conversion runs at a time per process (about
+212 MB while it runs), each with its own profile directory in the OS temp dir, killed after 60 s.
+
 ## 7. Checking the setup locally
 
 Production-like run on a developer machine (Docker Desktop), with test values and a throwaway

@@ -66,6 +66,11 @@ export interface StudentView {
   /** Term workbooks split names; null for a student imported without the split. */
   firstName: string | null;
   lastName: string | null;
+  /** Admin-set; only ACTIVE students get a transcript. Sync never touches it. */
+  studyStatus: 'ACTIVE' | 'WITHDRAWN' | 'DROPPED_OUT';
+  /** yyyy-mm-dd; set exactly when not ACTIVE. */
+  studyStatusDate: string | null;
+  studyStatusReason: string | null;
   gender: 'FEMALE' | 'MALE' | 'OTHER' | 'UNSPECIFIED';
   /** The latest term's class and program. */
   className: string | null;
@@ -104,6 +109,9 @@ function toView(s: StudentRow, now = new Date()): StudentView {
     fullName: s.fullName,
     firstName: s.firstName,
     lastName: s.lastName,
+    studyStatus: s.studyStatus,
+    studyStatusDate: s.studyStatusDate ? s.studyStatusDate.toISOString().slice(0, 10) : null,
+    studyStatusReason: s.studyStatusReason,
     gender: s.gender,
     className: s.className,
     program: s.program,

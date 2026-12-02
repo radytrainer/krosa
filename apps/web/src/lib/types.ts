@@ -62,6 +62,8 @@ export interface Generation {
   startDate: string;
   endDate: string | null;
   status: 'ACTIVE' | 'ARCHIVED';
+  /** Batch number printed on transcripts. */
+  batchNumber: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -397,6 +399,10 @@ export interface Student {
   };
   createdAt: string;
   updatedAt: string;
+  /** Transcript eligibility; date and reason are set unless ACTIVE. */
+  studyStatus: StudyStatus;
+  studyStatusDate: string | null;
+  studyStatusReason: string | null;
 }
 
 export interface StudentTerm {
@@ -631,4 +637,34 @@ export interface TermNoticeState {
   /** When the next release or update notice is allowed; null or past = now. */
   nextAllowedAt: string | null;
   releaseNoticeSent: boolean;
+}
+
+// ---- Transcripts ----
+// The contract lives in packages/shared/src/transcript/types.ts.
+import type { StudyStatus, TranscriptCategory } from '@ssrs/shared';
+export type {
+  GenerationTranscriptCheck,
+  StudentTranscriptCheck,
+  StudyStatus,
+  TranscriptCategory,
+  TranscriptExportStatus,
+  TranscriptExportView,
+  TranscriptFormat,
+  TranscriptSettingsView,
+  TranscriptSkipReason,
+  TranscriptSubjectView,
+  TranscriptWarning,
+  TranscriptWarningCode,
+} from '@ssrs/shared';
+
+/** Web-side request bodies (the contract does not define them). */
+export interface StudyStatusBody {
+  status: StudyStatus;
+  date: string | null;
+  reason: string | null;
+}
+export interface OfferingTranscriptBody {
+  transcriptTitle?: string | null;
+  credits?: string;
+  category?: TranscriptCategory | null;
 }

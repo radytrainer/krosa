@@ -1,25 +1,45 @@
 # Progress
 
-Last verified: 2026-11-18, branch feature/beta-deploy (sections below carry their own dates).
+Last verified: 2026-12-02, branch feature/export-trandscript (sections below carry their own dates).
 
 Legend: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked · unverified = finished at the time, but the
 code was later removed or changed, so it cannot be checked now
 
-_Last updated: 2026-11-18_
+_Last updated: 2026-12-02_
 
-## Telegram group notices (2026-11-24, built, not deployed)
+## Transcript export (2026-12-02, built, not deployed)
 
-Plan: `plan-group-chat-notifications.md`; decisions TG1–TG6. Uncommitted on `feature/pwa`.
-Migration `20261124120000_group_chat_notices` applied to `ssrs_test` only; `krosa_beta` and `ssrs`
-untouched. Team mode with task-reviewer and security-reviewer (PASS WITH FIXES, all fixed).
+Plan: `plan-transcript-export.md`; decisions TR1–TR14. Commit 58736ec on
+`feature/export-trandscript` (pull request into `development`). Migration
+`20261201120000_transcripts` applied to `ssrs_test` and, with the owner's approval after a backup,
+to the local `ssrs` (2026-12-02); `krosa_beta` untouched. Team mode with task-reviewer and
+security-reviewer (BLOCK on the grant function, fixed; re-check PASS), then QA PASS.
 
-| Check | Result |
-| ----- | ------ |
-| lint, typecheck, build | pass |
-| unit (`pnpm test`) | 523 pass |
-| integration | database 62, sync 63, worker 56 (+2 skipped), api 587: pass |
+| Check                      | Result                                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build     | pass (Next.js build prints the known 16.4.3 advisory, see backlog)                                                                                        |
+| unit (`pnpm test`)         | 584 pass                                                                                                                                                  |
+| integration                | api 606 pass plus the 2 QA route-catalogue tests updated for the new routes; database, sync and worker 183 pass                                           |
+| e2e (`E2E_CHANNEL=msedge`) | 74 pass                                                                                                                                                   |
+| Layout                     | Word and LibreOffice renders compared with the sample's measured positions (tables, title, grade scale); 21 subject rows fit before the Term 4 page break |
+| Not verified               | The app's `SofficeConverter` against an installed LibreOffice (renders used a local Docker image); PDF export on Windows (no LibreOffice installed)       |
+
+## Telegram group notices (2026-11-24, merged into `development` 2026-11-30, not deployed)
+
+Plan: `plan-group-chat-notifications.md`; decisions TG1–TG6. Committed ca6940a with the hide-notice
+follow-up (TG3, migration `20261130090000_notice_kind_hidden`), merged into `development` through
+pull request #6 (f46ec8e) together with 19bb411 (5xx errors logged through the request logger with
+the request id). Migrations applied to `ssrs_test` and the local `ssrs`; `krosa_beta` untouched,
+and the beta server does not run it yet. Team mode with task-reviewer and security-reviewer (PASS
+WITH FIXES, all fixed).
+
+| Check                      | Result                                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build     | pass                                                                                                                    |
+| unit (`pnpm test`)         | 523 pass                                                                                                                |
+| integration                | database 62, sync 63, worker 56 (+2 skipped), api 587: pass                                                             |
 | e2e (`E2E_CHANNEL=msedge`) | 71 pass, 11 skipped (session-rules specs, skipped before too); new `group-chat.spec.ts` 8/8 with a fake Telegram server |
-| Not covered by e2e | Sync Center tick box (API integration only); "Send release notice" after release-after-sync; the notice preview dialog |
+| Not covered by e2e         | Sync Center tick box (API integration only); "Send release notice" after release-after-sync; the notice preview dialog  |
 
 ## Phases
 

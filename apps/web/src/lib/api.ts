@@ -143,7 +143,8 @@ function toApiError(res: Response, body: unknown): ApiError {
 async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
-  if (init.body !== undefined && !headers.has('Content-Type')) {
+  // FormData sets its own multipart Content-Type (with the boundary).
+  if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const method = (init.method ?? 'GET').toUpperCase();
@@ -286,7 +287,27 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return body as T;
 }
 
-/** For file responses (CSV): returns the body as a Blob with the response headers. */
+/**
+ * The file name from `Content-Disposition`: `filename*=UTF-8''…` first (non-ASCII names), then
+ * `filename="…"`. Path separators are dropped; the browser sanitizes the rest.
+ */
+export function filenameOf(disposition: string): string {
+  let name: string | undefined;
+  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(disposition)?.[1];
+  if (star) {
+    try {
+      name = decodeURIComponent(star.trim());
+    } catch {
+      name = undefined;
+    }
+  }
+  name ??= /filename\s*=\s*"([^"]+)"/.exec(disposition)?.[1];
+  name ??= /filename\s*=\s*([^;\s]+)/.exec(disposition)?.[1];
+  const safe = name?.replace(/[\\/]/g, '-').trim();
+  return safe || 'download';
+}
+
+/** For file responses (CSV, Word, PDF, ZIP): returns the body as a Blob with the response headers. */
 export async function apiDownload(
   path: string,
   init: RequestInit = {},
@@ -294,7 +315,7 @@ export async function apiDownload(
   const res = await request(path, init);
   if (!res.ok) throw toApiError(res, await parseBody(res));
   const disposition = res.headers.get('Content-Disposition') ?? '';
-  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'download';
+  const filename = filenameOf(disposition);
   return { blob: await res.blob(), filename, headers: res.headers };
 }
 
@@ -330,11 +351,7 @@ export async function withTimeout<T>(
   } catch (error) {
     if (controller.signal.aborted) {
       const minutes = Math.round(ms / 60_000);
-      throw new ApiError(
-        0,
-        TIMED_OUT,
-        `No answer after ${minutes} minutes, so this was stopped.`,
-      );
+      throw new ApiError(0, TIMED_OUT, `No answer after ${minutes} minutes, so this was stopped.`);
     }
     throw error;
   } finally {

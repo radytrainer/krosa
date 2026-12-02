@@ -9,6 +9,8 @@ export const apiEnvSchema = z
     DATABASE_URL: envFields.postgresUrl,
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     REDIS_URL: envFields.redisUrl,
+    /** LibreOffice for transcript PDFs (docs/deployment.md). Missing binary: PDF export is 503. */
+    SOFFICE_BIN: z.string().trim().min(1).default('soffice'),
     WEB_ORIGIN: envFields.origin,
     /** Number of reverse-proxy hops to trust for client IPs (0 = none). */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
