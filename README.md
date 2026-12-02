@@ -6,8 +6,8 @@ A web application for schools. Administrators import students, subjects and mark
 Sheets; students sign in to see their own results across five terms, with every mark, weight and
 contribution explained.
 
-> **Status:** Phases 0–9, term workbooks and sheet change are built and tested. Phase 10 files
-> (Docker images, CI, browser test) exist, but no production deployment has been done. Plan:
+> **Status:** Phases 0–9, term workbooks and sheet change are built and tested. A beta server runs
+> natively (docs/deployment.md); there is no CI/CD yet and no production deployment. Plan:
 > [docs/delivery-plan-2027.md](docs/delivery-plan-2027.md). Log: [docs/progress.md](docs/progress.md).
 
 ## Contents
@@ -256,11 +256,10 @@ and Redis reachable; 503 if not).
 | `packages/sync`     | The synchronization engine used by the worker                                 |
 | `packages/shared`   | Shared domain logic: grading engine, student IDs, environment validation      |
 | `packages/config`   | Shared TypeScript configuration                                               |
-| `scripts/`          | Load test, workbook verifier, `.xlsx` converter; `server/`: server scripts    |
+| `scripts/`          | Load test, workbook verifier, `.xlsx` converter, `db-guard.sh`                |
 | `e2e/`              | Playwright browser scenario                                                   |
-| `docker/`           | Worker health check, local PostgreSQL init                                    |
-| `Dockerfile`        | Production images (web, api, worker)                                          |
-| `deploy/`           | Server stack (compose, Caddy), env template, systemd timers, AWS template     |
+| `docker/`           | Local PostgreSQL init (for `docker-compose.yml`)                              |
+| `deploy/`           | Beta server: Caddyfile and the `app.env` template (native, no Docker)         |
 | `docs/`             | Design documents (below)                                                      |
 
 ## Documentation

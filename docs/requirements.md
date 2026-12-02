@@ -184,10 +184,10 @@ export on the student and generation pages, and transcript settings.
 
 ## 3. Non-functional requirements
 
-- TypeScript strict everywhere; lint and type-check in CI.
+- TypeScript strict everywhere; lint and type-check before every merge (CI later).
 - Admin lists paginated (`page`, `pageSize` ≤ 100) with filters.
 - No N+1 queries on result endpoints (results for one student = bounded number of queries).
-- Docker images run as non-root; graceful shutdown for API and worker.
+- Services run as an unprivileged user; graceful shutdown for API and worker.
 - PostgreSQL and Redis never exposed publicly.
 - Automated daily PostgreSQL backups with documented, tested restore.
 
