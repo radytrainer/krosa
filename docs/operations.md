@@ -1,21 +1,20 @@
 # Operations
 
-Last verified: 2026-11-18 (beta setup, not yet run on a server).
+Last updated: 2026-12-02 (native beta server, no Docker).
 
 Running the system after it is installed ([deployment.md](deployment.md)). Server procedures
 (deploy, roll back, restore, rotate secrets, logs, low memory or disk) are in
-[runbook.md](runbook.md). Server commands run as root in a Session Manager shell (`sudo -i`);
-`ssrs` is `docker compose` for the live release (installed by `scripts/server/bootstrap.sh`).
+[runbook.md](runbook.md). Server commands run over SSH; app commands as the `ssrs` user.
 
 ## 1. Health and logs
 
-| Check            | Command                                                      | Healthy result                    |
-| ---------------- | ------------------------------------------------------------ | --------------------------------- |
-| Containers       | `ssrs ps`                                                    | every service `running (healthy)` |
-| Public check     | `curl -fsS https://<BETA_DOMAIN>/health`                     | `OK`                              |
-| Recent errors    | `ssrs logs --since 1h api worker \| grep -i '"level":50'`    | nothing                           |
-| Backups and disk | `systemctl list-timers 'ssrs-*'`; `journalctl -t ssrs-alert` | both timers scheduled; no lines   |
-| Sync failures    | Admin portal → Dashboard → _Failed syncs_                    | 0 in the last 7 days              |
+| Check         | Command                                                                  | Healthy result               |
+| ------------- | ------------------------------------------------------------------------ | ---------------------------- |
+| Services      | `systemctl status ssrs-api ssrs-worker ssrs-web caddy`                   | every one `active (running)` |
+| Public check  | `curl -fsS https://<public host>/health`                                 | `OK`                         |
+| Recent errors | `journalctl -u ssrs-api -u ssrs-worker --since -1h \| grep '"level":50'` | nothing                      |
+| Disk          | `df -h /`                                                                | under 80 %                   |
+| Sync failures | Admin portal → Dashboard → _Failed syncs_                                | 0 in the last 7 days         |
 
 Logs are JSON, one line per event, with `req.id` (API) or `syncJobId` (worker). Passwords,
 tokens, cookies and keys are redacted before logging. If `SENTRY_DSN` is set, unexpected errors also
@@ -25,18 +24,14 @@ appear in Sentry (api and worker; the web app has no Sentry yet, [backlog.md](ba
 
 **What is backed up:** the PostgreSQL database, which holds everything (accounts, results, audit
 log). Redis holds the job queue, caches, rate limits, revoked sessions and the worker heartbeat, and
-needs no backup. The Google key and `/opt/ssrs/.env` are configuration: keep a copy in the school's
-password manager. The age **private** key that decrypts backups is kept there too, never on the
-server.
+needs no backup. The Google key and `/etc/ssrs/app.env` / `owner.env` are configuration: keep a
+copy in the school's password manager.
 
-**Automatic:** `ssrs-backup.timer` runs `backup.sh` daily at 19:30 UTC (02:30 Phnom Penh): an
-encrypted `pg_dump` uploaded to `s3://<bucket>/beta/daily/` (kept 14 days), plus `beta/weekly/` on
-Sundays (kept 8 weeks). Every deploy takes one first. A failure fails the systemd unit, logs to
-`journalctl -t ssrs-alert`, and pings healthchecks.io (email).
+**Automatic:** none yet ([backlog.md](backlog.md)). Take a manual dump before every deploy with a
+migration and at least weekly, and copy it off the server ([runbook.md](runbook.md) "Backups").
 
 **On demand, restore drill and real restore:** [runbook.md](runbook.md) "Backups" and "Restore a
-backup". `restore.sh` always restores into a new database first; replacing the live one needs a flag
-and the typed database name.
+backup". Always restore into a new database first and compare row counts before switching.
 
 | Restore drill | Date | Backup file | Result | By  |
 | ------------- | ---- | ----------- | ------ | --- |
@@ -44,15 +39,15 @@ and the typed database name.
 
 ## 3. Routine checklists
 
-**Daily (automated, glance at it):** no healthchecks.io email; no failed syncs on the dashboard.
+**Daily (glance at it):** no failed syncs on the dashboard; the public check answers `OK`.
 
-**Weekly:** `ssrs ps` all healthy; `journalctl -u ssrs-disk -n 5` (disk under 80 %, swap under
-500 MB); review the audit log for
+**Weekly:** a manual dump copied off the server; services active; `df -h /` under 80 %; `free -m`
+(swap under 500 MB); review the audit log for
 unexpected `auth.account.locked`, `student.credentials.issued` or `scheme.published` activity.
 
 **Monthly:** restore drill ([runbook.md](runbook.md)); security updates install themselves
-(unattended-upgrades): reboot in a quiet hour when `/var/run/reboot-required` exists; update the
-pinned base images in a pull request; confirm the certificate renews (Caddy logs).
+(unattended-upgrades, if enabled): reboot in a quiet hour when `/var/run/reboot-required` exists;
+confirm the certificate renews (Caddy logs).
 
 **Every term:**
 

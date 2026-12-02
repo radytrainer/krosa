@@ -59,12 +59,10 @@ student-score-system/            (repository root = this folder)
     config/                      tsconfig bases
   docs/
   scripts/                       load test, workbook verifier, .xlsx converter
-    server/                      bootstrap, deploy, backup, restore, disk check (beta server)
   e2e/                           Playwright tests
-  docker/                        worker health check, local PostgreSQL init
-  Dockerfile                     production images (web, api, worker; migrations run from api)
+  docker/                        local PostgreSQL init
   docker-compose.yml             local development (postgres, redis)
-  deploy/                        server stack (compose.yml, Caddyfile), env template, systemd, AWS
+  deploy/                        beta server: Caddyfile, app.env template (native, no Docker)
   .env.example
 ```
 
@@ -257,8 +255,8 @@ Prisma's generated client lives in `packages/database/src/generated/` (git-ignor
 
 ## 9. Environments
 
-| Env        | Notes                                                                                                                                                                                                 |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| local      | `docker compose up` for postgres/redis; apps via `pnpm dev`.                                                                                                                                          |
-| test/CI    | GitHub Actions service containers for postgres/redis; fake Google client injected for integration/E2E (the real client is used in production code paths; only the transport is substituted in tests). |
-| production | Single Linux VPS with Docker Compose + Caddy (automatic HTTPS). Postgres/Redis on an internal network only.                                                                                           |
+| Env   | Notes                                                                                                                                                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| local | `docker compose up` for postgres/redis; apps via `pnpm dev`.                                                                                                                                                        |
+| test  | Run on developer machines (no CI yet): `ssrs_test` and Redis DB 15; fake Google client injected for integration/E2E (the real client is used in production code paths; only the transport is substituted in tests). |
+| beta  | One EC2 instance, native: systemd services, Caddy (automatic HTTPS), PostgreSQL and Redis on the server only (docs/deployment.md).                                                                                  |

@@ -4,7 +4,7 @@
  *
  *   DATABASE_MIGRATION_URL=<owner url> APP_DB_PASSWORD=<secret> node dist/cli/app-role.js
  *
- * - Beta server: scripts/server/deploy.sh runs it in the one-off migrate container.
+ * - Beta server: after `pnpm db:deploy`, through scripts/db-guard.sh (docs/runbook.md "Deploy").
  * - Local development: through scripts/db-guard.sh, e.g.
  *   `DB_GUARD_ALLOW_SSRS=yes scripts/db-guard.sh ssrs "$OWNER_URL" pnpm db:app-role` (after approval).
  * - Tests: prepareTestDatabase does the same for ssrs_test.

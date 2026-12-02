@@ -1,7 +1,6 @@
 # Local development infrastructure.
 # Ports are bound to 127.0.0.1 only, so PostgreSQL and Redis are never reachable from
-# other machines. The beta/production server stack is deploy/compose.yml (no published ports
-# except Caddy's 80 and 443; docs/deployment.md).
+# other machines. The beta server does not use Docker (docs/deployment.md).
 
 name: student-score-system
 
