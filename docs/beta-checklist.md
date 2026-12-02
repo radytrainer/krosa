@@ -277,5 +277,20 @@ manager, and [age](https://github.com/FiloSottile/age) on your computer
     `StatusCheckFailed_System` ≥ 1 for 2 periods → action **Recover this instance** plus an email
     (SNS). Billing → Budgets → a monthly cost budget with an email alert.
 
+## F. Optional features
+
+Each one needs its migration in `krosa_beta` first (owner approval, through `scripts/db-guard.sh`).
+
+27. **Telegram group notices** (decisions TG1–TG6). Create a test bot with `@BotFather`, put
+    `TELEGRAM_BOT_TOKEN` (worker only) and `TELEGRAM_BOT_USERNAME` (worker and API) in the server's
+    env file, check `WEB_ORIGIN` is the public address, restart api and worker. The worker log
+    shows `Telegram poller lock acquired`. During beta, link only a small test group, never a real
+    generation group. Changing or removing the bot: [runbook.md](runbook.md) "Replace the Telegram
+    bot".
+28. **Transcript PDFs** (decisions TR9). Grow the disk by 2–4 GB first, then install LibreOffice and
+    Carlito and set `SOFFICE_BIN` ([deployment.md](deployment.md) "Transcript PDFs"). Restart api and
+    worker, then export one student's PDF and open it: this is the first run of the app's converter
+    against a real LibreOffice. Without these steps, Word export works and PDF shows as unavailable.
+
 Then tell beta users the address. The first deploy of this release signs every user out once
 ([runbook.md](runbook.md) "Deploy").

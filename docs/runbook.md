@@ -230,11 +230,11 @@ a chat message or a command argument.
    - `TELEGRAM_BOT_USERNAME=<username without @>` (worker and API),
    - `WEB_ORIGIN=https://<public host>` must be set for the worker (notice links),
    - leave `TELEGRAM_API_BASE` unset (the worker refuses any other value in production).
-   Store the token in the school's password manager.
+     Store the token in the school's password manager.
 3. **Restart the worker and the API** so both read the new values (native beta:
    `sudo systemctl restart ssrs-worker ssrs-api`). In the worker log, check
    `Telegram poller lock acquired` and no `TELEGRAM_BOT_USERNAME is not the bot of
-   TELEGRAM_BOT_TOKEN`; a username that does not match the token stops polling.
+TELEGRAM_BOT_TOKEN`; a username that does not match the token stops polling.
 4. **Re-link every group.** Links made with the old bot do not move: for each generation, open
    **Group chat** → **Link a group**, add the new bot to the group, and type the shown
    `/link@<new bot> CODE` there within 10 minutes. Every re-linked group, the same one included,
@@ -245,6 +245,40 @@ a chat message or a command argument.
 
 Turning notices off entirely: blank `TELEGRAM_BOT_TOKEN` and restart the worker. The poller stops,
 and any queued notice is marked skipped (`NOT_CONFIGURED`).
+
+A notice that did not arrive: the generation's **Group chat** card lists recent notices with their
+status and reason (`SKIPPED` with `TERM_RELEASED_AGAIN`, `NOT_CONFIGURED`, a BROKEN link…). A
+BROKEN link means the bot was removed from the group: re-link it, send a test, turn it on. Worker
+logs never contain message text, names or chat titles.
+
+## Transcript exports
+
+Admins export from the student page (one file) or the generation page (a ZIP built by the worker,
+kept 1 hour). Setup: [deployment.md](deployment.md) "Transcript PDFs (LibreOffice)"; rules:
+decisions.md TR1–TR14.
+
+- **PDF shows as unavailable** (`PDF_UNAVAILABLE`): LibreOffice is not installed or `SOFFICE_BIN`
+  is wrong for the api or the worker. Check `soffice --version` as the service user, fix
+  `SOFFICE_BIN`, restart api and worker (availability is cached for 5 minutes). Word export still
+  works meanwhile.
+- **`PDF_BUSY`** (503 on a single export): more than 3 PDF conversions were waiting in the API.
+  Retry after a few seconds.
+- **`PDF_CONVERSION_FAILED`**: LibreOffice ran but failed or took over 60 s. The export's message
+  names the student ID; the worker log has the same line. Try that student's export alone; check
+  memory (`free -m`) and disk (`df -h /`), since each conversion needs about 212 MB while it runs.
+- **An export stays RUNNING**: the worker writes a heartbeat after every student. If it stops for
+  10 minutes (worker restarted or killed), the worker's sweep marks the export `FAILED` /
+  `INTERRUPTED`, and the admin can start a new one. Only one QUEUED or RUNNING export per
+  generation is allowed (`EXPORT_RUNNING`).
+- **Download says expired** (`EXPORT_EXPIRED`): the ZIP is dropped after 1 hour on purpose. Export
+  again.
+- **Students missing from the ZIP**: `README.txt` lists each skipped student's ID and reason
+  (`WITHDRAWN` or `DROPPED_OUT` from the study status, `NAME_NOT_SPLIT` when first or last name is
+  empty). Fix the
+  student, then export again.
+- **PDF on a developer laptop**: install LibreOffice (on Windows,
+  `winget install --id TheDocumentFoundation.LibreOffice -e`), set
+  `SOFFICE_BIN=C:\Program Files\LibreOffice\program\soffice.exe` in `.env`, restart `pnpm dev`.
 
 ## Server lost
 
