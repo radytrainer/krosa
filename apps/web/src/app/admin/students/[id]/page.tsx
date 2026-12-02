@@ -4,6 +4,7 @@ import { Check, Copy, Eye, EyeOff, KeyRound, Power, ShieldAlert } from 'lucide-r
 import { useParams, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { EditStudentName } from '@/components/admin/edit-student-name';
+import { ExportTranscriptButton, StudyStatusCard } from '@/components/admin/student-transcript';
 import { StudentTerms } from '@/components/admin/student-terms';
 import { Confirm } from '@/components/app/confirm';
 import { PageHeader, Section } from '@/components/app/page-header';
@@ -150,6 +151,7 @@ export default function StudentDetailPage() {
         actions={
           <>
             <EditStudentName student={s} />
+            <ExportTranscriptButton student={s} />
             {account.status === 'DISABLED' ? (
               <Button
                 variant="outline"
@@ -258,6 +260,7 @@ export default function StudentDetailPage() {
               ) : null}
             </CardContent>
           </Card>
+          <StudyStatusCard student={s} />
         </div>
 
         <Section

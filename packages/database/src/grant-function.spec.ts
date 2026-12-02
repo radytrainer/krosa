@@ -1,0 +1,54 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * 20261201120000_transcripts redefines ssrs_grant_app_role(). It must keep every statement of
+ * 20261118120000_app_role (database, schema, function and table rights) and add only the
+ * REVOKE DELETE on transcript_settings: a later re-grant runs the newest body.
+ */
+
+const MIGRATIONS = new URL('../prisma/migrations/', import.meta.url);
+
+function grantFunction(migration: string): string[] {
+  const sql = readFileSync(new URL(`${migration}/migration.sql`, MIGRATIONS), 'utf8').replace(
+    /\r\n/g,
+    '\n',
+  );
+  const start = sql.indexOf('CREATE OR REPLACE FUNCTION ssrs_grant_app_role()');
+  const end = sql.indexOf('SELECT ssrs_grant_app_role();', start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return sql
+    .slice(start, end)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '');
+}
+
+describe('ssrs_grant_app_role() in 20261201120000_transcripts', () => {
+  const original = grantFunction('20261118120000_app_role');
+  const transcripts = grantFunction('20261201120000_transcripts');
+
+  it('keeps every line of the original, in order', () => {
+    expect(transcripts.filter((l) => original.includes(l))).toEqual(original);
+  });
+
+  it('adds only the transcript_settings DELETE revoke (and its comment)', () => {
+    expect(transcripts.filter((l) => !original.includes(l))).toEqual([
+      '-- 20261201120000_transcripts: the transcript settings row is never deleted.',
+      `EXECUTE format('REVOKE DELETE ON TABLE "transcript_settings" FROM %I', app_role);`,
+    ]);
+  });
+
+  it('still holds the database, schema and function rights', () => {
+    for (const statement of [
+      'REVOKE EXECUTE ON FUNCTION ssrs_grant_app_role() FROM PUBLIC;',
+      `EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());`,
+      `EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), app_role);`,
+      'REVOKE CREATE ON SCHEMA public FROM PUBLIC;',
+      `EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', app_role);`,
+    ]) {
+      expect(transcripts).toContain(statement);
+    }
+  });
+});

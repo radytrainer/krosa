@@ -194,6 +194,11 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 - The api and worker connect as a restricted database role (data access only, no DDL;
   `audit_logs` INSERT/SELECT only; [database-design.md "Roles"](database-design.md)); migrations
   and backups use the owner.
+- Transcripts: the signer's signature image is stored in the database (`transcript_settings`,
+  re-encoded PNG), so every `pg_dump` backup includes it; backups stay private. It is served
+  only to admins (`no-store`). Generation ZIPs (student names in the file names) are kept in the
+  database for one hour, admin download only. Logs, audit and README.txt hold IDs and counts,
+  never names, marks, the study-status reason or signature bytes.
 - PostgreSQL and Redis reachable only on the internal Docker network; Redis requires a password
   (`requirepass`) and has dangerous commands renamed/disabled.
 

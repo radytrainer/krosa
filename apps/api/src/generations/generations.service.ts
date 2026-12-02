@@ -48,6 +48,8 @@ export interface GenerationView {
   name: string;
   startDate: string;
   endDate: string | null;
+  /** Printed on transcripts; null = not set (warning). */
+  batchNumber: number | null;
   status: 'ACTIVE' | 'ARCHIVED';
   createdAt: string;
   updatedAt: string;
@@ -100,6 +102,7 @@ function toView(g: Generation): GenerationView {
     name: g.name,
     startDate: formatDateOnly(g.startDate),
     endDate: formatDateOnly(g.endDate),
+    batchNumber: g.batchNumber,
     status: g.status,
     createdAt: g.createdAt.toISOString(),
     updatedAt: g.updatedAt.toISOString(),
@@ -333,7 +336,12 @@ export class GenerationsService {
     await this.prisma.client.$transaction(async (tx) => {
       await tx.generation.update({
         where: { id },
-        data: { name: dto.name ?? existing.name, startDate, endDate },
+        data: {
+          name: dto.name ?? existing.name,
+          startDate,
+          endDate,
+          ...(dto.batchNumber === undefined ? {} : { batchNumber: dto.batchNumber }),
+        },
       });
       // The generation name is part of every cached student view.
       await this.guard.bumpCacheVersion(id, tx);

@@ -18,6 +18,8 @@ export const workerEnvSchema = z
     DATABASE_URL: envFields.postgresUrl,
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(5),
     REDIS_URL: envFields.redisUrl,
+    /** LibreOffice for transcript PDFs (docs/deployment.md). */
+    SOFFICE_BIN: z.string().trim().min(1).default('soffice'),
     /** Must match the API's: how long a denylisted session id is kept (a sheet replacement). */
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     /** Concurrent sync jobs processed by one worker process. */

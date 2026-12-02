@@ -2,6 +2,7 @@
 
 import {
   CalendarRange,
+  FileSignature,
   ChartNoAxesColumn,
   LayoutDashboard,
   RefreshCw,
@@ -17,6 +18,7 @@ const NAV: NavItem[] = [
   { href: '/admin/students', label: 'Students', icon: Users },
   { href: '/admin/monitoring', label: 'Subject monitoring', icon: ChartNoAxesColumn },
   { href: '/admin/sync', label: 'Sync center', icon: RefreshCw },
+  { href: '/admin/transcript-settings', label: 'Transcript settings', icon: FileSignature },
   { href: '/admin/audit', label: 'Audit log', icon: ScrollText },
 ];
 

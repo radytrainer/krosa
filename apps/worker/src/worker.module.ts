@@ -1,5 +1,6 @@
 import { Logger, Module, type DynamicModule } from '@nestjs/common';
 import { createSheetsReader } from '@ssrs/sheets';
+import { SofficeConverter } from '@ssrs/transcript';
 import { LoggerModule } from 'nestjs-pino';
 import { WORKER_ENV, type WorkerEnv } from './config/env.js';
 import { HeartbeatService } from './heartbeat/heartbeat.service.js';
@@ -9,6 +10,7 @@ import { NotifyProcessor } from './notify/notify.processor.js';
 import { TELEGRAM_CLIENT, createTelegramClient } from './notify/telegram.client.js';
 import { TelegramPoller } from './notify/telegram.poller.js';
 import { SHEETS_READER, SyncProcessor } from './sync/sync.processor.js';
+import { PDF_CONVERTER, TranscriptsProcessor } from './transcripts/transcripts.processor.js';
 
 @Module({})
 export class WorkerModule {
@@ -46,6 +48,11 @@ export class WorkerModule {
         },
         NotifyProcessor,
         TelegramPoller,
+        {
+          provide: PDF_CONVERTER,
+          useFactory: () => new SofficeConverter({ bin: env.SOFFICE_BIN }),
+        },
+        TranscriptsProcessor,
       ],
       exports: [WORKER_ENV, PrismaService, RedisService],
     };

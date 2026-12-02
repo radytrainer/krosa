@@ -4,6 +4,7 @@ import { CheckCircle2, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
+import { TranscriptSubjects } from '@/components/admin/transcript-subjects';
 import { NativeSelect } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { Confirm } from '@/components/app/confirm';
@@ -315,6 +316,7 @@ export default function TermPage() {
           <ClassLists key={JSON.stringify(term.data.programs)} term={term.data} />
         </Section>
         <StudentIssues termId={id} />
+        <TranscriptSubjects termId={id} />
       </div>
     </>
   );
