@@ -7,6 +7,18 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-12-02_
 
+## Audit log retention (2026-12-02, built, not deployed)
+
+Decisions AR1–AR9. Branch `feature/audit-retention`, uncommitted. Owner-run CLI
+`packages/database/src/cli/audit-retention.ts`, run only through `scripts/db-guard.sh krosa_beta …`
+with `SSRS_AUDIT_RETENTION_DB` (runbook "Audit log retention"): archives audit
+entries older than one month (JSONL → gzip → age, one file per batch), then deletes them; removes
+archives older than one year; one `audit.retention.purged` summary row per run (also for a run that failed after some batches committed, marked `failed`). After review: the CLI loads no `.env` and checks the expected database; stricter recipients file and archive directory checks; age, statement and idle-transaction timeouts; age runs with PATH only; the unit is hardened. systemd service
+and timer in `deploy/systemd/`, **not installed or enabled** on beta (waits for nightly backups
+and a restore test). No migration; grants unchanged; no api, worker or web change. Unit and
+integration tests (fake age) against `ssrs_test`; the real age round trip is skipped on machines
+without `age`.
+
 ## Transcript export (2026-12-02, built, not deployed)
 
 Plan: `plan-transcript-export.md`; decisions TR1–TR14. Commit 58736ec on
