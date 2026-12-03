@@ -175,12 +175,12 @@ export on the student and generation pages, and transcript settings.
 
 ### 2.10 Audit & monitoring (OBS)
 
-| ID     | Requirement                                                                                                                                                             |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OBS-01 | Audit log for logins, password resets/issuance, account creation/status changes, generation/term/source/mapping changes, scheme publication, sync start/finish/failure. |
-| OBS-02 | Structured JSON logs with request ID and sync job ID; secrets redacted.                                                                                                 |
-| OBS-03 | `/api/v1/health` (liveness) and readiness covering PostgreSQL and Redis.                                                                                                |
-| OBS-04 | Sentry (optional via `SENTRY_DSN`) with sensitive-data scrubbing.                                                                                                       |
+| ID     | Requirement                                                                                                                                                                                                                                                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| OBS-01 | Audit log for logins, password resets/issuance, account creation/status changes, generation/term/source/mapping changes, scheme publication, sync start/finish/failure. The audit page keeps 1 month: older entries are archived (age-encrypted) then deleted nightly at 00:00 Phnom Penh time; archives are kept 1 year (decisions.md AR1–AR9). |
+| OBS-02 | Structured JSON logs with request ID and sync job ID; secrets redacted.                                                                                                                                                                                                                                                                          |
+| OBS-03 | `/api/v1/health` (liveness) and readiness covering PostgreSQL and Redis.                                                                                                                                                                                                                                                                         |
+| OBS-04 | Sentry (optional via `SENTRY_DSN`) with sensitive-data scrubbing.                                                                                                                                                                                                                                                                                |
 
 ## 3. Non-functional requirements
 

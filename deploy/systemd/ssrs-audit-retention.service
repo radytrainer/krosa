@@ -1,0 +1,45 @@
+# Nightly audit log retention (docs/decisions.md AR1-AR9, docs/runbook.md "Audit log retention").
+# Archives audit_logs rows older than one month (age-encrypted, one file per batch) into
+# /var/backups/krosa/audit, then deletes them; removes archives older than one year.
+# Runs as the database OWNER through scripts/db-guard.sh, which refuses any database but
+# krosa_beta; the CLI also refuses unless SSRS_AUDIT_RETENTION_DB names the URL's database.
+#
+# NOT enabled yet: enable only after nightly backups (including /var/backups/krosa/audit) and a
+# tested restore, with the owner's approval (runbook).
+#
+# OWNER_URL: the owner connection string in /etc/ssrs/owner.env. The variable name there is not
+# documented in the repository: rename ${OWNER_URL} below to match owner.env before installing.
+# /usr/bin/node: check `command -v node` on the server and adjust ExecStart if it differs.
+[Unit]
+Description=SSRS audit log retention (archive then delete entries older than one month)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+TimeoutStartSec=1h
+EnvironmentFile=/etc/ssrs/owner.env
+Environment=SSRS_AUDIT_RETENTION_DB=krosa_beta
+Environment=SSRS_AGE_RECIPIENTS=/etc/ssrs/age-recipients.txt
+Environment=SSRS_AGE_BIN=/usr/bin/age
+Environment=SSRS_AUDIT_ARCHIVE_DIR=/var/backups/krosa/audit
+WorkingDirectory=/opt/ssrs/app
+ExecStart=/opt/ssrs/app/scripts/db-guard.sh krosa_beta ${OWNER_URL} /usr/bin/node packages/database/dist/cli/audit-retention.js
+
+# Hardening. Root only needs to read /opt/ssrs/app (owned by ssrs, mode 700): DAC_READ_SEARCH.
+# Everything it writes (/var/backups/krosa) is root's own.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/krosa
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
