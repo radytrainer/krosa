@@ -108,6 +108,66 @@ pg_restore --no-owner --dbname="<owner URL to krosa_restore_<date>>" /var/backup
 To make it live: stop the three services, rename the databases (`ALTER DATABASE … RENAME TO …`,
 through db-guard), run `pnpm db:app-role` against the restored one, and start the services again.
 
+## Audit log retention
+
+Archives audit log entries older than one month (age-encrypted) and deletes them, nightly at 00:00
+Phnom Penh time (decisions.md AR1–AR9). **Not enabled yet.** Install and enable it only after
+nightly backups (including `/var/backups/krosa/audit`) run and a restore has been tested, and
+with the owner's approval:
+
+1. `sudo apt install age`. Put the backup public key(s) (`age1…`, one per line; `#` comments allowed,
+   nothing else) in `/etc/ssrs/age-recipients.txt`, owned by root, mode 600 (the job refuses a
+   file not owned by root or writable by group/others). The private key stays off the server.
+   Classic X25519 keys (`age1` + 58 characters) and post-quantum hybrid keys (`age1pq1…`, about
+   1,950 characters; the `age-keygen` default since age 1.3) are both accepted. A post-quantum key
+   needs age 1.3 or later on the server: check `age --version`; with an older apt package, make
+   the backup key with `age-keygen -pq=false`.
+2. `sudo install -d -m 700 -o root -g root /var/backups/krosa` (the job creates `audit/` inside, 700).
+3. Take a dump ("Backups" above).
+4. Copy `deploy/systemd/ssrs-audit-retention.service` and `.timer` to `/etc/systemd/system/`.
+   Check the variable name in `/etc/ssrs/owner.env` (names only, never the values:
+   `sudo cut -d= -f1 /etc/ssrs/owner.env`) and set it in the unit: the unit ships with the
+   placeholder `${OWNER_URL}` in `ExecStart`; an unset name expands empty and db-guard refuses. Check
+   `command -v node` and fix the `/usr/bin/node` in `ExecStart` if it differs; check
+   `command -v age` against `SSRS_AGE_BIN`. `owner.env` must be plain `KEY=value` lines (no `export`,
+   no shell quoting tricks), since systemd reads it, not a shell. `sudo systemctl daemon-reload`.
+5. Dry run (counts only, writes nothing), as root from `/opt/ssrs/app` with the owner URL loaded:
+   `SSRS_AUDIT_RETENTION_DB=krosa_beta scripts/db-guard.sh krosa_beta "$OWNER_URL" node packages/database/dist/cli/audit-retention.js --dry-run`
+   → `{"dryRun":true,"cutoff":"…","eligible":<n>}`. Do not use `pnpm db:audit-retention` on the
+   server: always the db-guard command (or the unit).
+6. `sudo systemctl enable --now ssrs-audit-retention.timer`; check with
+   `systemctl list-timers ssrs-audit-retention`.
+
+| What      | Command                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------- |
+| Last runs | `journalctl -u ssrs-audit-retention -n 50` (one JSON line per run: counts, cutoff, duration) |
+| Run now   | `sudo systemctl start ssrs-audit-retention`                                                  |
+| Disable   | `sudo systemctl disable --now ssrs-audit-retention.timer`                                    |
+
+Exit codes: 0 done (or another run held the lock). 1 failed: the failing batch rolled back and
+its file removed, except when COMMIT itself failed (outcome unknown, so the file is kept); earlier
+batches stay done and are recorded with `failed: true`. 2 refused: no owner URL, a wrong or
+missing `SSRS_AUDIT_RETENTION_DB`, an invalid or unsafe recipients file, or a bad archive
+directory.
+
+### Read an audit archive
+
+Only with the owner's approval, on a trusted machine (never the server: the private key stays off
+it). The private key and the plain text live only in a private directory in `/dev/shm`, removed
+afterwards:
+
+```bash
+umask 077
+d=$(mktemp -d /dev/shm/audit.XXXXXX)
+# paste the private key from the password manager into "$d/key.txt" (e.g. with an editor), then:
+age -d -i "$d/key.txt" audit-<stamp>-b0001.jsonl.gz.age | gunzip > "$d/audit.jsonl"
+# read "$d/audit.jsonl" (one JSON object per line), then:
+rm -r "$d"
+```
+
+`/dev/shm` is memory, but tmpfs pages can be swapped to disk: prefer a machine with encrypted or no
+swap. Never write the plain text or the private key anywhere else, a chat or a ticket.
+
 ## Rotate a secret
 
 Edit `/etc/ssrs/app.env` (or `owner.env`) with `sudo nano`, update the password manager, then:

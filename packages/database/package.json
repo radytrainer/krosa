@@ -27,15 +27,18 @@
     "migrate:deploy": "prisma migrate deploy",
     "migrate:status": "prisma migrate status",
     "app-role": "node --env-file-if-exists=../../.env dist/cli/app-role.js",
+    "audit-retention": "node dist/cli/audit-retention.js",
     "test:integration": "vitest run --config ./vitest.config.integration.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
-    "@prisma/client": "7.10.1"
+    "@prisma/client": "7.10.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@ssrs/config": "workspace:*",
     "@types/node": "^22.20.5",
+    "@types/pg": "^8.23.1",
     "dotenv": "^18.0.9",
     "prisma": "7.10.1",
     "typescript": "~6.0.3",

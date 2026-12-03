@@ -104,6 +104,15 @@ These are in [backlog.md](backlog.md); until then the runbook gives the manual s
 - **CI/CD.** Tests run on developer machines (`pnpm lint && pnpm typecheck && pnpm test`, then the
   integration and e2e suites). Deploys are the manual steps in the runbook.
 - **Monitoring.** No uptime, disk or error alerts beyond Sentry (if `SENTRY_DSN` is set).
+- **Audit log retention** (decisions.md AR1–AR9). Units in
+  [`deploy/systemd/`](../deploy/systemd/): `ssrs-audit-retention.service` (oneshot, root,
+  `UMask=0077`, `EnvironmentFile=/etc/ssrs/owner.env`, runs the CLI as the owner through
+  `scripts/db-guard.sh krosa_beta` with `SSRS_AUDIT_RETENTION_DB=krosa_beta`, `TimeoutStartSec=1h`, hardened) and `ssrs-audit-retention.timer` (00:00 Asia/Phnom_Penh,
+  `Persistent=true`). Archives go to `/var/backups/krosa/audit` (700, files 600), encrypted to
+  the age recipients in `/etc/ssrs/age-recipients.txt` (root 600; public keys only, the private
+  key is never on the server), the same recipients file the future nightly backup will use. Needs
+  the `age` package. **Not installed or enabled yet**: it waits for nightly backups that include
+  the archive directory and a tested restore ([runbook.md](runbook.md) "Audit log retention").
 
 The earlier Docker, GitHub Actions and AWS Systems Manager design (images in GHCR, digest deploys,
 age-encrypted S3 backups) was never used on the server and was removed on 2026-12-02. It is in the

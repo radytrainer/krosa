@@ -1,0 +1,12 @@
+# Runs ssrs-audit-retention.service every night at 00:00 Phnom Penh time (17:00 UTC).
+# NOT enabled yet: see docs/runbook.md "Audit log retention".
+[Unit]
+Description=Nightly SSRS audit log retention
+
+[Timer]
+OnCalendar=*-*-* 00:00:00 Asia/Phnom_Penh
+Persistent=true
+Unit=ssrs-audit-retention.service
+
+[Install]
+WantedBy=timers.target

@@ -99,10 +99,10 @@ function hostFor(req: object, res: object): ArgumentsHost {
 
 describe('HttpExceptionFilter logging', () => {
   it('logs the original error with the request id at error level, then answers opaquely', () => {
-    const errorLog = vi.fn();
+    const errorLog = vi.fn<(payload: unknown, message: string) => void>();
     const req = { id: 'req-abc', log: { error: errorLog } };
-    const json = vi.fn();
-    const status = vi.fn(() => ({ json }));
+    const json = vi.fn<(body: unknown) => void>();
+    const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
     const res = { headersSent: false, status };
 
     new HttpExceptionFilter().catch(new Error('boom-secret'), hostFor(req, res));
@@ -135,8 +135,8 @@ describe('HttpExceptionFilter logging', () => {
     const logger = (filter as unknown as { logger: { error: (...args: unknown[]) => void } })
       .logger;
     const logSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const json = vi.fn();
-    const status = vi.fn(() => ({ json }));
+    const json = vi.fn<(body: unknown) => void>();
+    const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
 
     filter.catch(new Error('boom'), hostFor({ id: 'req-1' }, { headersSent: false, status }));
 
