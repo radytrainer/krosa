@@ -207,10 +207,12 @@ export function GenerationCodeDialog({ generation }: { generation: GenerationDet
                     <ul className="space-y-1">
                       <li className="flex items-center gap-2">
                         <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
-                        {s.alreadyNew === 1
-                          ? '1 sheet already says'
-                          : `${s.alreadyNew} sheets already say`}{' '}
-                        <span className="font-mono">{typed}</span>.
+                        <span>
+                          {s.alreadyNew === 1
+                            ? '1 sheet already says'
+                            : `${s.alreadyNew} sheets already say`}{' '}
+                          <span className="font-mono">{typed}</span>.
+                        </span>
                       </li>
                       {other > 0 ? (
                         <li className="flex items-center gap-2">
@@ -221,14 +223,16 @@ export function GenerationCodeDialog({ generation }: { generation: GenerationDet
                         </li>
                       ) : null}
                       {s.unreadable > 0 ? (
-                        <li className="flex items-center gap-2">
+                        <li className="flex items-start gap-2">
                           <CircleHelp
-                            className="size-4 shrink-0 text-muted-foreground"
+                            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                             aria-hidden
                           />
-                          {plural(s.unreadable, 'sheet')} could not be read (no access or no{' '}
-                          <code>_meta</code>). Check {s.unreadable === 1 ? 'it' : 'them'} by hand;
-                          this does not block the change.
+                          <span>
+                            {plural(s.unreadable, 'sheet')} could not be read (no access or no{' '}
+                            <code>_meta</code>). Check {s.unreadable === 1 ? 'it' : 'them'} by hand;
+                            this does not block the change.
+                          </span>
                         </li>
                       ) : null}
                       <li className="text-muted-foreground">
