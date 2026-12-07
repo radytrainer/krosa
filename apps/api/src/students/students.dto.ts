@@ -123,3 +123,10 @@ export class IssueCredentialsDto {
   @IsBoolean()
   onlyPending?: boolean;
 }
+
+export class DeleteStudentDto {
+  @ApiProperty({ description: 'The student ID, typed again to confirm (case-insensitive)' })
+  @IsString()
+  @Length(1, 100)
+  confirmStudentId!: string;
+}

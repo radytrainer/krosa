@@ -13,6 +13,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SyncJobsTable } from '@/components/admin/sync-jobs-table';
 import { PageHeader, Section } from '@/components/app/page-header';
+import { GenerationStatusPill } from '@/components/app/status';
 import { SummarySkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
 import { EmptyState, ErrorState } from '@/components/app/states';
 import { buttonVariants } from '@/components/ui/button';
@@ -118,7 +119,19 @@ export default function AdminDashboardPage() {
               value={data.generations.active}
               href="/admin/generations"
               icon={<CalendarRange className="size-4" />}
-              detail={`${data.generations.archived} archived · ${data.sources.active} active sheet sources`}
+              detail={
+                <span className="flex flex-col gap-1.5">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <GenerationStatusPill status="ACTIVE" />
+                    <span className="tabular-nums">{data.generations.active}</span>
+                    <GenerationStatusPill status="GRADUATED" />
+                    <span className="tabular-nums">{data.generations.graduated ?? 0}</span>
+                    <GenerationStatusPill status="ARCHIVED" />
+                    <span className="tabular-nums">{data.generations.archived}</span>
+                  </span>
+                  <span>{data.sources.active} active sheet sources</span>
+                </span>
+              }
             />
             <Stat
               label="Subjects"

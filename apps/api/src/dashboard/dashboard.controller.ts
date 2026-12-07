@@ -4,12 +4,14 @@ import { Roles } from '../auth/decorators.js';
 import { ListSyncJobsQueryDto } from '../sync/sync.dto.js';
 import { SyncService, type SyncJobView } from '../sync/sync.service.js';
 import { PrismaService } from '../infra/prisma.service.js';
+import { graduatedGenerationWhere, writableGenerationWhere } from '@ssrs/database';
+import { schoolToday } from '@ssrs/shared';
 
 const RECENT_JOBS = 5;
 const FAILED_WINDOW_DAYS = 7;
 
 export interface DashboardView {
-  generations: { active: number; archived: number };
+  generations: { active: number; graduated: number; archived: number };
   students: { total: number; pending: number; active: number; disabled: number };
   sources: { active: number; disabled: number };
   offerings: { total: number; visible: number; withoutPublishedScheme: number };
@@ -31,10 +33,12 @@ export class DashboardController {
   async get(): Promise<DashboardView> {
     const db = this.prisma.client;
     const since = new Date(Date.now() - FAILED_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const today = schoolToday(new Date());
     const students = (status: 'PENDING' | 'ACTIVE' | 'DISABLED') =>
       db.user.count({ where: { role: 'STUDENT', status } });
     const [
       activeGenerations,
+      graduatedGenerations,
       archivedGenerations,
       pending,
       activeStudents,
@@ -48,7 +52,8 @@ export class DashboardController {
       failedRecently,
       recent,
     ] = await Promise.all([
-      db.generation.count({ where: { status: 'ACTIVE' } }),
+      db.generation.count({ where: writableGenerationWhere(today) }),
+      db.generation.count({ where: graduatedGenerationWhere(today) }),
       db.generation.count({ where: { status: 'ARCHIVED' } }),
       students('PENDING'),
       students('ACTIVE'),
@@ -66,7 +71,11 @@ export class DashboardController {
     ]);
 
     return {
-      generations: { active: activeGenerations, archived: archivedGenerations },
+      generations: {
+        active: activeGenerations,
+        graduated: graduatedGenerations,
+        archived: archivedGenerations,
+      },
       students: {
         total: pending + activeStudents + disabled,
         pending,

@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
@@ -7,13 +8,29 @@ import {
 import {
   applyGradeDefaults,
   applyTermDefaults,
+  graduatedGenerationWhere,
+  writableGenerationWhere,
   type Generation,
   type Prisma,
   type Term,
 } from '@ssrs/database';
-import { TERMS_PER_GENERATION, type ChatNotificationKind } from '@ssrs/shared';
+import {
+  generationStatus,
+  schoolToday,
+  TERMS_PER_GENERATION,
+  type ChatNotificationKind,
+  type CodeChangeCheck,
+  type GenerationLifecycle,
+} from '@ssrs/shared';
+import { readTermMeta, sameGeneration, TERM_META_TAB, type SheetsReader } from '@ssrs/sheets';
 import { setTermVisibility } from '@ssrs/sync';
-import { AcademicGuardService } from '../academic/academic-guard.service.js';
+import {
+  AcademicGuardService,
+  GENERATION_ARCHIVED,
+  GENERATION_GRADUATED,
+} from '../academic/academic-guard.service.js';
+import { RateLimiter } from '../auth/login-rate-limiter.js';
+import { RateLimitedException } from '../common/rate-limited.exception.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { formatDateOnly, parseDateOnly } from '../common/dates.js';
@@ -27,12 +44,14 @@ import { paginated, skipTake, type Paginated } from '../common/pagination.js';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
+import { SHEETS_READER } from '../sheets-sources/sheets-reader.provider.js';
 import type {
   CreateGenerationDto,
   ListGenerationsQueryDto,
   UpdateGenerationDto,
   UpdateTermDto,
 } from './generations.dto.js';
+import { GENERATION_CODE_PATTERN } from './generations.dto.js';
 
 export interface TermView {
   id: string;
@@ -50,7 +69,10 @@ export interface GenerationView {
   endDate: string | null;
   /** Printed on transcripts; null = not set (warning). */
   batchNumber: number | null;
-  status: 'ACTIVE' | 'ARCHIVED';
+  /** Computed: GRADUATED = ACTIVE with an end date before today (Phnom Penh). */
+  status: GenerationLifecycle;
+  /** No end date: the generation never graduates by itself (warning). */
+  endDateMissing: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -85,6 +107,11 @@ export interface TermReleaseResult {
   notice: ReleaseNotice;
 }
 
+/** The code-change check reads Google: cache each sheet's _meta code briefly, limit per admin. */
+const META_CACHE_MS = 60_000;
+const META_CACHE_MAX = 500;
+const CODE_CHANGE_LIMIT = { limit: 20, windowSeconds: 60 };
+
 export function toTermView(t: Term): TermView {
   return {
     id: t.id,
@@ -95,7 +122,7 @@ export function toTermView(t: Term): TermView {
   };
 }
 
-function toView(g: Generation): GenerationView {
+export function toView(g: Generation, now: Date = new Date()): GenerationView {
   return {
     id: g.id,
     code: g.code,
@@ -103,7 +130,8 @@ function toView(g: Generation): GenerationView {
     startDate: formatDateOnly(g.startDate),
     endDate: formatDateOnly(g.endDate),
     batchNumber: g.batchNumber,
-    status: g.status,
+    status: generationStatus(g, now),
+    endDateMissing: g.endDate === null,
     createdAt: g.createdAt.toISOString(),
     updatedAt: g.updatedAt.toISOString(),
   };
@@ -125,11 +153,155 @@ export class GenerationsService {
     private readonly audit: AuditService,
     private readonly guard: AcademicGuardService,
     private readonly groupChat: GroupChatService,
+    @Inject(SHEETS_READER) private readonly reader: SheetsReader,
+    private readonly limiter: RateLimiter,
   ) {}
 
+  private readonly metaCache = new Map<string, { value: string | null; expiresAt: number }>();
+
+  /**
+   * What changing the code to `code` would do (Active generations only). Reads only the _meta
+   * tab of each ACTIVE / PENDING sheet, cached per generation for a minute so typing does not
+   * call Google on every keystroke; rate-limited per admin. A sheet that cannot be read never
+   * blocks the change.
+   */
+  async checkCodeChange(id: string, code: string, actor: AuthUser): Promise<CodeChangeCheck> {
+    const limit = await this.limiter.hit('code-change', actor.userId, CODE_CHANGE_LIMIT);
+    if (!limit.allowed) {
+      throw new RateLimitedException(
+        limit.retryAfterSeconds,
+        'RATE_LIMITED',
+        'Too many checks. Try again in a moment.',
+      );
+    }
+    const generation = await this.prisma.client.generation.findUnique({
+      where: { id },
+      select: { code: true },
+    });
+    if (!generation)
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
+    await this.guard.assertGenerationEditable(id);
+    const valid = GENERATION_CODE_PATTERN.test(code);
+    const taken = valid
+      ? await this.prisma.client.generation.findFirst({
+          where: { code: { equals: code, mode: 'insensitive' }, id: { not: id } },
+          select: { id: true },
+        })
+      : null;
+    const sources = await this.prisma.client.googleSheetSource.findMany({
+      where: { generationId: id, status: { in: ['ACTIVE', 'PENDING'] } },
+      select: { spreadsheetId: true },
+    });
+    const sheets = {
+      total: sources.length,
+      willMismatch: 0,
+      alreadyNew: 0,
+      other: 0,
+      unreadable: 0,
+    };
+    if (!valid) return { code, valid, taken: false, sheets };
+    const found = await Promise.all(sources.map((s) => this.cachedMetaCode(id, s.spreadsheetId)));
+    for (const value of found) {
+      if (value === null) sheets.unreadable += 1;
+      else if (sameGeneration(value, code)) sheets.alreadyNew += 1;
+      else if (sameGeneration(value, generation.code)) sheets.willMismatch += 1;
+      else sheets.other += 1;
+    }
+    return { code, valid, taken: taken !== null, sheets };
+  }
+
+  /** `metaGenerationCode`, remembered per generation and sheet for META_CACHE_MS. */
+  private async cachedMetaCode(generationId: string, spreadsheetId: string) {
+    const key = `${generationId}:${spreadsheetId}`;
+    const now = Date.now();
+    const hit = this.metaCache.get(key);
+    if (hit && hit.expiresAt > now) return hit.value;
+    const value = await this.metaGenerationCode(spreadsheetId);
+    if (this.metaCache.size >= META_CACHE_MAX) {
+      for (const [k, v] of this.metaCache) if (v.expiresAt <= now) this.metaCache.delete(k);
+      if (this.metaCache.size >= META_CACHE_MAX) this.metaCache.clear();
+    }
+    this.metaCache.set(key, { value, expiresAt: now + META_CACHE_MS });
+    return value;
+  }
+
+  /** The _meta generation_code of a spreadsheet; null when unreadable, missing or blank. */
+  private async metaGenerationCode(spreadsheetId: string): Promise<string | null> {
+    try {
+      const metadata = await this.reader.getMetadata(spreadsheetId);
+      const tab = metadata.tabs.find(
+        (t) => t.title.trim().toLowerCase() === TERM_META_TAB.toLowerCase(),
+      );
+      if (!tab) return null;
+      const [grid] = await this.reader.readTabs(spreadsheetId, [tab.title]);
+      const value = readTermMeta(grid ?? []).found.generationCode;
+      return value === null || value.trim() === '' ? null : value;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Changes the code of an Active generation (unique, same rule as create). */
+  async updateCode(
+    id: string,
+    code: string,
+    actor: AuthUser,
+    meta: RequestMeta,
+  ): Promise<GenerationDetailView> {
+    const existing = await this.prisma.client.generation.findUnique({
+      where: { id },
+      select: { code: true },
+    });
+    if (!existing)
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
+    await this.guard.assertGenerationEditable(id);
+    if (existing.code === code) {
+      throw new UnprocessableEntityException({
+        code: 'CODE_UNCHANGED',
+        message: 'The new code is the same as the current one.',
+      });
+    }
+    try {
+      await this.prisma.client.$transaction(async (tx) => {
+        await this.guard.assertGenerationEditable(id, tx);
+        await tx.generation.update({ where: { id }, data: { code } });
+        await this.guard.bumpCacheVersion(id, tx);
+        await this.audit.record(
+          {
+            action: 'generation.code_changed',
+            actorUserId: actor.userId,
+            entityType: 'generation',
+            entityId: id,
+            metadata: { from: existing.code, to: code },
+            context: meta,
+          },
+          tx,
+        );
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ConflictException({
+          code: 'GENERATION_CODE_EXISTS',
+          message: `A generation with code "${code}" already exists`,
+        });
+      }
+      throw err;
+    }
+    return this.get(id);
+  }
+
   async list(query: ListGenerationsQueryDto): Promise<Paginated<GenerationView>> {
+    const today = schoolToday(new Date());
+    const statusWhere: Prisma.GenerationWhereInput =
+      query.status === 'ACTIVE'
+        ? writableGenerationWhere(today)
+        : query.status === 'GRADUATED'
+          ? graduatedGenerationWhere(today)
+          : query.status === 'ARCHIVED'
+            ? { status: 'ARCHIVED' }
+            : {};
     const where: Prisma.GenerationWhereInput = {
-      ...(query.status ? { status: query.status } : {}),
+      AND: [statusWhere],
       ...(query.q
         ? {
             OR: [
@@ -147,7 +319,11 @@ export class GenerationsService {
       }),
       this.prisma.client.generation.count({ where }),
     ]);
-    return paginated(rows.map(toView), total, query);
+    return paginated(
+      rows.map((g) => toView(g)),
+      total,
+      query,
+    );
   }
 
   async get(id: string): Promise<GenerationDetailView> {
@@ -319,21 +495,29 @@ export class GenerationsService {
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<GenerationDetailView> {
-    const existing = await this.prisma.client.generation.findUnique({ where: { id } });
-    if (!existing)
-      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
-    await this.guard.assertGenerationEditable(id);
-
-    const startDate = dto.startDate ? parseDateOnly(dto.startDate) : existing.startDate;
-    const endDate =
-      dto.endDate === undefined
-        ? existing.endDate
-        : dto.endDate === null
-          ? null
-          : parseDateOnly(dto.endDate);
-    assertDateRange(startDate, endDate);
-
+    const now = new Date();
     await this.prisma.client.$transaction(async (tx) => {
+      // Decide on the locked row, so an archive or another edit cannot slip in between.
+      await tx.$queryRaw`SELECT id FROM generations WHERE id = ${id}::uuid FOR UPDATE`;
+      const existing = await tx.generation.findUnique({ where: { id } });
+      if (!existing)
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
+      // A graduated generation still takes its end date, name and batch number (decisions GL);
+      // the start date stays read-only like every other change.
+      const statusBefore = generationStatus(existing, now);
+      if (statusBefore === 'ARCHIVED') throw new ConflictException(GENERATION_ARCHIVED);
+      if (statusBefore === 'GRADUATED' && dto.startDate !== undefined)
+        throw new ConflictException(GENERATION_GRADUATED);
+
+      const startDate = dto.startDate ? parseDateOnly(dto.startDate) : existing.startDate;
+      const endDate =
+        dto.endDate === undefined
+          ? existing.endDate
+          : dto.endDate === null
+            ? null
+            : parseDateOnly(dto.endDate);
+      assertDateRange(startDate, endDate);
+
       await tx.generation.update({
         where: { id },
         data: {
@@ -345,17 +529,43 @@ export class GenerationsService {
       });
       // The generation name is part of every cached student view.
       await this.guard.bumpCacheVersion(id, tx);
-      await this.audit.record(
-        {
-          action: 'generation.updated',
-          actorUserId: actor.userId,
-          entityType: 'generation',
-          entityId: id,
-          metadata: { changes: dto },
-          context: meta,
-        },
-        tx,
-      );
+      const { endDate: _endDate, ...others } = dto;
+      const from = formatDateOnly(existing.endDate);
+      const to = formatDateOnly(endDate);
+      const endDateChanged = dto.endDate !== undefined && from !== to;
+      // Every PATCH is audited: a changed end date on its own entry, everything else (an
+      // unchanged end date included) as generation.updated.
+      if (!endDateChanged || Object.keys(others).length > 0) {
+        await this.audit.record(
+          {
+            action: 'generation.updated',
+            actorUserId: actor.userId,
+            entityType: 'generation',
+            entityId: id,
+            metadata: { changes: endDateChanged ? others : dto },
+            context: meta,
+          },
+          tx,
+        );
+      }
+      if (endDateChanged) {
+        await this.audit.record(
+          {
+            action: 'generation.end_date_changed',
+            actorUserId: actor.userId,
+            entityType: 'generation',
+            entityId: id,
+            metadata: {
+              from,
+              to,
+              statusBefore,
+              statusAfter: generationStatus({ status: existing.status, endDate }, now),
+            },
+            context: meta,
+          },
+          tx,
+        );
+      }
     });
     return this.get(id);
   }
@@ -368,7 +578,7 @@ export class GenerationsService {
   ): Promise<GenerationDetailView> {
     const existing = await this.prisma.client.generation.findUnique({
       where: { id },
-      select: { status: true },
+      select: { status: true, endDate: true },
     });
     if (!existing)
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
@@ -381,6 +591,17 @@ export class GenerationsService {
             actorUserId: actor.userId,
             entityType: 'generation',
             entityId: id,
+            // Unarchiving stores ACTIVE; the end date decides whether it is Active or Graduated.
+            ...(status === 'ACTIVE'
+              ? {
+                  metadata: {
+                    resultingStatus: generationStatus(
+                      { status, endDate: existing.endDate },
+                      new Date(),
+                    ),
+                  },
+                }
+              : {}),
             context: meta,
           },
           tx,

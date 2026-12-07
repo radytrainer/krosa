@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Prisma, PrismaClient, SyncStatus } from '@ssrs/database';
+import { generationStatus } from '@ssrs/shared';
 import {
   isMetaIssueCode,
   readTermWorkbook,
@@ -499,6 +500,12 @@ async function execute(
       failureMessage: 'The generation is archived.',
     });
   }
+  if (generationStatus(generation, now()) === 'GRADUATED') {
+    return finish('FAILED', {
+      failureCode: 'GENERATION_GRADUATED',
+      failureMessage: 'The generation has graduated (its end date has passed).',
+    });
+  }
 
   logger.info('Sync job started', {
     syncJobId: job.id,
@@ -631,6 +638,9 @@ async function execute(
       }
     : undefined;
   const rawRoster = workbook.roster;
+  // The latest synced roster (every ID in ALL, skipped ones included): the student deletion
+  // check refuses a student still listed here (docs/decisions.md GL).
+  const lastRosterCodes = [...rosterCodes(workbook)].toSorted();
   issues = issues.filter((i) => !skippedRowIssue(i, screened.skipped, workbook.rosterTab));
   issues.push(...screened.issues);
   counts.students.rejected += screened.rejected;
@@ -750,7 +760,13 @@ async function execute(
         }
         await tx.googleSheetSource.update({
           where: { id: source.id },
-          data: { status: 'ACTIVE', lastSyncedAt: now(), lastSyncJobId: job.id },
+          data: {
+            status: 'ACTIVE',
+            lastSyncedAt: now(),
+            lastSyncJobId: job.id,
+            lastRosterCodes,
+            lastRosterRecorded: true,
+          },
         });
         await tx.sheetPreview.updateMany({
           where: { source: { termId: source.termId }, invalidatedAt: null },
@@ -939,7 +955,12 @@ async function execute(
     }),
     prisma.googleSheetSource.update({
       where: { id: source.id },
-      data: { lastSyncedAt: now(), lastSyncJobId: job.id },
+      data: {
+        lastSyncedAt: now(),
+        lastSyncJobId: job.id,
+        lastRosterCodes,
+        lastRosterRecorded: true,
+      },
     }),
   ]);
 

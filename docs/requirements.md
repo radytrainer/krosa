@@ -61,12 +61,14 @@ REST API backed by PostgreSQL (never from Google Sheets at request time).
 
 | ID      | Requirement                                                                                                                                  |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| ACAD-01 | Create, read, update and archive generations (code, name, start date, optional end date, ACTIVE/ARCHIVED). No delete.                        |
+| ACAD-01 | Create, read, update and archive generations (code, name, start date, optional end date). Statuses Active, Graduated, Archived (decisions.md GL1). The code can be changed only while Active (GL5–GL6). An archived generation can be deleted with everything it holds (GL7–GL11). |
 | ACAD-02 | Creating a generation creates exactly five terms (1–5) in the same transaction.                                                              |
 | ACAD-03 | Course catalog and offerings (a course in one term of one generation) are tables only, filled when a tab is confirmed. No admin pages (D15). |
 | ACAD-04 | Each offering has its own criteria and grading schemes.                                                                                      |
 | ACAD-05 | Students belong to exactly one generation; enrollments link students to offerings.                                                           |
 | ACAD-06 | Archived generations are read-only (no sync, no config edits); their students keep read access unless disabled.                              |
+| ACAD-07 | Graduated (not archived, end date before today in Asia/Phnom_Penh; computed, never stored) is read-only like Archived, except end date, name, batch number, student name correction, study status and transcript settings. Moving the end date forward makes it Active again (audited). Students keep access; transcripts fully available (GL1–GL4). |
+| ACAD-08 | A student account created by mistake can be deleted when it was never used and is no longer in any `ALL` tab, after typing the student ID (GL12–GL14). |
 
 ### 2.3 Assessment criteria (CRIT)
 

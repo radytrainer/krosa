@@ -3,6 +3,7 @@
 import type { MonitoringGenerationOption, MonitoringReleaseState } from '@ssrs/shared';
 import { CircleSlash, EyeOff, type LucideIcon } from 'lucide-react';
 import { Field, NativeSelect } from '@/components/app/form';
+import { generationStatusLabel } from '@/components/app/status';
 import {
   Select,
   SelectContent,
@@ -73,7 +74,7 @@ function TermLabel({ term }: { term: TermOption }) {
 
 /**
  * Generation, then term. Changing the generation resets the term (the parent decides the
- * default). Archived generations are listed and labelled "Archived" (M8).
+ * default). Graduated and Archived generations are listed and labelled with their status (M8).
  */
 export function GenerationTermPicker({
   generations,
@@ -107,7 +108,7 @@ export function GenerationTermPicker({
             {generations.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.code} · {g.name}
-                {g.status === 'ARCHIVED' ? ' (Archived)' : ''}
+                {g.status === 'ACTIVE' ? '' : ` (${generationStatusLabel(g.status)})`}
               </option>
             ))}
           </NativeSelect>

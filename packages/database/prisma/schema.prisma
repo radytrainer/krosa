@@ -365,24 +365,28 @@ enum SourceStatus {
 }
 
 model GoogleSheetSource {
-  id               String       @id @default(uuid(7)) @db.Uuid
-  generationId     String       @map("generation_id") @db.Uuid
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  generationId       String       @map("generation_id") @db.Uuid
   /// One spreadsheet file can belong to only one generation.
-  spreadsheetId    String       @unique @map("spreadsheet_id")
-  label            String
-  spreadsheetTitle String?      @map("spreadsheet_title")
-  status           SourceStatus @default(ACTIVE)
+  spreadsheetId      String       @unique @map("spreadsheet_id")
+  label              String
+  spreadsheetTitle   String?      @map("spreadsheet_title")
+  status             SourceStatus @default(ACTIVE)
   /// One workbook per term, one tab per subject.
-  termId           String       @map("term_id") @db.Uuid
+  termId             String       @map("term_id") @db.Uuid
   /// Tab holding the master roster (profiles only, never scores).
-  rosterTab        String       @default("ALL") @map("roster_tab")
+  rosterTab          String       @default("ALL") @map("roster_tab")
   /// Extra tabs to skip. Tabs starting with "_" are always skipped.
-  ignoredTabs      String[]     @default([]) @map("ignored_tabs")
-  lastSyncedAt     DateTime?    @map("last_synced_at") @db.Timestamptz(3)
-  lastSyncJobId    String?      @map("last_sync_job_id") @db.Uuid
-  createdById      String       @map("created_by") @db.Uuid
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ignoredTabs        String[]     @default([]) @map("ignored_tabs")
+  lastSyncedAt       DateTime?    @map("last_synced_at") @db.Timestamptz(3)
+  lastSyncJobId      String?      @map("last_sync_job_id") @db.Uuid
+  /// Student IDs listed in ALL at the last successful sync (normalized, skipped ones included).
+  lastRosterCodes    String[]     @default([]) @map("last_roster_codes")
+  /// False until a sync records lastRosterCodes (tells "never recorded" from an empty roster).
+  lastRosterRecorded Boolean      @default(false) @map("last_roster_recorded")
+  createdById        String       @map("created_by") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   generation   Generation        @relation(fields: [generationId], references: [id])
   term         Term              @relation(fields: [termId, generationId], references: [id, generationId], onDelete: Restrict)

@@ -55,13 +55,33 @@ export interface TermDetail extends Term {
   notice?: TermNoticeState;
 }
 
+/**
+ * Generation lifecycle and the edit-code / deletion contracts come from @ssrs/shared
+ * (generation-status.ts), which the API also uses. GRADUATED is computed, never stored: ACTIVE with
+ * an end date before today in Phnom Penh (read-only until the end date moves forward).
+ */
+import type { GenerationLifecycle } from '@ssrs/shared';
+export type {
+  CodeChangeCheck,
+  GenerationDeletionCounts,
+  GenerationDeletionPreview,
+  GenerationDeletionResult,
+  GenerationLifecycle,
+  StudentDeletionCheck,
+  StudentDeletionCounts,
+  StudentDeletionReason,
+  StudentDeletionResult,
+} from '@ssrs/shared';
+
 export interface Generation {
   id: string;
   code: string;
   name: string;
   startDate: string;
   endDate: string | null;
-  status: 'ACTIVE' | 'ARCHIVED';
+  status: GenerationLifecycle;
+  /** No end date set: the generation can never become Graduated by itself. */
+  endDateMissing: boolean;
   /** Batch number printed on transcripts. */
   batchNumber: number | null;
   createdAt: string;
@@ -545,7 +565,7 @@ export interface AuditEntry {
 }
 
 export interface Dashboard {
-  generations: { active: number; archived: number };
+  generations: { active: number; graduated: number; archived: number };
   students: { total: number; pending: number; active: number; disabled: number };
   sources: { active: number; disabled: number };
   offerings: { total: number; visible: number; withoutPublishedScheme: number };
