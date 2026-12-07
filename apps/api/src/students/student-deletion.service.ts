@@ -5,7 +5,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { OwnerDeletionResult } from '@ssrs/database';
+import { parseDeletionReason, type OwnerDeletionResult } from '@ssrs/database';
 import {
   normalizeStudentId,
   type StudentDeletionCheck,
@@ -69,10 +69,11 @@ export class StudentDeletionService {
         (SELECT count(*) FROM auth_sessions WHERE user_id = s.user_id) AS sessions
       FROM students s WHERE s.id = ${id}::uuid`;
     if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: NOT_FOUND });
-    const reason = row.reason as StudentDeletionReason | null;
+    const parsed = row.reason === null ? null : parseDeletionReason(row.reason);
     return {
-      allowed: reason === null,
-      reason,
+      allowed: parsed === null,
+      reason: (parsed?.code ?? null) as StudentDeletionReason | null,
+      termNumber: parsed?.termNumber ?? null,
       counts: {
         enrollments: Number(row.enrollments),
         scores: Number(row.scores),

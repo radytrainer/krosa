@@ -121,12 +121,22 @@ export interface StudentDeletionCounts {
 }
 
 export type StudentDeletionReason =
-  'NAME_EDITED' | 'SIGNED_IN' | 'PASSWORD_CHANGED' | 'LISTED_IN_ROSTER' | 'SYNC_RUNNING';
+  | 'NAME_EDITED'
+  | 'SIGNED_IN'
+  | 'PASSWORD_CHANGED'
+  /** Data (marks, a comment, a term enrollment) in a term whose synced sheet was removed (`termNumber`). */
+  | 'TERM_SHEET_REMOVED'
+  /** Data in a term that has no connected sheet: never connected, or only PENDING (`termNumber`). */
+  | 'TERM_NO_SHEET'
+  | 'LISTED_IN_ROSTER'
+  | 'SYNC_RUNNING';
 
 // GET /admin/students/:id/deletion-check
 export interface StudentDeletionCheck {
   allowed: boolean;
   reason: StudentDeletionReason | null;
+  /** The (lowest) term of TERM_SHEET_REMOVED / TERM_NO_SHEET; null for every other reason. */
+  termNumber: number | null;
   counts: StudentDeletionCounts;
 }
 

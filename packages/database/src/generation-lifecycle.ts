@@ -27,17 +27,30 @@ export interface OwnerDeletionResult<C> {
 }
 
 /**
- * The code of an owner-function refusal (`RAISE EXCEPTION 'SSRS:<CODE>'`), found anywhere in
- * the error the driver adapter returns (message, cause, meta). Null for any other error.
+ * A reason of `ssrs_student_deletion_block`: `CODE` or `CODE:<term number>`
+ * (`TERM_SHEET_REMOVED:3`, `TERM_NO_SHEET:2`; migration 20261207120000_student_deletion_removed_sheet).
  */
-export function ownerFunctionErrorCode(err: unknown): string | null {
+export function parseDeletionReason(value: string): { code: string; termNumber: number | null } {
+  const m = /^([A-Z_]+)(?::(\d+))?$/.exec(value);
+  if (!m?.[1]) return { code: value, termNumber: null };
+  return { code: m[1], termNumber: m[2] ? Number(m[2]) : null };
+}
+
+/**
+ * The code (and term number, for TERM_SHEET_REMOVED / TERM_NO_SHEET) of an owner-function refusal
+ * (`RAISE EXCEPTION 'SSRS:<CODE>[:<n>]'`), found anywhere in the error the driver adapter
+ * returns (message, cause, meta). Null for any other error.
+ */
+export function ownerFunctionError(
+  err: unknown,
+): { code: string; termNumber: number | null } | null {
   const seen = new Set<unknown>();
   const queue: unknown[] = [err];
   while (queue.length > 0) {
     const item = queue.shift();
     if (typeof item === 'string') {
-      const m = /SSRS:([A-Z_]+)/.exec(item);
-      if (m?.[1]) return m[1];
+      const m = /SSRS:([A-Z_]+(?::\d+)?)/.exec(item);
+      if (m?.[1]) return parseDeletionReason(m[1]);
       continue;
     }
     if (typeof item !== 'object' || item === null || seen.has(item)) continue;
@@ -46,4 +59,9 @@ export function ownerFunctionErrorCode(err: unknown): string | null {
     queue.push(r['message'], r['originalMessage'], r['cause'], r['meta'], r['driverAdapterError']);
   }
   return null;
+}
+
+/** The code of an owner-function refusal; see `ownerFunctionError`. */
+export function ownerFunctionErrorCode(err: unknown): string | null {
+  return ownerFunctionError(err)?.code ?? null;
 }

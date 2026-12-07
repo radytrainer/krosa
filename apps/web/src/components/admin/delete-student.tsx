@@ -35,7 +35,10 @@ const LEFT_INSTEAD =
   'To record that a student left, set the study status to Withdrawn or Dropped out instead.';
 
 /** Why a student cannot be deleted, in words an admin can act on. */
-const REFUSALS: Record<StudentDeletionReason | 'GENERATION_ARCHIVED', string> = {
+const REFUSALS: Record<
+  Exclude<StudentDeletionReason, 'TERM_SHEET_REMOVED' | 'TERM_NO_SHEET'> | 'GENERATION_ARCHIVED',
+  string
+> = {
   NAME_EDITED: `An admin corrected this student's name, so the account is a real student. ${LEFT_INSTEAD}`,
   SIGNED_IN: `This student has signed in, so the account is in use. ${LEFT_INSTEAD}`,
   PASSWORD_CHANGED: `This student has chosen their own password, so the account is in use. ${LEFT_INSTEAD}`,
@@ -59,10 +62,22 @@ function normalized(value: string): string {
   return value.trim().toUpperCase();
 }
 
+/** The refusal text for a reason code; TERM_SHEET_REMOVED and TERM_NO_SHEET name the term. */
+function refusalText(reason: string, termNumber: unknown): string | null {
+  const term = typeof termNumber === 'number' ? `Term ${termNumber}` : 'a term';
+  if (reason === 'TERM_SHEET_REMOVED') {
+    return `This student has data in ${term}, whose sheet was removed. Connect the correct sheet and sync, or use the Withdrawn status.`;
+  }
+  if (reason === 'TERM_NO_SHEET') {
+    return `This student has data in ${term}, which has no connected sheet. Connect the correct sheet and sync, or use the Withdrawn status.`;
+  }
+  return REFUSALS[reason as keyof typeof REFUSALS] ?? null;
+}
+
 function refusalOf(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   const reason = typeof error.data.reason === 'string' ? error.data.reason : error.code;
-  return REFUSALS[reason as keyof typeof REFUSALS] ?? null;
+  return refusalText(reason, error.data.termNumber);
 }
 
 /**
@@ -85,9 +100,8 @@ export function DeleteStudentZone({ student }: { student: Student }) {
   const checkRefusal = refusalOf(check.error);
   const reason =
     c && !c.allowed
-      ? c.reason
-        ? REFUSALS[c.reason]
-        : 'This student cannot be deleted.'
+      ? ((c.reason ? refusalText(c.reason, c.termNumber) : null) ??
+        'This student cannot be deleted.')
       : checkRefusal;
   const allowed = !!c?.allowed;
   const matches = normalized(typed) === normalized(student.studentCode);

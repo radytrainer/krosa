@@ -244,6 +244,20 @@ describe('append-only protection still holds for the application role', () => {
   });
 });
 
+/** The rule of ssrs_student_deletion_block for student A. */
+const block = async () =>
+  (
+    await app.$queryRaw<
+      { r: string | null }[]
+    >`SELECT ssrs_student_deletion_block(${a.studentId}::uuid) AS r`
+  )[0]!.r;
+/** Removes a sheet (DISABLED), once synced or never synced. */
+const removeSheet = (id: string, synced: boolean) =>
+  app.googleSheetSource.update({
+    where: { id },
+    data: { status: 'DISABLED', lastSyncedAt: synced ? new Date() : null },
+  });
+
 /** A term enrollment (any class of the term), written as the owner like the sync does. */
 async function studentTerm(
   studentId: string,
@@ -417,14 +431,112 @@ describe('ssrs_delete_student', () => {
     expect(rows[0]?.r.counts['studentTerms']).toBe(1);
   });
 
+  it('refuses data in a term whose synced sheet was removed (TERM_SHEET_REMOVED with the term)', async () => {
+    // Term 1's only sheet, once synced, removed: the student's marks and comment are protected.
+    await removeSheet(a.sourceId, true);
+    expect(await block()).toBe('TERM_SHEET_REMOVED:1');
+    expect(await codeOf(deleteStudent(app, a.studentId))).toBe('TERM_SHEET_REMOVED');
+
+    // A PENDING sheet alone does not count as a sheet.
+    await app.googleSheetSource.create({
+      data: {
+        generationId: a.id,
+        termId: a.termId,
+        spreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345PEND',
+        label: 'Pending',
+        status: 'PENDING',
+        createdById: adminId,
+      },
+    });
+    expect(await block()).toBe('TERM_SHEET_REMOVED:1');
+
+    // Only a comment (the mark erased): still refused.
+    await app.assessmentScore.updateMany({ data: { status: 'CLEARED' } });
+    expect(await block()).toBe('TERM_SHEET_REMOVED:1');
+
+    // Only CLEARED marks and no comment: still refused (their history holds real past marks).
+    await app.enrollment.updateMany({ data: { teacherComment: null } });
+    expect(await block()).toBe('TERM_SHEET_REMOVED:1');
+
+    // A term enrollment in term 2 (no sheet at all): the lower term (1) is reported.
+    const term2 = await app.term.findFirstOrThrow({ where: { generationId: a.id, number: 2 } });
+    await studentTerm(a.studentId, a.id, term2.id);
+    expect(await block()).toBe('TERM_SHEET_REMOVED:1');
+    expect(await app.student.count({ where: { id: a.studentId } })).toBe(1);
+  });
+
+  it('refuses data in a term with no connected sheet (TERM_NO_SHEET with the term)', async () => {
+    // A sheet that never synced, now DISABLED, and a PENDING one: no connected sheet.
+    await removeSheet(a.sourceId, false);
+    expect(await block()).toBe('TERM_NO_SHEET:1');
+    expect(await codeOf(deleteStudent(app, a.studentId))).toBe('TERM_NO_SHEET');
+
+    // Only a term enrollment, in term 2 (never connected), with a synced sheet removed there:
+    // term 1 (no sheet) is lower, so it wins.
+    const term2 = await app.term.findFirstOrThrow({ where: { generationId: a.id, number: 2 } });
+    await studentTerm(a.studentId, a.id, term2.id);
+    const s2 = await app.googleSheetSource.create({
+      data: {
+        generationId: a.id,
+        termId: term2.id,
+        spreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345TRM2',
+        label: 'Term 2',
+        createdById: adminId,
+      },
+    });
+    await removeSheet(s2.id, true);
+    expect(await block()).toBe('TERM_NO_SHEET:1');
+
+    // Term 1 fed again: term 2 remains, its synced sheet removed.
+    await app.googleSheetSource.update({ where: { id: a.sourceId }, data: { status: 'ACTIVE' } });
+    expect(await block()).toBe('TERM_SHEET_REMOVED:2');
+    // In one term, a removed synced sheet wins over a never-synced one.
+    await app.googleSheetSource.create({
+      data: {
+        generationId: a.id,
+        termId: term2.id,
+        spreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345TRMX',
+        label: 'Never synced',
+        status: 'PENDING',
+        createdById: adminId,
+      },
+    });
+    expect(await block()).toBe('TERM_SHEET_REMOVED:2');
+  });
+
+  it('counts data in a term of another generation', async () => {
+    // Student A's own term keeps its ACTIVE sheet; A also has a comment in generation B's term.
+    await app.enrollment.create({
+      data: { studentId: a.studentId, offeringId: b.offeringId, teacherComment: 'Example' },
+    });
+    expect(await block()).toBeNull();
+    await removeSheet(b.sourceId, true);
+    expect(await block()).toBe('TERM_SHEET_REMOVED:1');
+  });
+
+  it('a replaced sheet (a new ACTIVE sheet in the term) no longer blocks', async () => {
+    // The old sheet is DISABLED by the replacement; the new one is ACTIVE and its roster
+    // (recorded by the sync) no longer lists the student.
+    await removeSheet(a.sourceId, true);
+    await app.googleSheetSource.create({
+      data: {
+        generationId: a.id,
+        termId: a.termId,
+        spreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345REPL',
+        label: 'Replacement',
+        status: 'ACTIVE',
+        createdById: adminId,
+        lastRosterRecorded: true,
+        lastRosterCodes: ['GENA-0009'],
+      },
+    });
+    const rows = await deleteStudent(app, a.studentId);
+    expect(rows[0]?.r.counts['scores']).toBe(1);
+    expect(await app.student.count({ where: { id: a.studentId } })).toBe(0);
+  });
+
   it('refuses a used account, a listed one, a running sync and an archived generation', async () => {
     const reason = () => codeOf(deleteStudent(app, a.studentId));
-    const block = async () =>
-      (
-        await app.$queryRaw<
-          { r: string | null }[]
-        >`SELECT ssrs_student_deletion_block(${a.studentId}::uuid) AS r`
-      )[0]!.r;
 
     await app.googleSheetSource.update({
       where: { id: a.sourceId },

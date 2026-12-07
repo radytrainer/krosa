@@ -363,6 +363,7 @@ describe('Generation lifecycle (integration)', () => {
       expect(check.body).toEqual({
         allowed: true,
         reason: null,
+        termNumber: null,
         counts: {
           enrollments: 0,
           scores: 0,
@@ -394,6 +395,79 @@ describe('Generation lifecycle (integration)', () => {
         where: { action: 'student.deleted' },
       });
       expect(audit.metadata).toMatchObject({ studentCode: 'GEN26-0001' });
+    });
+
+    it('refuses data in a term with no connected or a removed sheet (TERM_NO_SHEET, TERM_SHEET_REMOVED)', async () => {
+      const a = await admin();
+      // Term 1 has never had a sheet: a comment there is protected.
+      const course = await ctx.prisma.course.create({ data: { code: 'TSR101', name: 'Course' } });
+      const offering = await ctx.prisma.courseOffering.create({
+        data: { termId, generationId, courseId: course.id, externalKey: 'TSR101', title: 'TSR101' },
+      });
+      await ctx.prisma.enrollment.create({
+        data: { studentId, offeringId: offering.id, teacherComment: 'Example comment' },
+      });
+      const check = await a.get(`${V1}/students/${studentId}/deletion-check`).expect(200);
+      expect(check.body).toMatchObject({ allowed: false, reason: 'TERM_NO_SHEET', termNumber: 1 });
+      const none = await a
+        .delete(`${V1}/students/${studentId}`)
+        .send({ confirmStudentId: STUDENT.username });
+      expect(none.status).toBe(409);
+      expect(none.body.error).toMatchObject({
+        code: 'STUDENT_PROTECTED',
+        reason: 'TERM_NO_SHEET',
+        termNumber: 1,
+        message:
+          'This student has data in Term 1, which has no connected sheet. Connect the correct sheet and sync, or use the Withdrawn status.',
+      });
+
+      // Its synced sheet was removed.
+      await ctx.prisma.googleSheetSource.create({
+        data: {
+          generationId,
+          termId,
+          spreadsheetId: SHEET_OLD,
+          label: 'Removed sheet',
+          status: 'DISABLED',
+          lastSyncedAt: new Date(),
+          createdById: adminId,
+        },
+      });
+      const removed = await a.get(`${V1}/students/${studentId}/deletion-check`).expect(200);
+      expect(removed.body).toMatchObject({
+        allowed: false,
+        reason: 'TERM_SHEET_REMOVED',
+        termNumber: 1,
+      });
+      const res = await a
+        .delete(`${V1}/students/${studentId}`)
+        .send({ confirmStudentId: STUDENT.username });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatchObject({
+        code: 'STUDENT_PROTECTED',
+        reason: 'TERM_SHEET_REMOVED',
+        termNumber: 1,
+        message:
+          'This student has data in Term 1, whose sheet was removed. Connect the correct sheet and sync, or use the Withdrawn status.',
+      });
+      expect(await ctx.prisma.student.count({ where: { id: studentId } })).toBe(1);
+
+      // A connected (ACTIVE) sheet whose roster no longer lists the student: deletable.
+      await ctx.prisma.googleSheetSource.create({
+        data: {
+          generationId,
+          termId,
+          spreadsheetId: SHEET_NEW,
+          label: 'Correct sheet',
+          createdById: adminId,
+          lastRosterRecorded: true,
+          lastRosterCodes: [],
+        },
+      });
+      await a
+        .delete(`${V1}/students/${studentId}`)
+        .send({ confirmStudentId: STUDENT.username })
+        .expect(200);
     });
 
     it('refuses a signed-in account, one listed in ALL, and students get 403', async () => {
