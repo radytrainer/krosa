@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   Link2,
+  Lock,
   Link2Off,
   Loader2,
   MessageSquare,
@@ -286,9 +287,15 @@ function RecentNotices({ generationId }: { generationId: string }) {
 export function GroupChatCard({
   generationId,
   generationName,
+  readOnly = false,
 }: {
   generationId: string;
   generationName: string;
+  /**
+   * Graduated or Archived: no link code, no turning notices on, no test message. Unlinking and
+   * turning notices off stay available.
+   */
+  readOnly?: boolean;
 }) {
   const path = `/admin/generations/${generationId}/chat`;
   // The code is returned once; it lives only in this component's memory.
@@ -308,6 +315,7 @@ export function GroupChatCard({
   });
   const switchId = useId();
   const switchHint = useId();
+  const readOnlyId = useId();
   const invalidate = [`/admin/generations/${generationId}`, '/admin/sources'];
 
   const createCode = useApiMutation(
@@ -375,7 +383,8 @@ export function GroupChatCard({
     <Button
       variant={link ? 'outline' : 'default'}
       size="sm"
-      disabled={busy || !data?.botConfigured}
+      disabled={busy || !data?.botConfigured || readOnly}
+      aria-describedby={readOnly ? readOnlyId : undefined}
       onClick={link ? undefined : () => createCode.mutate()}
     >
       <Link2 aria-hidden />
@@ -403,6 +412,19 @@ export function GroupChatCard({
                   No bot is set up, so groups cannot be linked and no notices are sent.
                 </AlertDescription>
               </Alert>
+            ) : null}
+
+            {readOnly ? (
+              <p
+                id={readOnlyId}
+                className="flex items-start gap-2 text-sm text-muted-foreground"
+                data-slot="group-read-only"
+              >
+                <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                This generation is read-only (graduated or archived): no new link code, no test
+                message and notices cannot be turned on. You can still turn notices off or unlink
+                the group.
+              </p>
             ) : null}
 
             {!link ? (
@@ -486,7 +508,14 @@ export function GroupChatCard({
                   <Switch
                     id={switchId}
                     checked={link.enabled}
-                    disabled={busy || broken || !verified || !data.botConfigured}
+                    // Read-only: turning notices off stays allowed, turning them on does not.
+                    disabled={
+                      busy ||
+                      broken ||
+                      !verified ||
+                      !data.botConfigured ||
+                      (readOnly && !link.enabled)
+                    }
                     aria-describedby={switchHint}
                     onCheckedChange={(on) => setEnabled.mutate(on)}
                   />
@@ -497,11 +526,15 @@ export function GroupChatCard({
                     <p id={switchHint} className="text-xs text-muted-foreground">
                       {!data.botConfigured
                         ? 'Unavailable: the bot is not configured on the server.'
-                        : broken
-                          ? 'Unavailable: link the group again first.'
-                          : !verified
-                            ? 'Send a test message, then turn notices on.'
-                            : 'When on, release dialogs offer to notify the group.'}
+                        : readOnly
+                          ? link.enabled
+                            ? 'The generation is read-only: notices can be turned off, not back on.'
+                            : 'Unavailable: the generation is read-only (graduated or archived).'
+                          : broken
+                            ? 'Unavailable: link the group again first.'
+                            : !verified
+                              ? 'Send a test message, then turn notices on.'
+                              : 'When on, release dialogs offer to notify the group.'}
                     </p>
                   </div>
                 </div>
@@ -511,8 +544,13 @@ export function GroupChatCard({
                     variant="outline"
                     size="sm"
                     disabled={
-                      busy || broken || !data.botConfigured || inFlight(data.lastTest?.status)
+                      busy ||
+                      broken ||
+                      !data.botConfigured ||
+                      readOnly ||
+                      inFlight(data.lastTest?.status)
                     }
+                    aria-describedby={readOnly ? readOnlyId : undefined}
                     onClick={() => test.mutate()}
                   >
                     <Send aria-hidden />

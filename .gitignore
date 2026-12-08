@@ -55,3 +55,7 @@ apps/web/AGENTS.md
 
 # graphify knowledge graph: local output with machine paths and a large cache
 graphify-out/
+
+# QA evidence (screenshots with test data) and security audit reports: never in this public repo
+docs/qa/evidence/
+docs/security-audit-*.md

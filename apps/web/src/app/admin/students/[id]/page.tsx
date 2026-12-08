@@ -3,6 +3,7 @@
 import { Check, Copy, Eye, EyeOff, KeyRound, Power, ShieldAlert } from 'lucide-react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
+import { DeleteStudentZone } from '@/components/admin/delete-student';
 import { EditStudentName } from '@/components/admin/edit-student-name';
 import { ExportTranscriptButton, StudyStatusCard } from '@/components/admin/student-transcript';
 import { StudentTerms } from '@/components/admin/student-terms';
@@ -292,6 +293,8 @@ export default function StudentDetailPage() {
             />
           )}
         </Section>
+
+        <DeleteStudentZone student={s} />
       </div>
 
       <CredentialDialog credential={credential} onClose={() => setCredential(null)} />

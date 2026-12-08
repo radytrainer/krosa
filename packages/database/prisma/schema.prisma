@@ -365,24 +365,28 @@ enum SourceStatus {
 }
 
 model GoogleSheetSource {
-  id               String       @id @default(uuid(7)) @db.Uuid
-  generationId     String       @map("generation_id") @db.Uuid
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  generationId       String       @map("generation_id") @db.Uuid
   /// One spreadsheet file can belong to only one generation.
-  spreadsheetId    String       @unique @map("spreadsheet_id")
-  label            String
-  spreadsheetTitle String?      @map("spreadsheet_title")
-  status           SourceStatus @default(ACTIVE)
+  spreadsheetId      String       @unique @map("spreadsheet_id")
+  label              String
+  spreadsheetTitle   String?      @map("spreadsheet_title")
+  status             SourceStatus @default(ACTIVE)
   /// One workbook per term, one tab per subject.
-  termId           String       @map("term_id") @db.Uuid
+  termId             String       @map("term_id") @db.Uuid
   /// Tab holding the master roster (profiles only, never scores).
-  rosterTab        String       @default("ALL") @map("roster_tab")
+  rosterTab          String       @default("ALL") @map("roster_tab")
   /// Extra tabs to skip. Tabs starting with "_" are always skipped.
-  ignoredTabs      String[]     @default([]) @map("ignored_tabs")
-  lastSyncedAt     DateTime?    @map("last_synced_at") @db.Timestamptz(3)
-  lastSyncJobId    String?      @map("last_sync_job_id") @db.Uuid
-  createdById      String       @map("created_by") @db.Uuid
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ignoredTabs        String[]     @default([]) @map("ignored_tabs")
+  lastSyncedAt       DateTime?    @map("last_synced_at") @db.Timestamptz(3)
+  lastSyncJobId      String?      @map("last_sync_job_id") @db.Uuid
+  /// Student IDs listed in ALL at the last successful sync (normalized, skipped ones included).
+  lastRosterCodes    String[]     @default([]) @map("last_roster_codes")
+  /// False until a sync records lastRosterCodes (tells "never recorded" from an empty roster).
+  lastRosterRecorded Boolean      @default(false) @map("last_roster_recorded")
+  createdById        String       @map("created_by") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   generation   Generation        @relation(fields: [generationId], references: [id])
   term         Term              @relation(fields: [termId, generationId], references: [id, generationId], onDelete: Restrict)
@@ -588,6 +592,7 @@ model Student {
   enrollments       Enrollment[]
   terms             StudentTerm[]
   termIssues        StudentTermIssue[]
+  syncJobs          SyncJob[]
 
   /// Target of the composite FK keeping a student term in the student's generation.
   @@unique([id, generationId])
@@ -935,40 +940,44 @@ enum SyncStatus {
 }
 
 model SyncJob {
-  id               String     @id @default(uuid(7)) @db.Uuid
-  parentId         String?    @map("parent_id") @db.Uuid
-  scope            SyncScope
-  sourceId         String?    @map("source_id") @db.Uuid
+  id                String     @id @default(uuid(7)) @db.Uuid
+  parentId          String?    @map("parent_id") @db.Uuid
+  scope             SyncScope
+  sourceId          String?    @map("source_id") @db.Uuid
   /// Scope SOURCE: the term of its source, for the one-running-sync-per-term rule.
-  termId           String?    @map("term_id") @db.Uuid
-  generationId     String?    @map("generation_id") @db.Uuid
-  status           SyncStatus @default(QUEUED)
-  phase            String?
-  progressCurrent  Int        @default(0) @map("progress_current")
-  progressTotal    Int        @default(0) @map("progress_total")
+  termId            String?    @map("term_id") @db.Uuid
+  generationId      String?    @map("generation_id") @db.Uuid
+  status            SyncStatus @default(QUEUED)
+  phase             String?
+  progressCurrent   Int        @default(0) @map("progress_current")
+  progressTotal     Int        @default(0) @map("progress_total")
   /// Report summary: per-entity created/updated/unchanged/skipped/rejected counts.
-  counts           Json       @default("{}")
-  errorCount       Int        @default(0) @map("error_count")
-  warningCount     Int        @default(0) @map("warning_count")
-  failureCode      String?    @map("failure_code")
-  failureMessage   String?    @map("failure_message")
-  retryOfId        String?    @map("retry_of_id") @db.Uuid
+  counts            Json       @default("{}")
+  errorCount        Int        @default(0) @map("error_count")
+  warningCount      Int        @default(0) @map("warning_count")
+  failureCode       String?    @map("failure_code")
+  failureMessage    String?    @map("failure_message")
+  retryOfId         String?    @map("retry_of_id") @db.Uuid
   /// Scope ALL only: restricts the run to this term number in every active generation.
-  termNumber       Int?       @map("term_number") @db.SmallInt
+  termNumber        Int?       @map("term_number") @db.SmallInt
   /// { tabMappingId: version } of the mappings this job applied.
-  mappingVersions  Json?      @map("mapping_versions")
+  mappingVersions   Json?      @map("mapping_versions")
   /// The confirmed preview this job applies. Only a job with one can archive subjects.
-  previewId        String?    @map("preview_id") @db.Uuid
+  previewId         String?    @map("preview_id") @db.Uuid
   /// The admin ticked "Release scores after sync": a successful run releases the term.
-  releaseAfterSync Boolean    @default(false) @map("release_after_sync")
+  releaseAfterSync  Boolean    @default(false) @map("release_after_sync")
+  /// A student sync (decisions.md SS1): only this student's marks and comments of the term.
+  studentId         String?    @map("student_id") @db.Uuid
+  /// Student sync: the hash of the preview the admin confirmed.
+  studentChangeHash String?    @map("student_change_hash")
   /// Run lease: the worker currently executing the job. A second delivery of the same job
   /// cannot claim it until the lease is released or expires (crashed worker).
-  leaseToken       String?    @map("lease_token") @db.Uuid
-  leaseExpiresAt   DateTime?  @map("lease_expires_at") @db.Timestamptz(3)
-  requestedById    String     @map("requested_by") @db.Uuid
-  queuedAt         DateTime   @default(now()) @map("queued_at") @db.Timestamptz(3)
-  startedAt        DateTime?  @map("started_at") @db.Timestamptz(3)
-  finishedAt       DateTime?  @map("finished_at") @db.Timestamptz(3)
+  leaseToken        String?    @map("lease_token") @db.Uuid
+  leaseExpiresAt    DateTime?  @map("lease_expires_at") @db.Timestamptz(3)
+  requestedById     String     @map("requested_by") @db.Uuid
+  queuedAt          DateTime   @default(now()) @map("queued_at") @db.Timestamptz(3)
+  startedAt         DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime?  @map("finished_at") @db.Timestamptz(3)
 
   parent      SyncJob?           @relation("SyncJobChildren", fields: [parentId], references: [id])
   children    SyncJob[]          @relation("SyncJobChildren")
@@ -979,12 +988,14 @@ model SyncJob {
   generation  Generation?        @relation(fields: [generationId], references: [id])
   requestedBy User               @relation(fields: [requestedById], references: [id])
   errors      SyncError[]
+  student     Student?           @relation(fields: [studentId], references: [id], onDelete: SetNull)
 
   @@unique([sourceId], map: "sync_jobs_one_active_per_source", where: raw("scope = 'SOURCE' AND finished_at IS NULL"))
   @@unique([termId], map: "sync_jobs_one_active_per_term", where: raw("scope = 'SOURCE' AND finished_at IS NULL"))
   @@index([sourceId, queuedAt(sort: Desc)])
   @@index([parentId])
   @@index([status])
+  @@index([studentId], map: "sync_jobs_student_id_idx", where: raw("student_id IS NOT NULL"))
   @@index([queuedAt(sort: Desc)])
   @@map("sync_jobs")
 }

@@ -172,6 +172,8 @@ describe('first import', () => {
 
     const source = await prisma.googleSheetSource.findUniqueOrThrow({ where: { id: sourceId } });
     expect(source.lastSyncJobId).toBe(job.id);
+    expect(source.lastRosterRecorded).toBe(true);
+    expect(source.lastRosterCodes).toHaveLength(3);
     expect(job.mappingVersions).toEqual(
       expect.objectContaining(
         Object.fromEntries((await prisma.sheetTabMapping.findMany()).map((t) => [t.id, t.version])),
@@ -704,13 +706,19 @@ describe('failures before anything is written', () => {
     expect(final).toEqual({ kind: 'finished', status: 'FAILED' });
   });
 
-  it('refuses disabled sources and archived generations', async () => {
+  it('refuses disabled sources, graduated and archived generations', async () => {
     await prisma.googleSheetSource.update({
       where: { id: sourceId },
       data: { status: 'DISABLED' },
     });
     expect((await sync()).job.failureCode).toBe('SOURCE_DISABLED');
     await prisma.googleSheetSource.update({ where: { id: sourceId }, data: { status: 'ACTIVE' } });
+    // End date before today (Phnom Penh): graduated, read-only.
+    await prisma.generation.update({
+      where: { id: generationId },
+      data: { endDate: new Date('2026-11-02') }, // = start date, before today
+    });
+    expect((await sync()).job.failureCode).toBe('GENERATION_GRADUATED');
     await prisma.generation.update({ where: { id: generationId }, data: { status: 'ARCHIVED' } });
     expect((await sync()).job.failureCode).toBe('GENERATION_ARCHIVED');
   });

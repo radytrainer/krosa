@@ -3,6 +3,7 @@
 import { Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { NativeSelect } from '@/components/app/form';
+import { StudentSyncButton, studentSyncDisabledReason } from '@/components/admin/student-sync';
 import { StatusPill } from '@/components/app/status';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,8 +25,15 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api';
-import { json, useApi, useApiMutation } from '@/lib/query';
-import type { Student, StudentTerm, Term, TermClasses } from '@/lib/types';
+import { json, useApi, useApiMutation, useFreshApi } from '@/lib/query';
+import type {
+  Generation,
+  Student,
+  StudentTerm,
+  Term,
+  TermClasses,
+  TermWorkbooks,
+} from '@/lib/types';
 
 /** An admin picks the student's program and class in one term. */
 function AssignDialog({
@@ -101,10 +109,20 @@ function AssignDialog({
   );
 }
 
-/** Program and class in every term of the student's generation, with an admin override. */
+/**
+ * Program and class in every term of the student's generation, with an admin override and
+ * "Sync this student" (marks and comments from the term's active sheet).
+ */
 export function StudentTerms({ student, readOnly }: { student: Student; readOnly: boolean }) {
   const terms = useApi<Term[]>(`/admin/generations/${student.generation.id}/terms`);
+  const generation = useApi<Generation>(`/admin/generations/${student.generation.id}`);
+  // Fresh on every visit: a sheet may have been connected or a sync started since.
+  const workbooks = useFreshApi<TermWorkbooks[]>('/admin/term-workbooks');
   const byTerm = new Map(student.terms.map((t) => [t.termId, t]));
+  const sheetOf = (termId: string) => workbooks.data?.find((w) => w.term.id === termId);
+  /** True or false once the term's sheets are known; undefined while loading; null on error. */
+  const activeSheet = (termId: string) =>
+    workbooks.error ? null : workbooks.data ? !!sheetOf(termId)?.active : undefined;
   return (
     <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
       <Table>
@@ -143,7 +161,22 @@ export function StudentTerms({ student, readOnly }: { student: Student; readOnly
                   ) : null}
                 </TableCell>
                 <TableCell className="text-right">
-                  {readOnly ? null : <AssignDialog student={student} term={term} current={t} />}
+                  <div className="flex flex-wrap items-start justify-end gap-2">
+                    {readOnly ? null : <AssignDialog student={student} term={term} current={t} />}
+                    <StudentSyncButton
+                      student={student}
+                      term={term}
+                      current={t}
+                      disabledReason={studentSyncDisabledReason({
+                        readOnly,
+                        // If the status cannot be loaded, the server still refuses a locked one.
+                        generationStatus: generation.error ? 'ACTIVE' : generation.data?.status,
+                        enrolled: !!t,
+                        activeSheet: activeSheet(term.id),
+                        syncRunning: !!sheetOf(term.id)?.runningJobId,
+                      })}
+                    />
+                  </div>
                 </TableCell>
               </TableRow>
             );

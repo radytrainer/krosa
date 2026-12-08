@@ -1,8 +1,10 @@
 import {
+  Archive,
   CheckCircle2,
   CircleDashed,
   CircleSlash,
   Clock,
+  GraduationCap,
   Loader2,
   TriangleAlert,
   XCircle,
@@ -10,7 +12,7 @@ import {
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { humanize } from '@/lib/format';
-import type { AccountStatus, CourseStatus, SyncStatus } from '@/lib/types';
+import type { AccountStatus, CourseStatus, GenerationLifecycle, SyncStatus } from '@/lib/types';
 
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
@@ -107,4 +109,31 @@ export function ActivePill({
   off?: string;
 }) {
   return <StatusPill tone={active ? 'success' : 'neutral'}>{active ? on : off}</StatusPill>;
+}
+
+const GENERATION: Record<GenerationLifecycle, { tone: Tone; icon: ReactNode; label: string }> = {
+  ACTIVE: { tone: 'success', icon: <CheckCircle2 aria-hidden />, label: 'Active' },
+  GRADUATED: { tone: 'info', icon: <GraduationCap aria-hidden />, label: 'Graduated' },
+  ARCHIVED: { tone: 'neutral', icon: <Archive aria-hidden />, label: 'Archived' },
+};
+
+/** Generation lifecycle label: Active, Graduated (end date passed, read-only) or Archived. */
+export function generationStatusLabel(status: GenerationLifecycle): string {
+  return GENERATION[status]?.label ?? status;
+}
+
+/** Generation lifecycle badge: icon + text. Graduated and Archived generations are read-only. */
+export function GenerationStatusPill({
+  status,
+  className,
+}: {
+  status: GenerationLifecycle;
+  className?: string;
+}) {
+  const s = GENERATION[status] ?? GENERATION.ACTIVE;
+  return (
+    <StatusPill tone={s.tone} icon={s.icon} className={className}>
+      {s.label}
+    </StatusPill>
+  );
 }

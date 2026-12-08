@@ -108,6 +108,32 @@ pg_restore --no-owner --dbname="<owner URL to krosa_restore_<date>>" /var/backup
 To make it live: stop the three services, rename the databases (`ALTER DATABASE … RENAME TO …`,
 through db-guard), run `pnpm db:app-role` against the restored one, and start the services again.
 
+## Restore one generation deleted by mistake
+
+`ssrs_delete_generation` cannot be undone (decisions.md GL7–GL11). The only way back is a backup
+taken before the deletion. Only with the owner's approval; never restore over the live database.
+
+1. Find the deletion: the audit entry `generation.deleted` gives the generation id, code, time and
+   counts. Pick the last backup taken before that time.
+2. Restore that backup into a **new** database (`krosa_restore_<date>`), as in "Restore a backup".
+3. Check that the code is not taken again in the live database (a new generation may have been
+   created with it); if it is, stop and decide with the owner.
+4. Copy the generation's rows from the restored copy into the live database, as the owner, in one
+   transaction, parents first: generation → terms → term programs → term classes → grade scale →
+   grade bands → sheet sources → users (role STUDENT) → students → student terms → student issues
+   → offerings → offering programs → criteria → grading schemes → scheme items → enrollments →
+   scores → score history → tab and column mappings → previews → sync jobs → sync errors →
+   Telegram link, codes and notices (optional) → transcript exports (optional; they expire anyway).
+   Use `INSERT … SELECT` over a `dblink` or `postgres_fdw` link, or `pg_dump --data-only` of those
+   rows, filtered by `generation_id` (and by its student ids for users). Run every write through
+   `scripts/db-guard.sh`. Inserts are allowed into the append-only tables; nothing is updated.
+5. Compare the copied counts with the `generation.deleted` audit counts. Marks entered after the
+   backup are lost and must be synced again from the sheets.
+6. Students get their old accounts back but were signed out; their sessions are gone (they sign in
+   again). Re-apply grants (`pnpm db:app-role`) if anything was created outside migrations.
+7. Note the restore (date, generation code, counts, backup used) in operations.md, then drop the
+   restored copy.
+
 ## Audit log retention
 
 Archives audit log entries older than one month (age-encrypted) and deletes them, nightly at 00:00

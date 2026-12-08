@@ -75,10 +75,10 @@ export class UpdateGenerationDto {
 }
 
 export class ListGenerationsQueryDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ enum: ['ACTIVE', 'ARCHIVED'] })
+  @ApiPropertyOptional({ enum: ['ACTIVE', 'GRADUATED', 'ARCHIVED'] })
   @IsOptional()
-  @IsEnum(['ACTIVE', 'ARCHIVED'])
-  status?: 'ACTIVE' | 'ARCHIVED';
+  @IsEnum(['ACTIVE', 'GRADUATED', 'ARCHIVED'])
+  status?: 'ACTIVE' | 'GRADUATED' | 'ARCHIVED';
 
   @ApiPropertyOptional({ description: 'Search in code and name' })
   @IsOptional()
@@ -120,4 +120,32 @@ export class ReleaseTermDto {
   @IsOptional()
   @IsBoolean()
   notifyGroup?: boolean;
+}
+
+export class CodeChangeQueryDto {
+  @ApiProperty({ example: 'GEN2026B', description: 'The proposed new code' })
+  @Trim()
+  @IsString()
+  @Length(1, 100)
+  code!: string;
+}
+
+export class UpdateGenerationCodeDto {
+  @ApiProperty({ example: 'GEN2026B', description: '2-32 letters, digits, _ or -' })
+  @Trim()
+  @IsString()
+  @Matches(GENERATION_CODE_PATTERN, { message: 'code must be 2-32 letters, digits, _ or -' })
+  code!: string;
+}
+
+export class DeleteGenerationDto {
+  @ApiProperty({ description: 'The generation code, typed exactly (case-sensitive)' })
+  @IsString()
+  @Length(1, 100)
+  confirmCode!: string;
+
+  @ApiProperty({ description: "The admin's own password (re-authentication). Never logged." })
+  @IsString()
+  @Length(1, 1024)
+  password!: string;
 }

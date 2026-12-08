@@ -39,3 +39,5 @@ export function createPrismaClient(options: CreatePrismaClientOptions): PrismaCl
   });
   return new PrismaClient({ adapter, log: options.log ?? ['warn', 'error'] });
 }
+
+export * from './generation-lifecycle.js';

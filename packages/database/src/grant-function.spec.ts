@@ -52,3 +52,24 @@ describe('ssrs_grant_app_role() in 20261201120000_transcripts', () => {
     }
   });
 });
+
+describe('ssrs_grant_app_role() in 20261204120000_generation_lifecycle', () => {
+  const transcripts = grantFunction('20261201120000_transcripts');
+  const lifecycle = grantFunction('20261204120000_generation_lifecycle');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(lifecycle.filter((l) => transcripts.includes(l))).toEqual(transcripts);
+  });
+
+  it('adds only the EXECUTE grants on the owner deletion functions', () => {
+    expect(lifecycle.filter((l) => !transcripts.includes(l))).toEqual([
+      '-- 20261204120000_generation_lifecycle: the owner deletion functions, EXECUTE only.',
+      'REVOKE ALL ON FUNCTION ssrs_delete_generation(uuid, uuid, text, text, text) FROM PUBLIC;',
+      'REVOKE ALL ON FUNCTION ssrs_delete_student(uuid, uuid, text, text, text) FROM PUBLIC;',
+      'REVOKE ALL ON FUNCTION ssrs_student_deletion_block(uuid) FROM PUBLIC;',
+      `EXECUTE format('GRANT EXECUTE ON FUNCTION ssrs_delete_generation(uuid, uuid, text, text, text) TO %I', app_role);`,
+      `EXECUTE format('GRANT EXECUTE ON FUNCTION ssrs_delete_student(uuid, uuid, text, text, text) TO %I', app_role);`,
+      `EXECUTE format('GRANT EXECUTE ON FUNCTION ssrs_student_deletion_block(uuid) TO %I', app_role);`,
+    ]);
+  });
+});

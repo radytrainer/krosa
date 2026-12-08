@@ -57,17 +57,20 @@ describe('QA B: authorization and data isolation', () => {
     // DELETE, link-code, test, notifications, terms/:id/notice) = 64 admin, 78 in all. Transcripts 15
     // since 2026-12-01 (settings 2, signature 3, subjects 2, offering 1, study-status 1, student
     // check/export 2, generation check/export 2, export view/download 2) = 79 admin, 93 in all.
+    // Generation lifecycle 6 since 2026-12-07 (code-change, PATCH code, deletion-preview, DELETE
+    // generation, student deletion-check, DELETE student) = 85 admin, 99 in all. Student sync 2
+    // since 2026-12-08 (sync-preview, sync) = 87 admin, 101 in all.
     const MONITORING_ROUTES = [
       '/api/v1/admin/monitoring/generations',
       '/api/v1/admin/monitoring/terms/:generationId/:termNumber/subjects',
       '/api/v1/admin/monitoring/subjects/summary',
       '/api/v1/admin/monitoring/subjects/students',
     ];
-    it('sanity: the live route list matches the documented 93 routes', () => {
+    it('sanity: the live route list matches the documented 101 routes', () => {
       const routes = liveRoutes(ctx);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(79);
+      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(87);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
-      expect(routes).toHaveLength(93);
+      expect(routes).toHaveLength(101);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);

@@ -1,3 +1,4 @@
+import type { GenerationLifecycle } from './generation-status.js';
 import type { CourseStatus } from './grading/grading.js';
 import type { GradedLevel, MonitoringLevel } from './grading/levels.js';
 
@@ -26,8 +27,7 @@ export const MONITORING_STUDENT_SORTS = [
 ] as const;
 /** A sort key: one of MONITORING_STUDENT_SORTS, or `criterion:<criterionId>`. */
 export type MonitoringStudentSort =
-  | (typeof MONITORING_STUDENT_SORTS)[number]
-  | `criterion:${string}`;
+  (typeof MONITORING_STUDENT_SORTS)[number] | `criterion:${string}`;
 
 export const MONITORING_SUBJECT_SORTS = ['name', 'fail'] as const;
 export type MonitoringSubjectSort = (typeof MONITORING_SUBJECT_SORTS)[number];
@@ -89,7 +89,7 @@ export interface MonitoringTermRef {
 
 // GET /admin/monitoring/generations
 export interface MonitoringGenerationOption extends MonitoringGenerationRef {
-  status: 'ACTIVE' | 'ARCHIVED';
+  status: GenerationLifecycle;
   terms: {
     id: string;
     number: number;

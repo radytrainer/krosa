@@ -289,6 +289,31 @@ describe('Notify worker and Telegram poller (integration)', () => {
       expect(audit.metadata).toMatchObject({ notificationId: n.id, kind: 'TERM_RELEASED' });
     });
 
+    it.each([
+      ['graduated', { endDate: new Date('2026-01-05') }],
+      ['archived', { status: 'ARCHIVED' as const }],
+    ])('skips a notice of a %s generation (GENERATION_READ_ONLY)', async (_name, data) => {
+      await startWorker();
+      await seed();
+      await linkChat();
+      const n = await notice('TERM_RELEASED');
+      await prisma.generation.update({ where: { id: generationId }, data });
+      await enqueue(n.id);
+      const done = await waitForNotice(n.id, ['SENT', 'FAILED', 'SKIPPED']);
+      expect(done).toMatchObject({ status: 'SKIPPED', reason: 'GENERATION_READ_ONLY' });
+      expect(tg.sent).toHaveLength(0);
+    });
+
+    it('a job whose notice row is gone (generation deleted) is done, not retried', async () => {
+      const { processor } = await startWorker();
+      await seed();
+      const job = { data: { notificationId: '00000000-0000-7000-8000-000000000000' } };
+      await expect(processor.process(job as Parameters<typeof processor.process>[0])).resolves.toBe(
+        'NOT_PENDING',
+      );
+      expect(tg.sent).toHaveLength(0);
+    });
+
     it('a test message verifies the group, even when it is off', async () => {
       await startWorker();
       await seed();
@@ -644,6 +669,23 @@ describe('Notify worker and Telegram poller (integration)', () => {
       await startWorker();
       await seed();
       await prisma.generation.update({ where: { id: generationId }, data: { status: 'ARCHIVED' } });
+      const { code, id } = await createCode();
+      await waitHandled(
+        tg.pushUpdate(FakeTelegram.command({ chatId: CHAT, text: `/link ${code}` })),
+      );
+      expect(tg.sent.map((s) => s.text)).toEqual([REPLY_INVALID]);
+      expect((await prisma.chatLinkCode.findUniqueOrThrow({ where: { id } })).usedAt).toBeNull();
+      expect(await prisma.generationChat.count()).toBe(0);
+    });
+
+    it('a graduated generation: generic reply, code not consumed', async () => {
+      await startWorker();
+      await seed();
+      // End date before today in Phnom Penh: graduated, read-only.
+      await prisma.generation.update({
+        where: { id: generationId },
+        data: { endDate: new Date('2026-01-05') },
+      });
       const { code, id } = await createCode();
       await waitHandled(
         tg.pushUpdate(FakeTelegram.command({ chatId: CHAT, text: `/link ${code}` })),

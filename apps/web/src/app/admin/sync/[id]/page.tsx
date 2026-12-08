@@ -23,7 +23,7 @@ import {
 } from '@/components/app/loading';
 import { EmptyState, ErrorState, LoadingRows, errorMessage } from '@/components/app/states';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import {
@@ -319,6 +319,9 @@ export default function SyncJobPage() {
     ? Math.round((job.progress.current / job.progress.total) * 100)
     : 0;
   const retryable = job.status === 'FAILED' || job.status === 'SUCCEEDED_WITH_ERRORS';
+  // A student job ("Sync this student") applies one preview's changes: it is never retried; the
+  // admin previews again on the student page instead (the API refuses with STUDENT_SYNC_RETRY).
+  const student = job.student ?? null;
   const newStudentIds = active ? [] : (job.counts?.newStudents?.ids ?? []);
 
   return (
@@ -337,7 +340,16 @@ export default function SyncJobPage() {
         }
         description={`Requested ${formatDateTime(job.queuedAt)} by ${job.requestedBy.username}`}
         actions={
-          retryable ? (
+          retryable && student ? (
+            <Link
+              href={`/admin/students/${student.id}`}
+              className={buttonVariants({ variant: 'outline' })}
+            >
+              <RotateCcw aria-hidden />
+              Run the preview again
+              <span className="sr-only"> for student {student.studentCode}</span>
+            </Link>
+          ) : retryable ? (
             <Button onClick={() => retry.mutate(undefined)} disabled={retry.isPending}>
               {retry.isPending ? <Spinner /> : <RotateCcw aria-hidden />}
               Retry

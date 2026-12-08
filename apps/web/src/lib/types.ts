@@ -55,13 +55,33 @@ export interface TermDetail extends Term {
   notice?: TermNoticeState;
 }
 
+/**
+ * Generation lifecycle and the edit-code / deletion contracts come from @ssrs/shared
+ * (generation-status.ts), which the API also uses. GRADUATED is computed, never stored: ACTIVE with
+ * an end date before today in Phnom Penh (read-only until the end date moves forward).
+ */
+import type { GenerationLifecycle } from '@ssrs/shared';
+export type {
+  CodeChangeCheck,
+  GenerationDeletionCounts,
+  GenerationDeletionPreview,
+  GenerationDeletionResult,
+  GenerationLifecycle,
+  StudentDeletionCheck,
+  StudentDeletionCounts,
+  StudentDeletionReason,
+  StudentDeletionResult,
+} from '@ssrs/shared';
+
 export interface Generation {
   id: string;
   code: string;
   name: string;
   startDate: string;
   endDate: string | null;
-  status: 'ACTIVE' | 'ARCHIVED';
+  status: GenerationLifecycle;
+  /** No end date set: the generation can never become Graduated by itself. */
+  endDateMissing: boolean;
   /** Batch number printed on transcripts. */
   batchNumber: number | null;
   createdAt: string;
@@ -495,6 +515,8 @@ export interface SyncJob {
   } | null;
   generation: { id: string; code: string; name: string } | null;
   termNumber: number | null;
+  /** Set when the job synced one student ("Sync this student"); null for a whole-sheet sync. */
+  student?: { id: string; studentCode: string } | null;
   /** "Release scores after sync" was ticked for this run. */
   releaseAfterSync: boolean;
   requestedBy: { id: string; username: string };
@@ -545,7 +567,7 @@ export interface AuditEntry {
 }
 
 export interface Dashboard {
-  generations: { active: number; archived: number };
+  generations: { active: number; graduated: number; archived: number };
   students: { total: number; pending: number; active: number; disabled: number };
   sources: { active: number; disabled: number };
   offerings: { total: number; visible: number; withoutPublishedScheme: number };
@@ -668,3 +690,16 @@ export interface OfferingTranscriptBody {
   credits?: string;
   category?: TranscriptCategory | null;
 }
+
+// ---- Single-student sync ("Sync this student") ----
+// The contract lives in packages/shared/src/student-sync.ts, which the API also uses.
+export type {
+  StudentChange,
+  StudentChangeKind,
+  StudentMarkValue,
+  StudentSyncCounts,
+  StudentSyncPreview,
+  StudentSyncRequest,
+  StudentSyncSkippedTab,
+  StudentSyncWarning,
+} from '@ssrs/shared';

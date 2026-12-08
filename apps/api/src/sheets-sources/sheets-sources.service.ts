@@ -6,7 +6,8 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { Prisma } from '@ssrs/database';
+import { writableGenerationWhere, type Prisma } from '@ssrs/database';
+import { schoolToday } from '@ssrs/shared';
 import {
   checkTermWorkbook,
   capMetaValue,
@@ -184,14 +185,16 @@ export class SheetsSourcesService {
   /** Every term of the active generations with its current, pending and earlier sheets. */
   async byTerm(): Promise<TermWorkbooksView[]> {
     const db = this.prisma.client;
+    // Graduated generations are read-only: hidden here like archived ones.
+    const writable = writableGenerationWhere(schoolToday(new Date()));
     const [terms, sources, previews, jobs] = await Promise.all([
       db.term.findMany({
-        where: { generation: { status: 'ACTIVE' } },
+        where: { generation: writable },
         include: { generation: { select: { id: true, code: true, name: true } } },
         orderBy: [{ generation: { startDate: 'desc' } }, { number: 'asc' }],
       }),
       db.googleSheetSource.findMany({
-        where: { generation: { status: 'ACTIVE' } },
+        where: { generation: writable },
         include: SOURCE_INCLUDE,
         orderBy: { updatedAt: 'desc' },
       }),

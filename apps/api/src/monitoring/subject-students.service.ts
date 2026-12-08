@@ -73,6 +73,8 @@ const TERM_SELECT = {
       spreadsheetTitle: true,
       lastSyncedAt: true,
       syncJobs: {
+        // The last full sync: a student sync (decisions.md SS8) is not the sheet's sync.
+        where: { studentId: null },
         orderBy: { queuedAt: 'desc' },
         take: 1,
         select: { id: true, status: true, errorCount: true, warningCount: true },

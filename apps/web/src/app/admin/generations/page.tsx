@@ -3,12 +3,13 @@
 import { CalendarRange, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { useUrlState } from '@/components/admin/use-url-state';
 import { Field, NativeSelect, fieldErrors, onSubmit } from '@/components/app/form';
 import { PageHeader } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
-import { StatusPill } from '@/components/app/status';
-import { TableSkeleton, useLoading } from '@/components/app/loading';
+import { GenerationStatusPill } from '@/components/app/status';
+import { PageSkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
 import { EmptyState, ErrorState } from '@/components/app/states';
 import { Button } from '@/components/ui/button';
 import {
@@ -114,12 +115,26 @@ function CreateGenerationDialog() {
   );
 }
 
-export default function GenerationsPage() {
-  const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+function GenerationsList() {
+  // Filters live in the URL (links and the back button keep them); the search box is debounced.
+  const { values, page, set } = useUrlState(['q', 'status'] as const);
+  const status = values.status;
+  const [q, setQ] = useState(values.q);
+  // Back/forward (or a link) changed the URL's search: show it in the box. Adjusted during
+  // render, so the debounce below never writes the old text back over the new URL.
+  const [seenQ, setSeenQ] = useState(values.q);
+  if (values.q !== seenQ) {
+    setSeenQ(values.q);
+    if (values.q !== q.trim()) setQ(values.q);
+  }
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (q.trim() !== values.q) set({ q: q.trim() });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, values.q, set]);
   const { data, error, isPending, refetch } = useApi<Paginated<Generation>>(
-    `/admin/generations${qs({ page, pageSize: 25, q: q.trim(), status })}`,
+    `/admin/generations${qs({ page, pageSize: 25, q: values.q, status })}`,
     { keepPrevious: true },
   );
   const loading = useLoading(isPending);
@@ -143,23 +158,18 @@ export default function GenerationsPage() {
             placeholder="Search code or name"
             className="pl-8"
             value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setQ(e.target.value)}
           />
         </div>
         <NativeSelect
           aria-label="Status"
           className="sm:w-40"
           value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
+          onChange={(e) => set({ status: e.target.value })}
         >
           <option value="">All statuses</option>
           <option value="ACTIVE">Active</option>
+          <option value="GRADUATED">Graduated</option>
           <option value="ARCHIVED">Archived</option>
         </NativeSelect>
       </div>
@@ -171,9 +181,9 @@ export default function GenerationsPage() {
       ) : data.data.length === 0 ? (
         <EmptyState
           icon={<CalendarRange className="size-8" />}
-          title={q || status ? 'No generations match' : 'No generations yet'}
+          title={values.q || status ? 'No generations match' : 'No generations yet'}
           description={
-            q || status
+            values.q || status
               ? 'Try a different search or status.'
               : 'Create the first generation, then connect its Google Sheet.'
           }
@@ -206,18 +216,24 @@ export default function GenerationsPage() {
                       {formatDate(g.startDate)} – {g.endDate ? formatDate(g.endDate) : 'ongoing'}
                     </TableCell>
                     <TableCell>
-                      <StatusPill tone={g.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                        {g.status === 'ACTIVE' ? 'Active' : 'Archived'}
-                      </StatusPill>
+                      <GenerationStatusPill status={g.status} />
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
-          <Pagination {...data.meta} onPage={setPage} />
+          <Pagination {...data.meta} onPage={(n) => set({ page: n })} />
         </>
       )}
     </>
+  );
+}
+
+export default function GenerationsPage() {
+  return (
+    <Suspense fallback={<PageSkeleton columns={4} />}>
+      <GenerationsList />
+    </Suspense>
   );
 }

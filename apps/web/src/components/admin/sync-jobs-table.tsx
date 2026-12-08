@@ -11,9 +11,18 @@ import {
 import { formatDateTime, formatDuration, humanize } from '@/lib/format';
 import type { SyncJob } from '@/lib/types';
 
-/** What a job covered, e.g. "Generation 2027, Term 1". */
+/** "Student <ID>" for a one-student sync ("Sync this student"), otherwise null. */
+export function jobStudentLabel(job: SyncJob): string | null {
+  return job.student ? `Student ${job.student.studentCode}` : null;
+}
+
+/** What a job covered, e.g. "Generation 2027, Term 1" or "Generation 2027, Term 1 · Student X". */
 export function jobTarget(job: SyncJob): string {
-  if (job.source) return `${job.source.generation.name}, ${job.source.term.name}`;
+  const student = jobStudentLabel(job);
+  if (job.source) {
+    const target = `${job.source.generation.name}, ${job.source.term.name}`;
+    return student ? `${target} · ${student}` : target;
+  }
   if (job.scope === 'GENERATION' && job.generation) return `${job.generation.name}, all terms`;
   return job.termNumber ? `All generations, Term ${job.termNumber}` : 'All generations, all terms';
 }
@@ -51,6 +60,9 @@ export function SyncJobsTable({
                       {job.phase ? `${humanize(job.phase)} · ` : ''}
                       {job.progress.current}/{job.progress.total}
                     </span>
+                  ) : null}
+                  {!showTarget && job.student ? (
+                    <span className="text-xs font-medium">{jobStudentLabel(job)}</span>
                   ) : null}
                   {job.failureCode ? (
                     <span className="font-mono text-xs text-destructive">{job.failureCode}</span>

@@ -179,7 +179,8 @@ export class StudentsService {
         message: 'Give a first name, a last name or a full name.',
       });
     }
-    await this.guard.assertGenerationEditable(student.generationId);
+    // Name corrections stay allowed on a graduated generation (decisions GL).
+    await this.guard.assertGenerationNotArchived(student.generationId);
     const firstName = dto.firstName === undefined ? student.firstName : nfc(dto.firstName);
     const lastName = dto.lastName === undefined ? student.lastName : nfc(dto.lastName);
     const derived =

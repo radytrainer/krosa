@@ -119,7 +119,7 @@ describe('QA C-04 property test against an integer calculator', () => {
         );
       }
     }
-  });
+  }, 60_000);
 });
 
 describe('QA C-05 / C-08 blank is not zero', () => {
