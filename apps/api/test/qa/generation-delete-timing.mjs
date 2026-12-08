@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { createPrismaClient } from '@ssrs/database';
 
 const url = process.env.DATABASE_URL ?? '';
-if (new URL(url).pathname !== '/ssrs_test') throw new Error('Refusing: DATABASE_URL must name ssrs_test');
+if (new URL(url).pathname !== '/ssrs_test')
+  throw new Error('Refusing: DATABASE_URL must name ssrs_test');
 const [code, adminUsername] = process.argv.slice(2);
 if (!code || !adminUsername) throw new Error('usage: <generationCode> <adminUsername>');
 
@@ -16,12 +17,16 @@ const CRITERIA = 4;
 const db = createPrismaClient({ connectionString: url });
 
 async function many(model, rows) {
-  for (let i = 0; i < rows.length; i += 2000) await db[model].createMany({ data: rows.slice(i, i + 2000) });
+  for (let i = 0; i < rows.length; i += 2000)
+    await db[model].createMany({ data: rows.slice(i, i + 2000) });
 }
 
 const gen = await db.generation.findUniqueOrThrow({ where: { code }, include: { terms: true } });
 const admin = await db.user.findUniqueOrThrow({ where: { username: adminUsername } });
-const prefix = code.replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
+const prefix = code
+  .replace(/[^A-Z0-9]/gi, '')
+  .slice(-4)
+  .toUpperCase();
 const t0 = Date.now();
 
 const users = [];
@@ -29,7 +34,13 @@ const students = [];
 for (let i = 1; i <= STUDENTS; i++) {
   const sc = `${prefix}-${String(i).padStart(4, '0')}`;
   const userId = randomUUID();
-  users.push({ id: userId, username: sc.toLowerCase(), role: 'STUDENT', status: 'PENDING', passwordHash: 'x-not-a-hash' });
+  users.push({
+    id: userId,
+    username: sc.toLowerCase(),
+    role: 'STUDENT',
+    status: 'PENDING',
+    passwordHash: 'x-not-a-hash',
+  });
   students.push({
     id: randomUUID(),
     userId,
@@ -43,20 +54,27 @@ for (let i = 1; i <= STUDENTS; i++) {
 await many('user', users);
 await many('student', students);
 
-const counts = { sources: 0, tabMappings: 0, columnMappings: 0, previews: 0, syncJobs: 0, syncErrors: 0 };
+const counts = {
+  sources: 0,
+  tabMappings: 0,
+  columnMappings: 0,
+  previews: 0,
+  syncJobs: 0,
+  syncErrors: 0,
+};
 const offerings = [];
 const criteria = [];
 const schemes = [];
 const items = [];
 const studentTerms = [];
-for (const term of gen.terms.sort((a, b) => a.number - b.number)) {
+for (const term of gen.terms.toSorted((a, b) => a.number - b.number)) {
   const sourceId = randomUUID();
   await db.googleSheetSource.create({
     data: {
       id: sourceId,
       generationId: gen.id,
       termId: term.id,
-      spreadsheetId: `1QaPerf${prefix}Sheet${term.number}${randomUUID().replaceAll("-", "")}`,
+      spreadsheetId: `1QaPerf${prefix}Sheet${term.number}${randomUUID().replaceAll('-', '')}`,
       label: `Term ${term.number} scores`,
       createdById: admin.id,
       lastSyncedAt: new Date(),
@@ -70,7 +88,7 @@ for (const term of gen.terms.sort((a, b) => a.number - b.number)) {
       data: {
         generationId: gen.id,
         termId: term.id,
-        spreadsheetId: `1QaPerf${prefix}Old${randomUUID().replaceAll("-", "")}`,
+        spreadsheetId: `1QaPerf${prefix}Old${randomUUID().replaceAll('-', '')}`,
         label: 'Old sheet',
         status: 'DISABLED',
         createdById: admin.id,
@@ -153,7 +171,13 @@ for (const term of gen.terms.sort((a, b) => a.number - b.number)) {
     schemes.push({ id: schemeId, offeringId, version: 1, origin: 'SHEET', totalWeight: 100 });
     for (let c = 1; c <= CRITERIA; c++) {
       const criterionId = randomUUID();
-      criteria.push({ id: criterionId, offeringId, key: `C${c}`, name: `Part ${c}`, displayOrder: c });
+      criteria.push({
+        id: criterionId,
+        offeringId,
+        key: `C${c}`,
+        name: `Part ${c}`,
+        displayOrder: c,
+      });
       items.push({ schemeId, offeringId, criterionId, maxMark: 100, weight: 25 });
     }
     const tabId = randomUUID();
@@ -216,9 +240,23 @@ for (const s of students) {
     for (const c of criteria.filter((x) => x.offeringId === o.id)) {
       const scoreId = randomUUID();
       const mark = 40 + ((n * 7 + c.displayOrder * 13) % 60);
-      scores.push({ id: scoreId, enrollmentId, offeringId: o.id, criterionId: c.id, status: 'RECORDED', mark });
+      scores.push({
+        id: scoreId,
+        enrollmentId,
+        offeringId: o.id,
+        criterionId: c.id,
+        status: 'RECORDED',
+        mark,
+      });
       revisions.push({ scoreId, newStatus: 'RECORDED', newMark: mark - 5 });
-      if (n % 5 === 0) revisions.push({ scoreId, oldStatus: 'RECORDED', oldMark: mark - 5, newStatus: 'RECORDED', newMark: mark });
+      if (n % 5 === 0)
+        revisions.push({
+          scoreId,
+          oldStatus: 'RECORDED',
+          oldMark: mark - 5,
+          newStatus: 'RECORDED',
+          newMark: mark,
+        });
     }
   }
 }
@@ -229,14 +267,27 @@ await many('assessmentScoreRevision', revisions);
 const term1 = gen.terms.find((t) => t.number === 1);
 await many(
   'studentTermIssue',
-  students.slice(0, 10).map((s) => ({ termId: term1.id, studentId: s.id, studentCode: s.studentCode, kind: 'UNKNOWN_CLASS' })),
+  students
+    .slice(0, 10)
+    .map((s) => ({
+      termId: term1.id,
+      studentId: s.id,
+      studentCode: s.studentCode,
+      kind: 'UNKNOWN_CLASS',
+    })),
 );
 await db.transcriptExport.create({
-  data: { generationId: gen.id, format: 'DOCX', issueDate: new Date('2026-12-01'), status: 'SUCCEEDED', finishedAt: new Date() },
+  data: {
+    generationId: gen.id,
+    format: 'DOCX',
+    issueDate: new Date('2026-12-01'),
+    status: 'SUCCEEDED',
+    finishedAt: new Date(),
+  },
 });
 
-console.log(
-  JSON.stringify({
+process.stdout.write(
+  `${JSON.stringify({
     generationId: gen.id,
     seconds: (Date.now() - t0) / 1000,
     students: students.length,
@@ -248,6 +299,7 @@ console.log(
     revisions: revisions.length,
     studentTerms: studentTerms.length,
     ...counts,
-  }),
+  })}
+`,
 );
 await db.$disconnect();

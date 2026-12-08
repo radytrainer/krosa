@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/consistent-function-scoping -- the suites' helpers use their test app */
 import { schoolToday } from '@ssrs/shared';
 import {
   InMemorySheetsReader,
