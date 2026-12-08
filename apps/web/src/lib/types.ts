@@ -515,6 +515,8 @@ export interface SyncJob {
   } | null;
   generation: { id: string; code: string; name: string } | null;
   termNumber: number | null;
+  /** Set when the job synced one student ("Sync this student"); null for a whole-sheet sync. */
+  student?: { id: string; studentCode: string } | null;
   /** "Release scores after sync" was ticked for this run. */
   releaseAfterSync: boolean;
   requestedBy: { id: string; username: string };
@@ -688,3 +690,16 @@ export interface OfferingTranscriptBody {
   credits?: string;
   category?: TranscriptCategory | null;
 }
+
+// ---- Single-student sync ("Sync this student") ----
+// The contract lives in packages/shared/src/student-sync.ts, which the API also uses.
+export type {
+  StudentChange,
+  StudentChangeKind,
+  StudentMarkValue,
+  StudentSyncCounts,
+  StudentSyncPreview,
+  StudentSyncRequest,
+  StudentSyncSkippedTab,
+  StudentSyncWarning,
+} from '@ssrs/shared';

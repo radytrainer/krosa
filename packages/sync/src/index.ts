@@ -13,3 +13,4 @@ export * from './roster-check.js';
 export * from './replacement.js';
 export { termVisibility } from './promote.js';
 export * from './release.js';
+export * from './student-sync.js';

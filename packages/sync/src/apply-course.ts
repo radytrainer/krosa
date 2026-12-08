@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from '@ssrs/database';
-import type { ParsedCourse, SubjectRow } from '@ssrs/sheets';
+import type { ParsedCourse, ParsedCriterion, SubjectRow } from '@ssrs/sheets';
+import type { StudentChange, StudentMarkValue } from '@ssrs/shared';
+import { isNewOffering } from './promote.js';
 import { sameSchemeItems } from './scheme-diff.js';
 import {
   expectedInTab,
@@ -21,7 +23,22 @@ export interface CourseContext {
   hooks?: SyncDeps['hooks'];
   /** The term's enrollments and this tab's audience (term workbooks). */
   term?: CourseTerm;
+  /**
+   * Single-student sync (decisions.md SS1–SS9): only this student's rows, enrollment and marks;
+   * the subject (offering, audience, criteria, scheme) is only compared, never changed. A
+   * difference skips the tab (SUBJECT_NEEDS_FULL_SYNC). Must run in a shared transaction.
+   */
+  only?: StudentOnly;
 }
+
+export interface StudentOnly {
+  studentCode: string;
+  /** Receives every change written for the student. */
+  collect: StudentChange[];
+}
+
+/** The tab is skipped by a student sync: its subject differs from what is stored. */
+export const SUBJECT_NEEDS_FULL_SYNC = 'SUBJECT_NEEDS_FULL_SYNC';
 
 export interface CourseTerm {
   config: TermConfig;
@@ -77,6 +94,15 @@ export async function applyCourse(
 ): Promise<CourseResult> {
   const counts = zeroCounts();
   const issues: SyncIssue[] = [];
+  const only = ctx.only;
+  if (only) {
+    // Everything below sees this one student only, so the same code writes nothing else.
+    parsed = {
+      ...parsed,
+      rows: parsed.rows.filter((r) => r.studentCode === only.studentCode),
+      duplicateStudents: parsed.duplicateStudents.filter((c) => c === only.studentCode),
+    };
+  }
   let course = parsed;
   let presence: TabPresence | undefined;
   const audience = ctx.term?.audience;
@@ -112,10 +138,12 @@ export async function applyCourse(
   try {
     await run(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ssrs:sync:offering:${ctx.generationId}:${upper(course.courseKey)}`}))`;
-      const { offeringId, restarted } = await upsertOffering(tx, ctx, course, counts);
-      if (audience) await syncAudience(tx, offeringId, audience);
-      const criterionIdByKey = await syncCriteria(tx, offeringId, course, counts, issues);
-      await syncScheme(tx, ctx, offeringId, course, criterionIdByKey, counts);
+      const { offeringId, restarted } = only
+        ? await storedSubject(tx, ctx, course, audience, counts)
+        : await upsertOffering(tx, ctx, course, counts);
+      if (audience && !only) await syncAudience(tx, offeringId, audience);
+      const criterionIdByKey = await syncCriteria(tx, offeringId, course, counts, issues, !!only);
+      await syncScheme(tx, ctx, offeringId, course, criterionIdByKey, counts, !!only);
       const enrollmentIdByCode = await syncEnrollments(
         tx,
         ctx,
@@ -242,13 +270,66 @@ async function upsertOffering(
   return { offeringId: existing.id, restarted };
 }
 
+/** The tab skipped by a student sync, with the reason. Nothing was written for it. */
+function needsFullSync(course: ParsedCourse, reason: string): CourseRejected {
+  return new CourseRejected({
+    severity: 'WARNING',
+    scope: 'COURSE',
+    code: SUBJECT_NEEDS_FULL_SYNC,
+    message: `${reason} This tab was skipped: run a full term sync.`,
+    sheetTab: course.worksheet,
+    courseKey: course.courseKey,
+  });
+}
+
+/**
+ * Student sync: the stored subject, unchanged. A subject not yet saved, archived, or whose
+ * title, tab, sheet or audience the full sync would change skips the tab.
+ */
+async function storedSubject(
+  tx: Tx,
+  ctx: CourseContext,
+  course: ParsedCourse,
+  audience: Audience | null | undefined,
+  counts: CourseResult['counts'],
+): Promise<{ offeringId: string; restarted: false }> {
+  const existing = isNewOffering(course.offeringId)
+    ? null
+    : await tx.courseOffering.findUnique({ where: { id: course.offeringId } });
+  if (!existing) throw needsFullSync(course, `"${course.title}" is not saved yet.`);
+  if (existing.status === 'ARCHIVED') {
+    throw needsFullSync(course, `"${course.title}" is archived.`);
+  }
+  if (
+    existing.title !== course.title ||
+    existing.sheetTab !== course.worksheet ||
+    existing.sourceId !== ctx.sourceId
+  ) {
+    throw needsFullSync(course, `The subject of "${course.worksheet}" was renamed or moved.`);
+  }
+  if (audience) {
+    const current = await tx.offeringProgram.findMany({ where: { offeringId: existing.id } });
+    if (!sameAudience(current, audience)) {
+      throw needsFullSync(course, `Who takes "${course.title}" changed.`);
+    }
+  }
+  counts.offerings.unchanged++;
+  return { offeringId: existing.id, restarted: false };
+}
+
+const audiencePrograms = (audience: Audience) =>
+  audience.kind === 'PROGRAM' ? [audience.programId] : [];
+
+function sameAudience(current: readonly { programId: string }[], audience: Audience): boolean {
+  const wanted = audiencePrograms(audience);
+  return current.length === wanted.length && current.every((c) => wanted.includes(c.programId));
+}
+
 /** Who takes the subject, as offering_programs rows: none = shared by every program. */
 async function syncAudience(tx: Tx, offeringId: string, audience: Audience): Promise<void> {
   const current = await tx.offeringProgram.findMany({ where: { offeringId } });
-  const wanted = audience.kind === 'PROGRAM' ? [audience.programId] : [];
-  const same =
-    current.length === wanted.length && current.every((c) => wanted.includes(c.programId));
-  if (same) return;
+  const wanted = audiencePrograms(audience);
+  if (sameAudience(current, audience)) return;
   await tx.offeringProgram.deleteMany({ where: { offeringId } });
   if (wanted.length > 0) {
     await tx.offeringProgram.createMany({
@@ -257,44 +338,86 @@ async function syncAudience(tx: Tx, offeringId: string, audience: Audience): Pro
   }
 }
 
-/** Creates new criteria and applies cosmetic changes (name, category, order). */
+interface StoredCriterion {
+  id: string;
+  key: string;
+  name: string;
+  category: ParsedCriterion['category'];
+  displayOrder: number;
+  isActive: boolean;
+}
+
+export interface CriteriaDiff {
+  /** Upper-cased key → id of the stored criteria the sheet still maps. */
+  ids: Map<string, string>;
+  create: ParsedCriterion[];
+  update: { id: string; data: Prisma.AssessmentCriterionUpdateInput }[];
+  unchanged: number;
+  /** Active criteria the tab no longer maps (kept, with their marks). */
+  removed: StoredCriterion[];
+}
+
+/** What the sheet's criteria change in the stored ones. Pure: shared by both sync kinds. */
+export function diffCriteria(
+  existing: readonly StoredCriterion[],
+  criteria: readonly ParsedCriterion[],
+): CriteriaDiff {
+  const byKey = new Map(existing.map((c) => [upper(c.key), c]));
+  const sheetKeys = new Set(criteria.map((c) => upper(c.key)));
+  const diff: CriteriaDiff = { ids: new Map(), create: [], update: [], unchanged: 0, removed: [] };
+  for (const parsed of criteria) {
+    const current = byKey.get(upper(parsed.key));
+    if (!current) {
+      diff.create.push(parsed);
+      continue;
+    }
+    diff.ids.set(upper(parsed.key), current.id);
+    const data: Prisma.AssessmentCriterionUpdateInput = {};
+    if (current.name !== parsed.name) data.name = parsed.name;
+    if (current.category !== parsed.category) data.category = parsed.category;
+    if (current.displayOrder !== parsed.order) data.displayOrder = parsed.order;
+    if (Object.keys(data).length > 0) diff.update.push({ id: current.id, data });
+    else diff.unchanged++;
+  }
+  diff.removed = existing.filter((c) => c.isActive && !sheetKeys.has(upper(c.key)));
+  return diff;
+}
+
+/**
+ * Creates new criteria and applies cosmetic changes (name, category, order). `readOnly` (student
+ * sync): any difference skips the tab instead.
+ */
 async function syncCriteria(
   tx: Tx,
   offeringId: string,
   course: ParsedCourse,
   counts: CourseResult['counts'],
   issues: SyncIssue[],
+  readOnly = false,
 ): Promise<Map<string, string>> {
   const existing = await tx.assessmentCriterion.findMany({ where: { offeringId } });
-  const byKey = new Map(existing.map((c) => [upper(c.key), c]));
-  const result = new Map<string, string>();
-  const sheetKeys = new Set(course.criteria.map((c) => upper(c.key)));
-
-  const toCreate: Prisma.AssessmentCriterionCreateManyInput[] = [];
-  for (const parsed of course.criteria) {
-    const current = byKey.get(upper(parsed.key));
-    if (!current) {
-      toCreate.push({
-        offeringId,
-        key: parsed.key,
-        name: parsed.name,
-        category: parsed.category,
-        displayOrder: parsed.order,
-      });
-      continue;
+  const diff = diffCriteria(existing, course.criteria);
+  if (readOnly) {
+    if (diff.create.length > 0 || diff.update.length > 0 || diff.removed.length > 0) {
+      throw needsFullSync(course, `The columns of "${course.worksheet}" changed.`);
     }
-    result.set(upper(parsed.key), current.id);
-    const data: Prisma.AssessmentCriterionUpdateInput = {};
-    if (current.name !== parsed.name) data.name = parsed.name;
-    if (current.category !== parsed.category) data.category = parsed.category;
-    if (current.displayOrder !== parsed.order) data.displayOrder = parsed.order;
-    if (Object.keys(data).length > 0) {
-      await tx.assessmentCriterion.update({ where: { id: current.id }, data });
-      counts.criteria.updated++;
-    } else {
-      counts.criteria.unchanged++;
-    }
+    counts.criteria.unchanged += diff.unchanged;
+    return diff.ids;
   }
+  const result = diff.ids;
+
+  const toCreate: Prisma.AssessmentCriterionCreateManyInput[] = diff.create.map((parsed) => ({
+    offeringId,
+    key: parsed.key,
+    name: parsed.name,
+    category: parsed.category,
+    displayOrder: parsed.order,
+  }));
+  for (const { id, data } of diff.update) {
+    await tx.assessmentCriterion.update({ where: { id }, data });
+    counts.criteria.updated++;
+  }
+  counts.criteria.unchanged += diff.unchanged;
   if (toCreate.length > 0) {
     const created = await tx.assessmentCriterion.createManyAndReturn({
       data: toCreate,
@@ -303,18 +426,16 @@ async function syncCriteria(
     for (const c of created) result.set(upper(c.key), c.id);
     counts.criteria.created += created.length;
   }
-  for (const c of existing) {
-    if (c.isActive && !sheetKeys.has(upper(c.key))) {
-      issues.push({
-        severity: 'WARNING',
-        scope: 'CELL',
-        code: 'CRITERION_REMOVED_IN_SOURCE',
-        message: `Column "${c.name}" is no longer mapped in this tab. It is kept with its marks but does not count towards the total.`,
-        sheetTab: course.worksheet,
-        courseKey: course.courseKey,
-        criterionKey: c.key,
-      });
-    }
+  for (const c of diff.removed) {
+    issues.push({
+      severity: 'WARNING',
+      scope: 'CELL',
+      code: 'CRITERION_REMOVED_IN_SOURCE',
+      message: `Column "${c.name}" is no longer mapped in this tab. It is kept with its marks but does not count towards the total.`,
+      sheetTab: course.worksheet,
+      courseKey: course.courseKey,
+      criterionKey: c.key,
+    });
   }
   return result;
 }
@@ -331,6 +452,7 @@ async function syncScheme(
   course: ParsedCourse,
   criteria: Map<string, string>,
   counts: CourseResult['counts'],
+  readOnly = false,
 ): Promise<void> {
   const items = course.criteria.map((c) => {
     const criterionId = criteria.get(upper(c.key));
@@ -345,6 +467,8 @@ async function syncScheme(
     counts.schemes.unchanged++;
     return;
   }
+  if (readOnly)
+    throw needsFullSync(course, `The weights or maximum marks of "${course.worksheet}" changed.`);
   if (published) {
     await tx.gradingScheme.update({ where: { id: published.id }, data: { status: 'ARCHIVED' } });
   }
@@ -380,6 +504,21 @@ async function syncScheme(
 
 const fixedTotal = (row: SubjectRow) => row.sheetTotal?.toFixed(3) ?? null;
 
+const markValue = (m: {
+  status: string;
+  mark: { toString(): string } | null;
+}): StudentMarkValue => ({
+  status: m.status,
+  mark: m.mark === null ? null : m.mark.toString(),
+});
+
+/** Where a student sync's change happened. */
+const changeAt = (course: ParsedCourse) => ({
+  courseKey: course.courseKey,
+  subject: course.title,
+  sheetTab: course.worksheet,
+});
+
 async function syncEnrollments(
   tx: Tx,
   ctx: CourseContext,
@@ -390,8 +529,9 @@ async function syncEnrollments(
   restarted: boolean,
   presence?: TabPresence,
 ): Promise<Map<string, string>> {
+  const only = ctx.only;
   const existing = await tx.enrollment.findMany({
-    where: { offeringId },
+    where: { offeringId, ...(only ? { student: { studentCode: only.studentCode } } : {}) },
     include: { student: { select: { studentCode: true } } },
   });
   const byStudentId = new Map(existing.map((e) => [e.studentId, e]));
@@ -405,6 +545,15 @@ async function syncEnrollments(
     const current = byStudentId.get(studentId);
     if (current) {
       seenIds.push(current.id);
+      if (only && !current.presentInSource) {
+        // Flagged missing by an earlier sync; listed again (the update below restores it).
+        only.collect.push({
+          kind: 'ENROLLMENT_RELISTED',
+          ...changeAt(course),
+          old: null,
+          new: null,
+        });
+      }
       enrollmentIdByCode.set(row.studentCode, current.id);
       counts.enrollments.unchanged++;
       const sheetTotal = fixedTotal(row);
@@ -417,7 +566,10 @@ async function syncEnrollments(
           data: { teacherComment: comment, sheetTotal },
         });
       }
-      if (comment !== stored) counts.enrollments.commentsUpdated++;
+      if (comment !== stored) {
+        counts.enrollments.commentsUpdated++;
+        only?.collect.push({ kind: 'COMMENT', ...changeAt(course), old: stored, new: comment });
+      }
     } else {
       toCreate.push({ studentId, code: row.studentCode, row });
     }
@@ -433,6 +585,14 @@ async function syncEnrollments(
       })),
       select: { id: true, studentId: true },
     });
+    for (const c of toCreate) {
+      if (!only) break;
+      only.collect.push({ kind: 'ENROLLMENT_NEW', ...changeAt(course), old: null, new: null });
+      const comment = c.row.commentRejected ? null : c.row.comment;
+      if (comment !== null) {
+        only.collect.push({ kind: 'COMMENT', ...changeAt(course), old: null, new: comment });
+      }
+    }
     const codeById = new Map(toCreate.map((c) => [c.studentId, c.code]));
     for (const e of created) {
       const code = codeById.get(e.studentId);
@@ -485,6 +645,7 @@ async function syncEnrollments(
     });
     counts.enrollments.missingInSource += missing.length;
     for (const e of missing) {
+      only?.collect.push({ kind: 'ENROLLMENT_MISSING', ...changeAt(course), old: null, new: null });
       issues.push({
         severity: 'WARNING',
         scope: 'ROW',
@@ -509,9 +670,26 @@ async function syncScores(
   counts: CourseResult['counts'],
   issues: SyncIssue[],
 ): Promise<void> {
-  const existing = await tx.assessmentScore.findMany({ where: { offeringId } });
+  const only = ctx.only;
+  const existing = await tx.assessmentScore.findMany({
+    where: {
+      offeringId,
+      ...(only ? { enrollment: { student: { studentCode: only.studentCode } } } : {}),
+    },
+  });
   const byKey = new Map(existing.map((s) => [`${s.enrollmentId}:${s.criterionId}`, s]));
   const keyByCriterionId = new Map(course.criteria.map((c) => [criteria.get(upper(c.key)), c.key]));
+  const markChange = (keyUpper: string, old: StudentMarkValue | null, next: StudentMarkValue) => {
+    const criterion = course.criteria.find((c) => upper(c.key) === keyUpper);
+    only?.collect.push({
+      kind: 'MARK',
+      ...changeAt(course),
+      criterionKey: criterion?.key ?? keyUpper,
+      criterionLabel: criterion?.name ?? keyUpper,
+      old,
+      new: next,
+    });
+  };
 
   const creates: Prisma.AssessmentScoreCreateManyInput[] = [];
   const revisions: Prisma.AssessmentScoreRevisionCreateManyInput[] = [];
@@ -556,6 +734,7 @@ async function syncScores(
             sourceRow: row.rowNumber,
           });
           counts.scores.clearedInSource++;
+          markChange(keyUpper, markValue(current), { status: 'CLEARED', mark: null });
           issues.push({
             severity: 'WARNING',
             scope: 'CELL',
@@ -594,7 +773,9 @@ async function syncScores(
           sourceRow: row.rowNumber,
         });
         counts.scores.updated++;
+        markChange(keyUpper, markValue(current), markValue(value));
       } else {
+        markChange(keyUpper, null, markValue(value));
         creates.push({
           enrollmentId,
           offeringId,

@@ -63,3 +63,11 @@ Full rules for teachers and admins: `docs/google-sheets-template.md` §2–§3. 
 - A pending sheet, or a sync that removes subjects, is all-or-nothing and needs zero errors
   (per-student skips excepted).
 - The preview runs the same code as the sync and writes nothing.
+
+## Single-student sync (decisions.md SS1–SS9)
+
+- `applyCourse` with `only` (code in `student-sync.ts`): one student's marks and comments, all
+  subjects in one transaction; the preview is the same transaction rolled back, the job applies
+  only when `changeHash` still matches (`STUDENT_SHEET_CHANGED`). Never writes profile,
+  `student_terms`, audiences, offerings, criteria or schemes: a differing subject is skipped
+  (`SUBJECT_NEEDS_FULL_SYNC`). The full sync's behaviour must not change.

@@ -4,7 +4,6 @@ import type { Prisma, PrismaClient, SyncStatus } from '@ssrs/database';
 import { generationStatus } from '@ssrs/shared';
 import {
   isMetaIssueCode,
-  readTermWorkbook,
   SheetsAccessError,
   type ParsedCourse,
   type TemplateIssue,
@@ -53,6 +52,13 @@ import {
   tabAudience,
   type Audience,
 } from './student-terms.js';
+import {
+  readSourceWorkbook,
+  runStudentSyncJob,
+  STUDENT_DELETED,
+  studentSyncBlock,
+  type StudentSyncStudent,
+} from './student-sync.js';
 import {
   addCounts,
   emptyCounts,
@@ -507,6 +513,18 @@ async function execute(
     });
   }
 
+  // A student sync whose student was deleted is never run as a full sync (decisions.md SS6).
+  if (job.studentChangeHash !== null && !job.studentId) {
+    return finish('FAILED', { ...STUDENT_DELETED });
+  }
+  // A student sync's refusals that need no sheet: checked before Google is read.
+  let student: StudentSyncStudent | null = null;
+  if (job.studentId) {
+    const block = await studentSyncBlock(prisma, source, job.studentId, now());
+    if ('refusal' in block) return finish('FAILED', { ...block.refusal });
+    student = block.student;
+  }
+
   logger.info('Sync job started', {
     syncJobId: job.id,
     sourceId: source.id,
@@ -520,20 +538,7 @@ async function execute(
 
   let workbook: TermWorkbookRead;
   try {
-    workbook = await readTermWorkbook(
-      reader,
-      source.spreadsheetId,
-      {
-        generationCode: generation.code,
-        termNumber: source.term.number,
-        rosterTab: source.rosterTab,
-        ignoredTabs: [
-          ...source.ignoredTabs,
-          ...source.tabMappings.filter((t) => t.status === 'IGNORED').map((t) => t.tabName),
-        ],
-      },
-      confirmed,
-    );
+    workbook = await readSourceWorkbook(reader, source, confirmed);
   } catch (err) {
     if (err instanceof SheetsAccessError) {
       if (err.retryable && options.attempt < options.maxAttempts) {
@@ -564,6 +569,12 @@ async function execute(
       counts,
       issues,
     });
+  }
+  // A student sync (decisions.md SS1–SS9): that student's marks and comments only.
+  if (student) {
+    const outcome = await runStudentSyncJob(prisma, job, source, student, workbook, now());
+    const { status, ...extra } = outcome;
+    return finish(status, extra);
   }
   // Only a usable workbook renames the source: a wrong one (another term, say) never does.
   if (workbook.spreadsheetTitle && workbook.spreadsheetTitle !== source.spreadsheetTitle) {

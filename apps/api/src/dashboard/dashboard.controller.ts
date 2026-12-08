@@ -66,7 +66,10 @@ export class DashboardController {
         where: { status: 'ACTIVE', schemes: { none: { status: 'PUBLISHED' } } },
       }),
       db.syncJob.count({ where: { parentId: null, finishedAt: null } }),
-      db.syncJob.count({ where: { parentId: null, status: 'FAILED', queuedAt: { gte: since } } }),
+      // Full syncs only: a failed student sync (e.g. STUDENT_SHEET_CHANGED) is not a sheet problem.
+      db.syncJob.count({
+        where: { parentId: null, studentId: null, status: 'FAILED', queuedAt: { gte: since } },
+      }),
       this.sync.list(Object.assign(new ListSyncJobsQueryDto(), { page: 1, pageSize: RECENT_JOBS })),
     ]);
 
