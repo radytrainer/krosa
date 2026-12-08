@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
 import {
+  generationStatus,
   NOTIFY_JOB_ATTEMPTS,
   NOTIFY_QUEUE,
   NOTIFY_SEND_JOB,
@@ -35,7 +36,10 @@ const RATE_LIMIT_MARGIN_MS = 1_000;
 type Outcome = 'SENT' | 'SKIPPED' | 'FAILED' | 'NOT_PENDING';
 
 type NoticeRow = Prisma.ChatNotificationGetPayload<{
-  include: { generation: { select: { name: true; chat: true } }; term: true };
+  include: {
+    generation: { select: { name: true; chat: true; status: true; endDate: true } };
+    term: true;
+  };
 }>;
 
 /**
@@ -171,10 +175,18 @@ export class NotifyProcessor implements OnApplicationBootstrap, OnApplicationShu
     id: string,
     state: { sendStarted: boolean },
   ): Promise<Outcome> {
-    const row = await this.prisma.client.chatNotification.findUniqueOrThrow({
+    const row = await this.prisma.client.chatNotification.findUnique({
       where: { id },
-      include: { generation: { select: { name: true, chat: true } }, term: true },
+      include: {
+        generation: { select: { name: true, chat: true, status: true, endDate: true } },
+        term: true,
+      },
     });
+    // The notice is gone (its generation was deleted): nothing to send, nothing to retry.
+    if (!row) return 'NOT_PENDING';
+    // Graduated and archived generations are read-only: no notices (decisions GL).
+    if (generationStatus(row.generation, new Date()) !== 'ACTIVE')
+      return this.skip(row, 'GENERATION_READ_ONLY');
     const chat = row.generation.chat;
     if (!this.client) return this.skip(row, 'NOT_CONFIGURED');
     if (!chat) return this.skip(row, 'GROUP_NOT_LINKED');

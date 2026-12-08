@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { releaseState } from '@ssrs/sync';
 import {
+  generationStatus,
   MONITORING_LEVELS,
   type MonitoringGenerationsView,
   type MonitoringStudentsPage,
@@ -124,6 +125,7 @@ export class MonitoringService {
         code: true,
         name: true,
         status: true,
+        endDate: true,
         terms: {
           orderBy: { number: 'asc' },
           select: {
@@ -136,12 +138,13 @@ export class MonitoringService {
         },
       },
     });
+    const now = new Date();
     return {
       data: rows.map((g) => ({
         id: g.id,
         code: g.code,
         name: g.name,
-        status: g.status,
+        status: generationStatus(g, now),
         terms: g.terms.map((t) => ({
           id: t.id,
           number: t.number,

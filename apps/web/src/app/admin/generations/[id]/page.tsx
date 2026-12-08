@@ -4,7 +4,9 @@ import {
   Archive,
   ArchiveRestore,
   BookOpen,
+  CalendarX,
   FileSpreadsheet,
+  GraduationCap,
   Pencil,
   Plus,
   Users,
@@ -15,10 +17,12 @@ import { useId, useState } from 'react';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors, onSubmit } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
-import { StatusPill } from '@/components/app/status';
+import { GenerationStatusPill, StatusPill } from '@/components/app/status';
 import { PageSkeleton, useLoading } from '@/components/app/loading';
 import { ErrorState } from '@/components/app/states';
 import { TermSheet } from '@/components/admin/term-sheet';
+import { DeleteGenerationZone } from '@/components/admin/delete-generation';
+import { GenerationCodeDialog } from '@/components/admin/generation-code-dialog';
 import { GroupChatCard } from '@/components/admin/group-chat-card';
 import { SyncPlanButton } from '@/components/admin/sync-confirm';
 import { TermNoticeButton } from '@/components/admin/term-notice';
@@ -50,23 +54,53 @@ import { apiFetch, errorCode } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { requestAutoDetect } from '@/lib/auto-detect';
 import { json, useApi, useApiMutation, useFreshApi } from '@/lib/query';
-import type { GenerationDetail, NoticeOutcome, Source, Term, TermDetail } from '@/lib/types';
+import type {
+  Generation,
+  GenerationDetail,
+  NoticeOutcome,
+  Source,
+  Term,
+  TermDetail,
+} from '@/lib/types';
+
+/** The calendar day after a `YYYY-MM-DD` end date: the first day a generation is Graduated. */
+function dayAfter(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
 
 function DatesFields({
   start,
   end,
   errors,
   startRequired,
+  startDisabled,
 }: {
   start: string | null;
   end: string | null;
   errors: Record<string, string>;
   startRequired?: boolean;
+  /** Read-only start date (a Graduated generation changes only its end date, name and batch). */
+  startDisabled?: boolean;
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Start date" required={startRequired} error={errors.startDate}>
-        {(p) => <Input {...p} name="startDate" type="date" defaultValue={start ?? ''} />}
+      <Field
+        label="Start date"
+        required={startRequired && !startDisabled}
+        hint={startDisabled ? 'Locked while the generation is graduated.' : undefined}
+        error={errors.startDate}
+      >
+        {(p) => (
+          <Input
+            {...p}
+            name="startDate"
+            type="date"
+            defaultValue={start ?? ''}
+            disabled={startDisabled}
+          />
+        )}
       </Field>
       <Field label="End date" error={errors.endDate}>
         {(p) => <Input {...p} name="endDate" type="date" defaultValue={end ?? ''} />}
@@ -79,16 +113,25 @@ function rangeError(error: unknown): Record<string, string> {
   const errors = fieldErrors(error);
   if (errorCode(error) === 'INVALID_DATE_RANGE')
     errors.endDate = 'Must be on or after the start date.';
+  if (errorCode(error) === 'GENERATION_GRADUATED')
+    errors.startDate = 'The start date cannot change while the generation is graduated.';
   return errors;
 }
 
 function EditGenerationDialog({ generation }: { generation: GenerationDetail }) {
   const [open, setOpen] = useState(false);
+  const graduated = generation.status === 'GRADUATED';
   const update = useApiMutation(
-    (body: object) => apiFetch(`/admin/generations/${generation.id}`, json(body, 'PATCH')),
+    (body: object) =>
+      apiFetch<Generation>(`/admin/generations/${generation.id}`, json(body, 'PATCH')),
     {
-      success: 'Generation updated.',
-      invalidate: ['/admin/generations'],
+      success: (g) =>
+        graduated && g?.status === 'ACTIVE'
+          ? 'Generation updated. It is active again and can be changed.'
+          : !graduated && g?.status === 'GRADUATED'
+            ? 'Generation updated. Its end date has passed, so it is now graduated and read-only.'
+            : 'Generation updated.',
+      invalidate: ['/admin/generations', '/admin/dashboard'],
       onSuccess: () => setOpen(false),
     },
   );
@@ -96,7 +139,17 @@ function EditGenerationDialog({ generation }: { generation: GenerationDetail }) 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button variant="outline" disabled={generation.status === 'ARCHIVED'} />}
+        render={
+          <Button
+            variant="outline"
+            disabled={generation.status === 'ARCHIVED'}
+            title={
+              generation.status === 'ARCHIVED'
+                ? 'Activate the generation before editing it.'
+                : undefined
+            }
+          />
+        }
       >
         <Pencil aria-hidden />
         Edit
@@ -107,7 +160,8 @@ function EditGenerationDialog({ generation }: { generation: GenerationDetail }) 
           onSubmit={onSubmit((d) =>
             update.mutate({
               name: String(d.get('name')).trim(),
-              startDate: String(d.get('startDate')),
+              // Graduated: the start date is locked and not sent.
+              ...(graduated ? {} : { startDate: String(d.get('startDate')) }),
               endDate: String(d.get('endDate')) || null,
               batchNumber: String(d.get('batchNumber') ?? '').trim()
                 ? Number(String(d.get('batchNumber')).trim())
@@ -118,7 +172,9 @@ function EditGenerationDialog({ generation }: { generation: GenerationDetail }) 
           <DialogHeader>
             <DialogTitle>Edit {generation.code}</DialogTitle>
             <DialogDescription>
-              The code cannot change: it links the generation to its spreadsheets.
+              {graduated
+                ? 'This generation has graduated. You can change its name, batch and end date. Move the end date to today or later to make it active again.'
+                : 'To change the code, use Change code: it links the generation to its spreadsheets.'}
             </DialogDescription>
           </DialogHeader>
           <Field label="Name" required error={errors.name}>
@@ -129,6 +185,7 @@ function EditGenerationDialog({ generation }: { generation: GenerationDetail }) 
             end={generation.endDate}
             errors={errors}
             startRequired
+            startDisabled={graduated}
           />
           <Field
             label="Batch"
@@ -259,7 +316,7 @@ function ConnectWorkbookDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button variant="outline" size="sm" disabled={generation.status === 'ARCHIVED'} />}
+        render={<Button variant="outline" size="sm" disabled={generation.status !== 'ACTIVE'} />}
       >
         <Plus aria-hidden />
         Connect workbook
@@ -474,9 +531,14 @@ export default function GenerationDetailPage() {
   const sources = useFreshApi<Source[]>(`/admin/generations/${id}/sources`);
   const setStatus = useApiMutation(
     (action: 'archive' | 'activate') =>
-      apiFetch(`/admin/generations/${id}/${action}`, { method: 'POST' }),
+      apiFetch<Generation | null>(`/admin/generations/${id}/${action}`, { method: 'POST' }),
     {
-      success: 'Generation status updated.',
+      success: (r) =>
+        r?.status === 'GRADUATED'
+          ? 'Generation activated. Its end date has passed, so it is graduated and read-only.'
+          : r?.status === 'ARCHIVED'
+            ? 'Generation archived.'
+            : 'Generation status updated.',
       invalidate: ['/admin/generations', '/admin/dashboard'],
     },
   );
@@ -486,6 +548,9 @@ export default function GenerationDetailPage() {
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
   if (loading || isPending) return <PageSkeleton summary columns={5} />;
   const archived = g.status === 'ARCHIVED';
+  const graduated = g.status === 'GRADUATED';
+  /** Graduated and Archived generations are read-only: no syncs, releases or sheet changes. */
+  const readOnly = g.status !== 'ACTIVE';
   const activeSources = sources.data?.filter((s) => s.status === 'ACTIVE').length ?? 0;
 
   return (
@@ -495,9 +560,7 @@ export default function GenerationDetailPage() {
         title={
           <span className="flex flex-wrap items-center gap-2">
             {g.name}
-            <StatusPill tone={archived ? 'neutral' : 'success'}>
-              {archived ? 'Archived' : 'Active'}
-            </StatusPill>
+            <GenerationStatusPill status={g.status} />
           </span>
         }
         description={
@@ -515,6 +578,7 @@ export default function GenerationDetailPage() {
         actions={
           <>
             <EditGenerationDialog generation={g} />
+            <GenerationCodeDialog generation={g} />
             {archived ? (
               <Button
                 variant="outline"
@@ -540,7 +604,7 @@ export default function GenerationDetailPage() {
             )}
             <SyncPlanButton
               target={{ scope: 'GENERATION', generationId: g.id }}
-              disabled={archived || activeSources === 0}
+              disabled={readOnly || activeSources === 0}
               label="Sync all workbooks"
             />
           </>
@@ -553,6 +617,29 @@ export default function GenerationDetailPage() {
           <AlertTitle>This generation is archived</AlertTitle>
           <AlertDescription>
             Configuration is read-only and syncs are refused until it is activated.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {graduated && g.endDate ? (
+        <Alert className="mb-6" data-slot="graduated-banner">
+          <GraduationCap aria-hidden />
+          <AlertTitle>Graduated on {formatDate(dayAfter(g.endDate))}</AlertTitle>
+          <AlertDescription>
+            Read-only: move the end date forward to make changes. Syncing, releasing scores and
+            sheet changes are turned off. Students keep seeing their released results, and
+            transcripts can still be exported.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {g.endDateMissing && !archived ? (
+        <Alert className="mb-6" data-slot="end-date-missing">
+          <CalendarX aria-hidden />
+          <AlertTitle>Set an end date</AlertTitle>
+          <AlertDescription>
+            Without an end date this generation never becomes Graduated, and transcripts show no
+            academic period. Set it with Edit.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -710,15 +797,15 @@ export default function GenerationDetailPage() {
                                 term={t}
                                 generationId={g.id}
                                 generationName={g.name}
-                                disabled={archived}
+                                disabled={readOnly}
                               />
                             ) : null}
                             <ReleaseButton
                               term={t}
-                              disabled={archived}
+                              disabled={readOnly}
                               groupActive={g.groupActive === true}
                             />
-                            <EditTermDialog term={t} disabled={archived} generationId={g.id} />
+                            <EditTermDialog term={t} disabled={readOnly} generationId={g.id} />
                           </span>
                         </TableCell>
                       </TableRow>
@@ -730,7 +817,9 @@ export default function GenerationDetailPage() {
           </Section>
         </div>
 
-        <GroupChatCard generationId={g.id} generationName={g.name} />
+        <GroupChatCard generationId={g.id} generationName={g.name} readOnly={readOnly} />
+
+        <DeleteGenerationZone generation={g} />
       </div>
     </>
   );

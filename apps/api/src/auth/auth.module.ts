@@ -41,6 +41,6 @@ import { TokenService } from './token.service.js';
     { provide: APP_GUARD, useClass: MustChangePasswordGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
-  exports: [PasswordService, SessionService, TokenService, RateLimiter, LoginLockout],
+  exports: [AuthService, PasswordService, SessionService, TokenService, RateLimiter, LoginLockout],
 })
 export class AuthModule {}

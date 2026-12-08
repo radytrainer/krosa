@@ -1,3 +1,4 @@
+import { SCHOOL_TIME_ZONE } from '../generation-status.js';
 import { TERMS_PER_GENERATION } from '../terms.js';
 import type { TranscriptCategory } from './types.js';
 
@@ -38,7 +39,7 @@ export const TRANSCRIPT_CATEGORY_CODES: readonly TranscriptCategory[] = TRANSCRI
 /** Issue date, English month names: `01 December 2026`. */
 export const TRANSCRIPT_DATE_FORMAT = 'dd MMMM yyyy';
 /** The issue date defaults to today in this zone. */
-export const TRANSCRIPT_TIME_ZONE = 'Asia/Phnom_Penh';
+export const TRANSCRIPT_TIME_ZONE = SCHOOL_TIME_ZONE;
 /** The template has a page break before this term's table. */
 export const TRANSCRIPT_PAGE_BREAK_BEFORE_TERM = 4;
 export const TRANSCRIPT_TERMS = TERMS_PER_GENERATION;

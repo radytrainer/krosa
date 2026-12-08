@@ -14,8 +14,8 @@ import { GenerationTermPicker } from '@/components/monitoring/generation-term-pi
 import { LevelLegend } from '@/components/monitoring/level-summary';
 import { MonitoringError } from '@/components/monitoring/monitoring-error';
 import { SubjectList } from '@/components/monitoring/subject-list';
+import { GenerationStatusPill } from '@/components/app/status';
 import {
-  ArchivedBadge,
   GradeScaleNotice,
   LastSyncLine,
   NotSyncedState,
@@ -163,7 +163,9 @@ function Monitoring() {
               <span className="font-medium">
                 {view.generation.code} · {view.term.name}
               </span>
-              {generation?.status === 'ARCHIVED' ? <ArchivedBadge /> : null}
+              {generation && generation.status !== 'ACTIVE' ? (
+                <GenerationStatusPill status={generation.status} />
+              ) : null}
               <ReleaseBadge state={view.term.releaseState} />
             </div>
             <LastSyncLine sync={view.lastSync} />

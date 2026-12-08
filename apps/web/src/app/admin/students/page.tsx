@@ -9,7 +9,7 @@ import { Spinner, TableSkeleton, TaskStatus, useLoading } from '@/components/app
 import { Field, NativeSelect, onSubmit } from '@/components/app/form';
 import { PageHeader } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
-import { AccountStatusPill } from '@/components/app/status';
+import { AccountStatusPill, generationStatusLabel } from '@/components/app/status';
 import { EmptyState, ErrorState, PageLoading, errorMessage } from '@/components/app/states';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -294,6 +294,7 @@ function StudentsList() {
           {generations.data?.data.map((g) => (
             <option key={g.id} value={g.id}>
               {g.code}
+              {g.status === 'ACTIVE' ? '' : ` (${generationStatusLabel(g.status)})`}
             </option>
           ))}
         </NativeSelect>

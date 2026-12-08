@@ -21,6 +21,8 @@ export interface SyncTarget {
 const MESSAGES: Record<string, string> = {
   SOURCE_DISABLED: 'This source is disabled. Enable it before syncing.',
   GENERATION_ARCHIVED: 'This generation is archived. Activate it before syncing.',
+  GENERATION_GRADUATED:
+    'This generation has graduated and is read-only. Move its end date forward before syncing.',
   NO_SOURCES: 'No confirmed workbooks match this Generation and Term.',
   QUEUE_UNAVAILABLE: 'The job queue is unavailable. Try again in a minute.',
   RATE_LIMITED: 'Too many sync requests. Wait a minute and try again.',

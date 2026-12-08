@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -17,12 +18,16 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
+  CodeChangeQueryDto,
   CreateGenerationDto,
+  DeleteGenerationDto,
+  UpdateGenerationCodeDto,
   ListGenerationsQueryDto,
   ReleaseTermDto,
   UpdateGenerationDto,
   UpdateTermDto,
 } from './generations.dto.js';
+import { GenerationDeletionService } from './generation-deletion.service.js';
 import { GenerationsService } from './generations.service.js';
 
 @ApiTags('admin: generations')
@@ -30,7 +35,10 @@ import { GenerationsService } from './generations.service.js';
 @Roles('ADMIN')
 @Controller('admin')
 export class GenerationsController {
-  constructor(private readonly generations: GenerationsService) {}
+  constructor(
+    private readonly generations: GenerationsService,
+    private readonly deletion: GenerationDeletionService,
+  ) {}
 
   @Get('generations')
   list(@Query() query: ListGenerationsQueryDto) {
@@ -55,6 +63,43 @@ export class GenerationsController {
     @Req() req: Request,
   ) {
     return this.generations.update(id, dto, user, requestMeta(req));
+  }
+
+  /** What changing the code would do to the connected sheets (Active only). */
+  @Get('generations/:id/code-change')
+  codeChange(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: CodeChangeQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.generations.checkCodeChange(id, query.code, user);
+  }
+
+  @Patch('generations/:id/code')
+  updateCode(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateGenerationCodeDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.generations.updateCode(id, dto.code, user, requestMeta(req));
+  }
+
+  @Get('generations/:id/deletion-preview')
+  deletionPreview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.deletion.preview(id);
+  }
+
+  /** Deletes an archived generation for good. Body: { confirmCode, password }. */
+  @Delete('generations/:id')
+  @HttpCode(HttpStatus.OK)
+  delete(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DeleteGenerationDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.deletion.delete(id, dto.confirmCode, dto.password, user, requestMeta(req));
   }
 
   @Post('generations/:id/archive')

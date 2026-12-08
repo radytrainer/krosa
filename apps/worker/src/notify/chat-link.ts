@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@ssrs/database';
+import { generationStatus } from '@ssrs/shared';
 import { hashLinkCode } from '@ssrs/shared/node';
 
 /**
@@ -42,10 +43,10 @@ export async function consumeLinkCode(
       const generationId = code.generation_id;
       const generation = await tx.generation.findUniqueOrThrow({
         where: { id: generationId },
-        select: { name: true, status: true },
+        select: { name: true, status: true, endDate: true },
       });
-      // An archived generation gets no group: generic reply, code not consumed.
-      if (generation.status === 'ARCHIVED') throw new RefusedError();
+      // An archived or graduated generation gets no group: generic reply, code not consumed.
+      if (generationStatus(generation, new Date()) !== 'ACTIVE') throw new RefusedError();
 
       const taken = await tx.generationChat.findUnique({
         where: { chatId: input.chatId },

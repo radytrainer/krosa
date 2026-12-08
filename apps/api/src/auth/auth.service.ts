@@ -109,7 +109,10 @@ export class AuthService {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
       // Re-read under the lock: a disable, reset or lockout that committed after the checks
       // above must still stop this sign-in (nothing below runs, the transaction rolls back).
-      const locked = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
+      const locked = await tx.user.findUnique({ where: { id: user.id } });
+      // The account was deleted meanwhile (a student deleted as created by mistake): the
+      // generic sign-in failure, never a 500.
+      if (!locked) throw new UnauthorizedException(INVALID_CREDENTIALS);
       // A changed hash is a reset or password change (or a concurrent rehash of the same password).
       if (
         locked.passwordHash !== user.passwordHash &&
@@ -207,7 +210,66 @@ export class AuthService {
     }
   }
 
-  private async recordFailedLogin(user: User, now: Date, meta: RequestMeta): Promise<void> {
+  /**
+   * Re-authentication for a destructive admin action (delete a generation). Same budgets as
+   * sign-in: the per-address and per-account rate limits, the Redis lockout and the account's
+   * failure counter, so wrong passwords here count toward the login lockout. A wrong password is
+   * 400 INVALID_PASSWORD, never 401 (the web would sign out). The password is never logged or
+   * audited.
+   */
+  async verifyAdminPassword(
+    principal: AuthUser,
+    password: string,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const user = await this.prisma.client.user.findUnique({ where: { id: principal.userId } });
+    if (!user || user.role !== 'ADMIN') {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Admins only' });
+    }
+    const identifier = user.username;
+    const ip = meta.ip ?? 'unknown';
+    const byIp = await this.limiter.hit('login:ip', ip, LOGIN_LIMITS.perIp);
+    if (!byIp.allowed) throw tooManyAttempts(byIp.retryAfterSeconds);
+    const lock = await this.lockout.check(identifier, ip);
+    if (lock.state === 'locked') throw tooManyAttempts(lock.retryAfterSeconds);
+    const byId = await this.limiter.hit(
+      'login:id',
+      identifier.toLowerCase(),
+      LOGIN_LIMITS.perIdentifier,
+    );
+    if (!byId.allowed) throw tooManyAttempts(byId.retryAfterSeconds);
+    const now = new Date();
+    if (lock.state === 'unavailable' && user.lockedUntil && user.lockedUntil > now) {
+      throw tooManyAttempts(Math.ceil((user.lockedUntil.getTime() - now.getTime()) / 1000));
+    }
+    const valid =
+      typeof password === 'string' && password.length > 0
+        ? await this.passwords.verify(user.passwordHash, password)
+        : false;
+    if (!valid) {
+      await this.lockout.recordFailure(identifier, ip, now);
+      await this.recordFailedLogin(user, now, meta, 'auth.reauth.failure');
+      throw new BadRequestException({
+        code: 'INVALID_PASSWORD',
+        message: 'The password is not correct.',
+      });
+    }
+    // A correct password resets the failure budget, as a sign-in does.
+    if (user.failedLoginCount !== 0 || user.lockedUntil !== null) {
+      await this.prisma.client.user.update({
+        where: { id: user.id },
+        data: { failedLoginCount: 0, lockedUntil: null },
+      });
+    }
+    await this.lockout.clear(identifier, ip);
+  }
+
+  private async recordFailedLogin(
+    user: User,
+    now: Date,
+    meta: RequestMeta,
+    failureAction = 'auth.login.failure',
+  ): Promise<void> {
     // Atomic increment so concurrent failures are all counted.
     const updated = await this.prisma.client.user.update({
       where: { id: user.id },
@@ -219,7 +281,7 @@ export class AuthService {
       await this.prisma.client.user.update({ where: { id: user.id }, data: { lockedUntil } });
     }
     await this.audit.record({
-      action: lockedUntil ? 'auth.account.locked' : 'auth.login.failure',
+      action: lockedUntil ? 'auth.account.locked' : failureAction,
       actorUserId: user.id,
       metadata: {
         reason: 'INVALID_PASSWORD',

@@ -10,7 +10,7 @@ import { WorkbooksByTerm } from '@/components/admin/workbooks-by-term';
 import { Field, NativeSelect } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
-import { isActiveJob } from '@/components/app/status';
+import { generationStatusLabel, isActiveJob } from '@/components/app/status';
 import { PageSkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
 import { EmptyState, ErrorState } from '@/components/app/states';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -69,6 +69,7 @@ function StartSyncCard() {
                 setTerm(ALL);
               }}
             >
+              {/* The server lists only Active generations: Graduated and Archived are read-only. */}
               <option value={ALL}>All active generations</option>
               {generations.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -159,6 +160,7 @@ function SyncCenter() {
               {generations.data?.data.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.code}
+                  {g.status === 'ACTIVE' ? '' : ` (${generationStatusLabel(g.status)})`}
                 </option>
               ))}
             </NativeSelect>

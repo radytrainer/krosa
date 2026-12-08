@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -19,11 +20,15 @@ import { CurrentUser, Roles } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import { ResultsService } from '../results/results.service.js';
 import {
+  DeleteStudentDto,
   IssueCredentialsDto,
   ListStudentsQueryDto,
+  StudentSyncDto,
   UpdateStudentNameDto,
   UpdateStudentStatusDto,
 } from './students.dto.js';
+import { StudentDeletionService } from './student-deletion.service.js';
+import { StudentSyncService } from './student-sync.service.js';
 import { StudentsService } from './students.service.js';
 import { Throttle } from '../common/throttle.js';
 
@@ -38,6 +43,8 @@ export class StudentsController {
   constructor(
     private readonly students: StudentsService,
     private readonly results: ResultsService,
+    private readonly deletion: StudentDeletionService,
+    private readonly studentSync: StudentSyncService,
   ) {}
 
   @Get()
@@ -72,6 +79,51 @@ export class StudentsController {
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.students.get(id);
+  }
+
+  /** Whether the account may be deleted (created by mistake, never used), with counts. */
+  @Get(':id/deletion-check')
+  deletionCheck(@Param('id', ParseUUIDPipe) id: string) {
+    return this.deletion.check(id);
+  }
+
+  /** Deletes an unused student account for good. Body: { confirmStudentId }. */
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  delete(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DeleteStudentDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.deletion.delete(id, dto.confirmStudentId, user, requestMeta(req));
+  }
+
+  /**
+   * "Sync this student" preview (decisions.md SS1–SS9): the marks and comments the term's ACTIVE
+   * sheet would change for this student. Writes nothing. 10 per admin per minute.
+   */
+  @Post(':id/terms/:termId/sync-preview')
+  @HttpCode(HttpStatus.OK)
+  syncPreview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('termId', ParseUUIDPipe) termId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.studentSync.preview(id, termId, user);
+  }
+
+  /** Queues the confirmed student sync. Body: { changeHash } from the preview. */
+  @Post(':id/terms/:termId/sync')
+  @HttpCode(HttpStatus.ACCEPTED)
+  sync(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('termId', ParseUUIDPipe) termId: string,
+    @Body() dto: StudentSyncDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.studentSync.start(id, termId, dto.changeHash, user, requestMeta(req));
   }
 
   /** Same shape as the student view, plus hidden offerings and withdrawn enrollments. */

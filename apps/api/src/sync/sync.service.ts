@@ -6,7 +6,9 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { Prisma, SyncJob } from '@ssrs/database';
+import { writableGenerationWhere, type Prisma, type SyncJob } from '@ssrs/database';
+import { generationStatus, schoolToday } from '@ssrs/shared';
+import { GENERATION_ARCHIVED, GENERATION_GRADUATED } from '../academic/academic-guard.service.js';
 import { failJob, previewGate } from '@ssrs/sync';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -49,6 +51,7 @@ const JOB_INCLUDE = {
   },
   generation: { select: { id: true, code: true, name: true } },
   requestedBy: { select: { id: true, username: true } },
+  student: { select: { id: true, studentCode: true } },
 } satisfies Prisma.SyncJobInclude;
 
 type JobRow = Prisma.SyncJobGetPayload<{ include: typeof JOB_INCLUDE }>;
@@ -77,6 +80,8 @@ export interface SyncJobView {
   /** "Release scores after sync" was ticked: a successful run releases the term. */
   releaseAfterSync: boolean;
   requestedBy: { id: string; username: string };
+  /** A student sync (decisions.md SS1): labelled "Student <ID>". Null: a full sync. */
+  student: { id: string; studentCode: string } | null;
   parentId: string | null;
   retryOfId: string | null;
   queuedAt: string;
@@ -101,6 +106,7 @@ function toView(j: JobRow): SyncJobView {
     termNumber: j.termNumber,
     releaseAfterSync: j.releaseAfterSync,
     requestedBy: j.requestedBy,
+    student: j.student,
     parentId: j.parentId,
     retryOfId: j.retryOfId,
     queuedAt: j.queuedAt.toISOString(),
@@ -222,7 +228,7 @@ export class SyncService {
   /** Generation and Term options for the sync form: active generations with their terms. */
   async targets(): Promise<SyncTargetOption[]> {
     return this.prisma.client.generation.findMany({
-      where: { status: 'ACTIVE' },
+      where: writableGenerationWhere(schoolToday(new Date())),
       orderBy: [{ startDate: 'desc' }, { code: 'asc' }],
       select: {
         id: true,
@@ -238,6 +244,13 @@ export class SyncService {
     if (!limit.allowed) throw new RateLimitedException(limit.retryAfterSeconds);
     const job = await this.prisma.client.syncJob.findUnique({ where: { id: jobId } });
     if (!job) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Sync job not found' });
+    if (job.studentId || job.studentChangeHash) {
+      // The confirmed changes were those of one preview: a retry needs a new one.
+      throw new ConflictException({
+        code: 'STUDENT_SYNC_RETRY',
+        message: 'Run the preview again.',
+      });
+    }
     if (!RETRYABLE.has(job.status)) {
       throw new ConflictException({
         code: 'JOB_NOT_RETRYABLE',
@@ -281,7 +294,7 @@ export class SyncService {
     if (target.scope === 'SOURCE') {
       const source = await db.googleSheetSource.findUnique({
         where: { id: target.sourceId ?? '' },
-        include: { generation: { select: { status: true } } },
+        include: { generation: { select: { status: true, endDate: true } } },
       });
       if (!source)
         throw new NotFoundException({ code: 'NOT_FOUND', message: 'Spreadsheet source not found' });
@@ -291,12 +304,9 @@ export class SyncService {
           message: 'This spreadsheet source is disabled.',
         });
       }
-      if (source.generation.status !== 'ACTIVE') {
-        throw new ConflictException({
-          code: 'GENERATION_ARCHIVED',
-          message: 'The generation is archived.',
-        });
-      }
+      const lifecycle = generationStatus(source.generation, new Date());
+      if (lifecycle === 'ARCHIVED') throw new ConflictException(GENERATION_ARCHIVED);
+      if (lifecycle === 'GRADUATED') throw new ConflictException(GENERATION_GRADUATED);
       const confirmed = await db.sheetTabMapping.count({
         where: { sourceId: source.id, status: 'CONFIRMED' },
       });
@@ -340,12 +350,9 @@ export class SyncService {
       });
       if (!generation)
         throw new NotFoundException({ code: 'NOT_FOUND', message: 'Generation not found' });
-      if (generation.status !== 'ACTIVE') {
-        throw new ConflictException({
-          code: 'GENERATION_ARCHIVED',
-          message: 'The generation is archived.',
-        });
-      }
+      const lifecycle = generationStatus(generation, new Date());
+      if (lifecycle === 'ARCHIVED') throw new ConflictException(GENERATION_ARCHIVED);
+      if (lifecycle === 'GRADUATED') throw new ConflictException(GENERATION_GRADUATED);
     }
     const sources = await db.googleSheetSource.findMany({
       where: multiSourceWhere(target),
@@ -617,7 +624,8 @@ function multiSourceWhere(target: Target): Prisma.GoogleSheetSourceWhereInput {
   return {
     status: 'ACTIVE',
     tabMappings: { some: { status: 'CONFIRMED' } },
-    generation: { status: 'ACTIVE' },
+    // Archived and graduated generations never sync.
+    generation: writableGenerationWhere(schoolToday(new Date())),
     ...(target.scope === 'GENERATION' ? { generationId: target.generationId ?? '' } : {}),
     ...(target.termNumber ? { term: { number: target.termNumber } } : {}),
   };
