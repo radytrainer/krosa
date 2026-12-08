@@ -262,7 +262,12 @@ export class StudentsService {
       this.prisma.client.student.findMany({
         where,
         include: STUDENT_INCLUDE,
-        orderBy: { studentCode: 'asc' },
+        // Newest generation first (like the generations list), then by student ID within it.
+        orderBy: [
+          { generation: { startDate: 'desc' } },
+          { generation: { code: 'asc' } },
+          { studentCode: 'asc' },
+        ],
         ...skipTake(query),
       }),
       this.prisma.client.student.count({ where }),
