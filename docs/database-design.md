@@ -48,7 +48,7 @@ audit_logs ·· users (actor_user_id, no FK: the account may be deleted)
 | ---------------------- | ----------------------------------------------- | ------------------------------------------------------- |
 | id                     | uuid PK                                         |                                                         |
 | username               | citext UNIQUE NOT NULL                          | admins: chosen login; students: normalized student ID   |
-| role                   | enum `"UserRole"` (ADMIN, STUDENT)              |                                                         |
+| role                   | enum `"UserRole"` (ADMIN, STUDENT, BOT)         |                                                         |
 | status                 | enum `"UserStatus"` (PENDING, ACTIVE, DISABLED) | PENDING = provisioned, no credentials issued            |
 | password_hash          | text NOT NULL                                   | Argon2id PHC string; random unusable hash while PENDING |
 | must_change_password   | boolean NOT NULL default false                  |                                                         |
@@ -541,6 +541,44 @@ help it. `ssrs_guard_score_revision`, `ssrs_guard_grading_scheme` and
 **Grant.** `ssrs_grant_app_role()` keeps every earlier statement and adds `GRANT EXECUTE` on the
 three functions to `<database>_app` (and re-issues `REVOKE ALL … FROM PUBLIC`, since backups are
 taken with `--no-privileges`).
+
+## Follow-up integration (migration `20261210120000_followup_integration`)
+
+Decisions FU1–FU20 (decisions.md); contract `docs/integration/follow-up-api.md`.
+
+**`"UserRole"`** gains `BOT`: Follow-up bot accounts, created from the CLI only, never a website session.
+
+**New columns on `students`**
+
+| column             | type                                  | notes                                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| latest_term_number | smallint NULL                         | highest term number of the student's `student_terms`; kept by `refreshLatestTerm` with `class_name` / `program_id`                                                                                                                         |
+| profile_updated_at | timestamptz(3) NOT NULL default now() | set to `clock_timestamp()` by trigger `students_profile_touch` (BEFORE UPDATE) when full_name, first_name, last_name, gender, study_status, class_name, program_id, latest_term_number or generation_id changes. Not by "last seen" writes |
+
+Indexes: `(generation_id, profile_updated_at, id)` (sync cursor), GIN trigram on `student_code`
+(search), `(generation_id, study_status)`.
+
+**`integration_tokens`**: bot bearer tokens. `user_id` (FK users, cascade), `token_hash` char(64)
+unique (SHA-256 of the token; the token itself is never stored), `created_at`, `expires_at`
+(+90 days), `last_used_at`, `revoked_at` + `revoke_reason` (both null or both set; SUPERSEDED,
+REVOKED, PASSWORD_RESET, DISABLED). Index on `user_id` where not revoked. At most 2 valid per bot
+(enforced at login under the user row lock).
+
+**`student_deletions`**: `student_code`, `generation_id` (no FK), `generation_code`, `deleted_at`.
+Written only by the `AFTER DELETE` trigger on `students` (SECURITY DEFINER function), so every
+account deletion is recorded: the owner functions and the sheet replacement alike. App role: SELECT only. Rows older than one year are pruned by the
+`audit-retention` owner CLI. Read by the integration sync routes (`deleted`, 410).
+
+**`followup_releases`**: one per release action while Part B is on. `term_id`, `generation_id`,
+`released_at`, `requested_by_id` (no FK), `trigger` (TERM, SOURCE, AFTER_SYNC), `queued_count`,
+`sent_count`, `failed_count`, `dead_count`, `skipped_count`, `no_grade_scale`, `completed_at`.
+
+**`followup_posts`**: one per failing student of a release. `release_id` (FK, cascade),
+`student_code` (no FK), `idempotency_key` unique (`<releaseId>.<studentCode>`), `failed_subjects`
+jsonb (subject code and name, final score, grade; no names), `status` (`"FollowupPostStatus"`:
+PENDING, SENDING, SENT, FAILED, DEAD, SKIPPED), `attempts`, `last_error_code`, `last_http_status`,
+`created_at`, `sent_at`. `ssrs_delete_generation` deletes a generation's releases and posts
+(delivery history, not marks).
 
 ## Roles (migration `20261118120000_app_role`)
 

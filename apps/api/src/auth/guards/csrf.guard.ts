@@ -10,6 +10,7 @@ import type { Request } from 'express';
 import { API_ENV, type ApiEnv } from '../../config/env.js';
 import { CSRF_HEADER } from '../cookies.js';
 import { SKIP_CSRF_TOKEN } from '../decorators.js';
+import { SKIP_ORIGIN_CHECK } from '../../integration/integration.decorators.js';
 import { TokenService } from '../token.service.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -33,6 +34,8 @@ export function requestOrigin(req: Pick<Request, 'headers'>): string | null {
  * Global guard #2 (docs/security.md §3). For every state-changing request:
  *  1. Origin (or Referer) must equal WEB_ORIGIN or a CORS_ORIGINS entry — also covers login CSRF.
  *  2. Authenticated requests must carry X-CSRF-Token = HMAC(sessionId).
+ * The one exception to 1 is the Follow-up bot sign-in (@SkipOriginCheck): a server calls it and
+ * it sets no cookie. The @Integration() data routes are all GET.
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
@@ -52,8 +55,12 @@ export class CsrfGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<Request>();
     if (SAFE_METHODS.has(req.method)) return true;
 
+    const skipOrigin = this.reflector.getAllAndOverride<boolean>(SKIP_ORIGIN_CHECK, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
     const origin = requestOrigin(req);
-    if (!origin || !this.allowedOrigins.has(origin)) {
+    if (!skipOrigin && (!origin || !this.allowedOrigins.has(origin))) {
       throw new ForbiddenException({
         code: 'ORIGIN_NOT_ALLOWED',
         message: 'Cross-origin request rejected',

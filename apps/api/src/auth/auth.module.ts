@@ -15,6 +15,7 @@ import { PasswordService } from './password.service.js';
 import { SessionEvents } from './session-events.js';
 import { SessionService } from './session.service.js';
 import { TokenService } from './token.service.js';
+import { IntegrationTokenService } from '../integration/integration-token.service.js';
 
 /**
  * Global guards run in registration order:
@@ -32,6 +33,7 @@ import { TokenService } from './token.service.js';
     LiveSlots,
     LiveService,
     TokenService,
+    IntegrationTokenService,
     RateLimiter,
     LoginLockout,
     { provide: APP_GUARD, useClass: IpThrottleGuard },
@@ -41,6 +43,14 @@ import { TokenService } from './token.service.js';
     { provide: APP_GUARD, useClass: MustChangePasswordGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
-  exports: [AuthService, PasswordService, SessionService, TokenService, RateLimiter, LoginLockout],
+  exports: [
+    AuthService,
+    PasswordService,
+    SessionService,
+    TokenService,
+    IntegrationTokenService,
+    RateLimiter,
+    LoginLockout,
+  ],
 })
 export class AuthModule {}

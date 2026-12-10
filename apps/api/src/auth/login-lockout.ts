@@ -25,15 +25,18 @@ const digest = (value: string) =>
 export class LoginLockout {
   private readonly logger = new Logger(LoginLockout.name);
 
+  /** Key namespace: the website sign-in here, the bot sign-in in BotLoginLockout. */
+  protected readonly prefix: string = KEY_PREFIX;
+
   constructor(private readonly redis: RedisService) {}
 
   private keys(identifier: string, ip: string) {
     const id = digest(identifier.toLowerCase());
     const subject = `${id}:${digest(ip)}`;
     return {
-      index: `${KEY_PREFIX}index:${id}`,
-      lock: `${KEY_PREFIX}lock:${subject}`,
-      failures: `${KEY_PREFIX}failures:${subject}`,
+      index: `${this.prefix}index:${id}`,
+      lock: `${this.prefix}lock:${subject}`,
+      failures: `${this.prefix}failures:${subject}`,
     };
   }
 
@@ -90,4 +93,13 @@ export class LoginLockout {
       `Login lockout unavailable: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+/**
+ * The same progressive lockout for the Follow-up bot sign-in (contract A8), per username and IP,
+ * in its own namespace. A bot account never uses `users.locked_until`.
+ */
+@Injectable()
+export class BotLoginLockout extends LoginLockout {
+  protected override readonly prefix: string = 'ssrs:v1:auth:botlogin:';
 }

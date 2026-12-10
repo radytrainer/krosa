@@ -1,5 +1,13 @@
-import { envFields, parseEnv } from '@ssrs/shared';
+import { envFields, followupConfigStatus, parseEnv } from '@ssrs/shared';
 import { z } from 'zod';
+
+/** Blank means "not set" (env files and Compose pass empty strings). */
+function blankAsUnset<T extends z.ZodType>(schema: T) {
+  return z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    schema.optional(),
+  );
+}
 
 export const apiEnvSchema = z
   .object({
@@ -84,6 +92,14 @@ export const apiEnvSchema = z
         .regex(/^[A-Za-z0-9_]{5,32}$/, 'must be 5-32 letters, digits or _ (no @)')
         .optional(),
     ),
+    /**
+     * Follow-up integration, Part B (decisions.md FU20). The API only checks that the three are
+     * set (and the URL is https outside development and test) to decide whether a release queues
+     * posts; the worker sends them. The password is dropped right after the check below.
+     */
+    FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
+    FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
+    FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
   })
   .superRefine((env, ctx) => {
     if (env.SESSION_HEARTBEAT_INTERVAL_SECONDS * 3 > env.SESSION_IDLE_TIMEOUT_SECONDS) {
@@ -118,8 +134,10 @@ export const apiEnvSchema = z
       });
     }
   })
-  .transform(({ COOKIE_SECURE, ...env }) => ({
+  .transform(({ COOKIE_SECURE, FOLLOWUP_PASSWORD, ...env }) => ({
     ...env,
+    // Only whether Follow-up is on (and why not) is kept; never the password.
+    followup: followupConfigStatus({ ...env, FOLLOWUP_PASSWORD }),
     COOKIE_SECURE:
       COOKIE_SECURE === undefined
         ? env.WEB_ORIGIN.startsWith('https://')

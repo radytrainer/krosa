@@ -11,6 +11,12 @@
     "test": "vitest run",
     "test:integration": "vitest run --config ./vitest.config.integration.ts",
     "admin:create": "node dist/cli/create-admin.js",
+    "bot:create": "node dist/cli/bot.js create",
+    "bot:reset-password": "node dist/cli/bot.js reset-password",
+    "bot:revoke-tokens": "node dist/cli/bot.js revoke-tokens",
+    "bot:disable": "node dist/cli/bot.js disable",
+    "bot:enable": "node dist/cli/bot.js enable",
+    "bot:list": "node dist/cli/bot.js list",
     "demo:seed": "node dist/cli/seed-demo.js",
     "grades:report": "node dist/cli/grade-report.js"
   },

@@ -355,6 +355,54 @@ decisions.md TR1–TR14.
   `winget install --id TheDocumentFoundation.LibreOffice -e`), set
   `SOFFICE_BIN=C:\Program Files\LibreOffice\program\soffice.exe` in `.env`, restart `pnpm dev`.
 
+## Follow-up bot
+
+The Student Follow-up system reads students through a bot account (docs/integration/follow-up-api.md
+Part A, docs/security.md "Follow-up bot"). Run the commands as `ssrs`, from `/opt/ssrs/app`, with
+the settings loaded (as for `admin:create`). Every command writes an audit entry (`bot.*`, actor
+SYSTEM). The password is never a command argument: it is prompted without echo, read from the first
+line of piped stdin, or generated with `--generate` (printed once, with a warning; nothing logs it).
+Hand passwords to the Follow-up team only through the password manager or another secure channel.
+
+- **Create a bot:**
+  `pnpm --filter @ssrs/api bot:create -- --username followup --display-name "Follow-up" --generate`.
+  Store the printed password in the password manager, then give the username and password to the
+  Follow-up team. Check with `pnpm --filter @ssrs/api bot:list` (username, display name, status,
+  valid tokens, last used; nothing secret).
+- **Rotate its password:** `pnpm --filter @ssrs/api bot:reset-password -- --username followup --generate`.
+  Every token is revoked at once: the Follow-up side gets `401` and must sign in with the new
+  password. Agree on a time with them first.
+- **Revoke its tokens** (a token leaked, or after an incident):
+  `pnpm --filter @ssrs/api bot:revoke-tokens -- --username followup`. The password stays; the
+  Follow-up side signs in again on its next `401`. If the password may have leaked too, rotate it
+  instead.
+- **Disable it:** `pnpm --filter @ssrs/api bot:disable -- --username followup`. Sign-in is refused
+  and every token is revoked. `bot:enable -- --username followup` turns it back on; old tokens stay
+  revoked, the bot signs in again with its current password.
+- A bot locked out after wrong passwords unlocks by itself (1 to 15 minutes). The bot sign-in and
+  the data routes are rate-limited (contract A8); `429` answers carry `Retry-After`.
+
+## Follow-up posts (Part B): turn off or on
+
+When an admin releases a term, the worker posts each ACTIVE student who failed a subject to the
+Follow-up system (docs/integration/follow-up-api.md Part B, decisions.md FU15–FU20). Settings in
+`/etc/ssrs/app.env`: `FOLLOWUP_BASE_URL` (https), `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`.
+
+- **Turn off:** blank one of them (for example `FOLLOWUP_PASSWORD=`), then
+  `sudo systemctl restart ssrs-api ssrs-worker`. Each logs one line, for example "Follow-up posts
+  are off: FOLLOWUP_PASSWORD not set". Releases work as before and write no Follow-up rows.
+- **Posts already queued** stay `PENDING` in `followup_posts`; they are not skipped.
+- **Turn on:** set all three (https URL), then `sudo systemctl restart ssrs-api ssrs-worker`. The
+  worker sweep (at start and every minute) queues `PENDING` posts again and resends any left
+  `SENDING`; the idempotency key makes a resend safe. A `DEAD` post (8 attempts used) is not retried.
+- **Drop the backlog instead of sending it:** set those `PENDING` rows to `SKIPPED` with an owner SQL
+  statement through `scripts/db-guard.sh`, only with approval. This is delivery history, not marks.
+- **Wrong password on their side:** posts retry with backoff (`last_error_code = LOGIN_REJECTED`)
+  and go `DEAD` after about 4 hours. Fix the setting and restart.
+- **Where to look:** counts per release in `followup_releases` (sent, failed, dead, skipped,
+  `completed_at`); audit actions `followup.release.queued` and `followup.release.delivered`. Their
+  token is cached in Redis key `ssrs:v1:followup:token`; deleting the key forces a fresh sign-in.
+
 ## Server lost
 
 Without automatic backups, the data since the last dump copied off the server is lost. Launch a new

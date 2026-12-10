@@ -214,6 +214,16 @@ export class ProgramsService {
           const existing = tp?.classes.find((c) => upper(c.name) === upper(name));
           if (existing && existing.name !== name) {
             await tx.termClass.update({ where: { id: existing.id }, data: { name } });
+            // students.class_name mirrors the latest term's class name: refresh it in this
+            // transaction, so the Follow-up sync sees the new name (profile_updated_at moves).
+            const enrolled = await tx.studentTerm.findMany({
+              where: { classId: existing.id },
+              select: { studentId: true },
+            });
+            await refreshLatestTerm(
+              tx,
+              enrolled.map((e) => e.studentId),
+            );
           } else if (!existing) {
             await tx.termClass.create({ data: { termId, programId: entry.programId, name } });
           }

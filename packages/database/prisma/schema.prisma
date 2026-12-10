@@ -24,6 +24,9 @@ datasource db {
 enum UserRole {
   ADMIN
   STUDENT
+  /// The Follow-up integration's account (decisions.md FU1). Created from the command line only;
+  /// never signs in to the website and never gets a JWT.
+  BOT
 }
 
 enum UserStatus {
@@ -79,6 +82,7 @@ model User {
   previewsConfirmed    SheetPreview[]            @relation("PreviewConfirmedBy")
   gradeScalesConfirmed GradeScale[]
   termIssuesResolved   StudentTermIssue[]
+  integrationTokens    IntegrationToken[]
 
   @@index([role, status])
   @@map("users")
@@ -157,6 +161,7 @@ model Generation {
   chatCodes         ChatLinkCode[]
   notices           ChatNotification[]
   transcriptExports TranscriptExport[]
+  followupReleases  FollowupRelease[]
 
   @@map("generations")
 }
@@ -171,15 +176,16 @@ model Term {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  generation    Generation          @relation(fields: [generationId], references: [id])
-  offerings     CourseOffering[]
+  generation       Generation          @relation(fields: [generationId], references: [id])
+  offerings        CourseOffering[]
   /// Term workbooks: one spreadsheet per term.
-  sources       GoogleSheetSource[]
-  syncJobs      SyncJob[]
-  programs      TermProgram[]
-  studentTerms  StudentTerm[]
-  studentIssues StudentTermIssue[]
-  notices       ChatNotification[]
+  sources          GoogleSheetSource[]
+  syncJobs         SyncJob[]
+  programs         TermProgram[]
+  studentTerms     StudentTerm[]
+  studentIssues    StudentTermIssue[]
+  notices          ChatNotification[]
+  followupReleases FollowupRelease[]
 
   @@unique([generationId, number])
   /// Target of the composite FK that keeps course_offerings.generation_id consistent.
@@ -581,6 +587,12 @@ model Student {
   /// Date and reason are set exactly when the status is not ACTIVE (CHECK in the migration).
   studyStatusDate     DateTime?   @map("study_status_date") @db.Date
   studyStatusReason   String?     @map("study_status_reason")
+  /// The latest term's number, kept in step with `className` / `programId` (refreshLatestTerm).
+  latestTermNumber    Int?        @map("latest_term_number") @db.SmallInt
+  /// Set by the trigger ssrs_student_profile_touch when a field the integration returns changes
+  /// (names, gender, study status, class, program, latest term, generation); never by "last seen"
+  /// markers. Unlike `updatedAt`, which every sync bumps (decisions.md FU10).
+  profileUpdatedAt    DateTime    @default(now()) @map("profile_updated_at") @db.Timestamptz(3)
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -600,6 +612,9 @@ model Student {
   @@index([provisionedSourceId])
   @@index([generationId, programId, className])
   @@index([fullName(ops: raw("gin_trgm_ops"))], map: "students_full_name_trgm_idx", type: Gin)
+  @@index([studentCode(ops: raw("gin_trgm_ops"))], map: "students_student_code_trgm_idx", type: Gin)
+  @@index([generationId, profileUpdatedAt, id])
+  @@index([generationId, studyStatus])
   @@map("students")
 }
 
@@ -1222,4 +1237,105 @@ model TranscriptExport {
   @@index([generationId, queuedAt(sort: Desc)])
   @@index([status])
   @@map("transcript_exports")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Follow-up integration (docs/integration/follow-up-api.md, decisions.md FU1–FU20)
+// ---------------------------------------------------------------------------------------------
+
+/// A bearer token of a BOT user. Only the SHA-256 of the token is stored.
+model IntegrationToken {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  /// Hex SHA-256 of the token.
+  tokenHash    String    @unique @map("token_hash") @db.Char(64)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Written at most once a minute per token.
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// SUPERSEDED, REVOKED, PASSWORD_RESET or DISABLED.
+  revokeReason String?   @map("revoke_reason")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "integration_tokens_user_id_valid_idx", where: raw("revoked_at IS NULL"))
+  @@map("integration_tokens")
+}
+
+/// A deleted student account (FU13): ssrs_delete_student, ssrs_delete_generation or a sheet
+/// replacement. Written only by the AFTER DELETE trigger on students (ssrs_student_deletion_record,
+/// SECURITY DEFINER); the application role may only read it. No foreign keys: the student and
+/// possibly the generation are gone. Pruned after one year (audit-retention CLI).
+model StudentDeletion {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  studentCode    String   @map("student_code")
+  generationId   String   @map("generation_id") @db.Uuid
+  generationCode String   @map("generation_code") @db.Citext
+  deletedAt      DateTime @default(now()) @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([studentCode, deletedAt(sort: Desc)])
+  @@index([generationCode, deletedAt(sort: Desc)])
+  @@map("student_deletions")
+}
+
+/// One admin release action that queued Follow-up posts (FU15–FU17). Delivery history, not
+/// marks: ssrs_delete_generation deletes it with the generation.
+model FollowupRelease {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  termId        String    @map("term_id") @db.Uuid
+  generationId  String    @map("generation_id") @db.Uuid
+  releasedAt    DateTime  @default(now()) @map("released_at") @db.Timestamptz(3)
+  /// No foreign key (like audit_logs).
+  requestedById String?   @map("requested_by_id") @db.Uuid
+  /// TERM, SOURCE or AFTER_SYNC.
+  trigger       String
+  queuedCount   Int       @map("queued_count")
+  sentCount     Int       @default(0) @map("sent_count")
+  failedCount   Int       @default(0) @map("failed_count")
+  deadCount     Int       @default(0) @map("dead_count")
+  skippedCount  Int       @default(0) @map("skipped_count")
+  noGradeScale  Boolean   @default(false) @map("no_grade_scale")
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  term       Term           @relation(fields: [termId], references: [id])
+  generation Generation     @relation(fields: [generationId], references: [id])
+  posts      FollowupPost[]
+
+  @@index([termId])
+  @@index([generationId])
+  @@map("followup_releases")
+}
+
+enum FollowupPostStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  DEAD
+  SKIPPED
+}
+
+/// One student's failed subjects of a release, sent to Follow-up by the worker (FU17–FU18).
+model FollowupPost {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  releaseId      String             @map("release_id") @db.Uuid
+  /// No foreign key: the student may be deleted before delivery (then SKIPPED).
+  studentCode    String             @map("student_code")
+  /// `<releaseId>.<studentCode>`
+  idempotencyKey String             @unique @map("idempotency_key")
+  /// [{ subjectCode, subjectName, finalScore, grade }]
+  failedSubjects Json               @map("failed_subjects")
+  status         FollowupPostStatus @default(PENDING)
+  attempts       Int                @default(0)
+  lastErrorCode  String?            @map("last_error_code")
+  lastHttpStatus Int?               @map("last_http_status")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt         DateTime?          @map("sent_at") @db.Timestamptz(3)
+
+  release FollowupRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([releaseId])
+  @@map("followup_posts")
 }

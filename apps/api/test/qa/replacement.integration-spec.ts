@@ -257,6 +257,8 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       { ACCESS_TOKEN_TTL_SECONDS: 900 } as never,
       reader,
       { client: prisma } as never,
+      // FollowupQueue (Part B): off here; these syncs release nothing.
+      { syncDeps: { enabled: false, enqueue: () => Promise.resolve() } } as never,
     );
     (processor as unknown as { connection: unknown }).connection = h.ctx.redis;
     return processor.process({
@@ -484,6 +486,8 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       // The account, its user row and its session stay; the session still works.
       expect(await prisma.student.count({ where: { id: row.id } })).toBe(1);
       expect(await prisma.user.count({ where: { id: row.userId } })).toBe(1);
+      // A kept account is not reported as deleted to the Follow-up sync.
+      expect(await prisma.studentDeletion.count()).toBe(0);
       await s.get(`${V1}/auth/me`).expect(200);
       // Only this term's data is gone.
       const t1 = h.terms[1]!;
@@ -522,6 +526,13 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
 
       expect(await prisma.student.count({ where: { id: row.id } })).toBe(0);
       expect(await prisma.user.count({ where: { id: row.userId } })).toBe(0);
+      // One deletion record for the Follow-up sync (FU13), written by the students trigger.
+      const deletions = await prisma.studentDeletion.findMany({
+        select: { studentCode: true, generationId: true, generationCode: true },
+      });
+      expect(deletions).toEqual([
+        { studentCode: 'PNC2027-003', generationId: row.generationId, generationCode: 'GEN2027' },
+      ]);
       expect(await prisma.authSession.count({ where: { userId: row.userId } })).toBe(0);
       expect(await prisma.refreshToken.count({ where: { sessionId: { in: sessionIds } } })).toBe(0);
       for (const sid of sessionIds) {

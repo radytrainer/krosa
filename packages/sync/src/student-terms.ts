@@ -595,8 +595,10 @@ export async function applyStudentTerms(
 }
 
 /**
- * Mirrors each student's latest term enrollment (highest term number) on `students.class_name`
- * and `program_id`. Called in the transaction that changed the enrollment, so they never drift.
+ * Mirrors each student's latest term enrollment (highest term number) on `students.class_name`,
+ * `program_id` and `latest_term_number`. Called in the transaction that changed the enrollment, so
+ * they never drift. The trigger ssrs_student_profile_touch moves `profile_updated_at` when any of
+ * them changes.
  */
 export async function refreshLatestTerm(
   tx: Prisma.TransactionClient,
@@ -610,7 +612,7 @@ export async function refreshLatestTerm(
       programId: true,
       term: { select: { number: true } },
       class: { select: { name: true } },
-      student: { select: { className: true, programId: true } },
+      student: { select: { className: true, programId: true, latestTermNumber: true } },
     },
   });
   const latest = new Map<string, (typeof terms)[number]>();
@@ -619,18 +621,31 @@ export async function refreshLatestTerm(
     if (!best || t.term.number > best.term.number) latest.set(t.studentId, t);
   }
   for (const t of latest.values()) {
-    if (t.student.className === t.class.name && t.student.programId === t.programId) continue;
+    if (
+      t.student.className === t.class.name &&
+      t.student.programId === t.programId &&
+      t.student.latestTermNumber === t.term.number
+    ) {
+      continue;
+    }
     await tx.student.update({
       where: { id: t.studentId },
-      data: { className: t.class.name, programId: t.programId },
+      data: { className: t.class.name, programId: t.programId, latestTermNumber: t.term.number },
     });
   }
-  // No term enrollment left (a replacement removed the only one): no class, no program.
+  // No term enrollment left (a replacement removed the only one): no class, program or term.
   const none = studentIds.filter((id) => !latest.has(id));
   if (none.length > 0) {
     await tx.student.updateMany({
-      where: { id: { in: none }, OR: [{ className: { not: null } }, { programId: { not: null } }] },
-      data: { className: null, programId: null },
+      where: {
+        id: { in: none },
+        OR: [
+          { className: { not: null } },
+          { programId: { not: null } },
+          { latestTermNumber: { not: null } },
+        ],
+      },
+      data: { className: null, programId: null, latestTermNumber: null },
     });
   }
 }

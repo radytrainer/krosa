@@ -53,6 +53,7 @@ const SUMMARY_KEYS = [
   'cutoff',
   'deleted',
   'durationMs',
+  'studentDeletionsPruned',
 ];
 
 let db: Client;
@@ -118,6 +119,21 @@ const dbCutoff = async (): Promise<number> =>
       `SELECT date_trunc('milliseconds', now() - interval '1 month') AS cutoff`,
     )
   ).rows[0]!.cutoff.getTime();
+
+/** A student_deletions row deleted `age` ago (a PostgreSQL interval). */
+async function seedDeletion(code: string, age: string): Promise<void> {
+  await db.query(
+    `INSERT INTO student_deletions (id, student_code, generation_id, generation_code, deleted_at)
+     VALUES ($1::uuid, $2, $3::uuid, 'GENTEST', now() - $4::interval)`,
+    [uuidv7(), code, uuidv7(), age],
+  );
+}
+const codes = async (): Promise<string[]> =>
+  (
+    await db.query<{ student_code: string }>(
+      'SELECT student_code FROM student_deletions ORDER BY student_code',
+    )
+  ).rows.map((r) => r.student_code);
 
 /** Decodes a fake-age archive back to its JSONL rows. */
 async function decode(name: string): Promise<Array<Record<string, unknown>>> {
@@ -324,6 +340,25 @@ describe('audit log retention', () => {
     expect(await ids()).toHaveLength(3);
     expect(existsSync(archiveDir)).toBe(false);
     expect(await summaries()).toEqual([]);
+  });
+
+  it('prunes student_deletions rows older than one year, keeps newer ones (FU13)', async () => {
+    await seedDeletion('T-OLD-1', '13 months');
+    await seedDeletion('T-OLD-2', '1 year 1 day');
+    await seedDeletion('T-NEW-1', '11 months');
+
+    const dry = await runAuditRetention(options({ dryRun: true }));
+    expect(dry).toMatchObject({ status: 'dry-run', eligible: 0, studentDeletionsEligible: 2 });
+    expect(await codes()).toHaveLength(3);
+
+    const result = await runAuditRetention(options());
+    expect(result).toMatchObject({
+      status: 'ok',
+      summary: { deleted: 0, studentDeletionsPruned: 2 },
+    });
+    expect(await codes()).toEqual(['T-NEW-1']);
+    const rows = await summaries();
+    expect(rows[0]!.metadata).toMatchObject({ studentDeletionsPruned: 2 });
   });
 
   it('writes one SYSTEM summary row with only the counts; a second run deletes 0', async () => {

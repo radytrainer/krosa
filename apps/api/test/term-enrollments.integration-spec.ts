@@ -10,6 +10,7 @@ import {
 } from '@ssrs/sheets/testing';
 import { TERMS_PER_GENERATION } from '@ssrs/shared';
 import { runSourceSync } from '@ssrs/sync';
+import request from 'supertest';
 import {
   api,
   createTestApp,
@@ -286,6 +287,46 @@ describe('Term enrollments (integration)', () => {
       await sync(sources.t2);
       const inUse = await admin.put(url, classesBody(['A', 'B'], ['D'])).expect(409);
       expect(inUse.body.error.code).toBe('CLASS_IN_USE');
+    });
+
+    it('renaming a class (case) refreshes class_name, and the Follow-up sync returns them', async () => {
+      await review(sources.t2);
+      await sync(sources.t2);
+      const inA = await ctx.prisma.student.findMany({
+        where: { className: 'A' },
+        select: { id: true, studentCode: true, profileUpdatedAt: true },
+      });
+      expect(inA.length).toBe(25);
+      const before = new Date(Date.now() - 1000);
+      await ctx.prisma.$executeRaw`UPDATE students SET profile_updated_at = ${before.toISOString()}::timestamptz - interval '1 day'`;
+      const url = `${V1}/terms/${terms[1]!.id}/classes`;
+      await admin.put(url, classesBody(['a', 'B', 'C'], ['D'])).expect(200);
+      const after = await ctx.prisma.student.findMany({
+        where: { id: { in: inA.map((s) => s.id) } },
+        select: { className: true, profileUpdatedAt: true },
+      });
+      expect(after.every((s) => s.className === 'a')).toBe(true);
+      expect(after.every((s) => s.profileUpdatedAt > before)).toBe(true);
+
+      // The bot's incremental sync returns exactly those students.
+      const botPassword = testStudentPassword() + '-bot';
+      await seedUser(ctx, { username: 'followup', password: botPassword, role: 'BOT' });
+      const botLogin = await request(ctx.app.getHttpServer())
+        .post('/api/v1/integration/auth/login')
+        .send({ username: 'followup', password: botPassword })
+        .expect(200);
+      const generation = await ctx.prisma.generation.findFirstOrThrow({ select: { code: true } });
+      const res = await request(ctx.app.getHttpServer())
+        .get(
+          `/api/v1/integration/generations/${generation.code}/students/sync?updatedSince=${encodeURIComponent(before.toISOString())}`,
+        )
+        .set('Authorization', `Bearer ${botLogin.body.token as string}`)
+        .expect(200);
+      const codes = (res.body.students as { studentId: string; class: string }[]).map((s) => [
+        s.studentId,
+        s.class,
+      ]);
+      expect(codes.toSorted()).toEqual(inA.map((s) => [s.studentCode, 'a']).toSorted());
     });
   });
 

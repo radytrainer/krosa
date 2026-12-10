@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import type { UserRole } from '@ssrs/database';
 import type { Request } from 'express';
 import { ANY_AUTHENTICATED, IS_PUBLIC, ROLES } from '../decorators.js';
+import { INTEGRATION } from '../../integration/integration.decorators.js';
 
 /**
  * Global guard #4: role-based access, deny by default. A non-public route without @Roles or
@@ -25,6 +26,13 @@ export class RolesGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 
     const req = context.switchToHttp().getRequest<Request>();
+    // Integration routes: a bot principal only, never a website session (FU1).
+    if (this.reflector.getAllAndOverride<boolean>(INTEGRATION, targets)) {
+      if (req.bot && !req.user) return true;
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
+    }
+    // Defence in depth: a bot principal never reaches any other route.
+    if (req.bot) throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
     const user = req.user;
     if (!user) throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
 

@@ -12,6 +12,7 @@ import { GroupChatModule } from './group-chat/group-chat.module.js';
 import { TranscriptsModule } from './transcripts/transcripts.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InfraModule } from './infra/infra.module.js';
+import { IntegrationModule } from './integration/integration.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
 import { ProgramsModule } from './programs/programs.module.js';
 import { ResultsModule } from './results/results.module.js';
@@ -44,6 +45,7 @@ export class AppModule {
         DashboardModule,
         MonitoringModule,
         TranscriptsModule,
+        IntegrationModule,
       ],
     };
   }

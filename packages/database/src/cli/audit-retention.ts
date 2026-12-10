@@ -1,6 +1,7 @@
 /**
- * Archives (age-encrypted) then deletes audit log entries older than one month, and removes
- * archives older than one year (decisions.md AR1–AR9). Run as the database OWNER, nightly, from
+ * Archives (age-encrypted) then deletes audit log entries older than one month, removes archives
+ * older than one year (decisions.md AR1–AR9), and deletes `student_deletions` rows older than one
+ * year (FU13; `studentDeletionsPruned` in the output line). Run as the database OWNER, nightly, from
  * the systemd timer `ssrs-audit-retention` through scripts/db-guard.sh (docs/runbook.md
  * "Audit log retention"):
  *
@@ -73,7 +74,12 @@ try {
     process.stdout.write('audit-retention: another run holds the lock; nothing done\n');
   } else if (result.status === 'dry-run') {
     process.stdout.write(
-      JSON.stringify({ dryRun: true, cutoff: result.cutoff, eligible: result.eligible }) + '\n',
+      JSON.stringify({
+        dryRun: true,
+        cutoff: result.cutoff,
+        eligible: result.eligible,
+        studentDeletionsEligible: result.studentDeletionsEligible,
+      }) + '\n',
     );
   } else {
     process.stdout.write(JSON.stringify(result.summary) + '\n');

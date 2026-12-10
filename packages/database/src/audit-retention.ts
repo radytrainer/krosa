@@ -7,6 +7,11 @@
  * gzip → `age -R <recipients>` into `<name>.part` (plain text never touches disk), check the age
  * header, fsync, rename, then delete exactly the archived ids and commit. Any failure rolls the
  * batch back and removes its file; earlier batches stay committed.
+ *
+ * Then, in one statement, `student_deletions` rows older than one year (by the database clock) are
+ * deleted (decisions.md FU13): the integration routes ignore them anyway. Not archived: they hold
+ * a student ID, a generation and a date, and the matching `student.deleted` /
+ * `generation.deleted` audit entries are archived above.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -36,6 +41,8 @@ export const MAX_BATCH_SIZE = 50_000;
 export const AGE_HEADER = 'age-encryption.org/v1';
 export const RETENTION_ACTION = 'audit.retention.purged';
 export const DEFAULT_AGE_TIMEOUT_MS = 10 * 60 * 1000;
+/** How long a `student_deletions` row is kept (FU13), as a PostgreSQL interval. */
+export const STUDENT_DELETION_RETENTION = '1 year';
 /** Session limits for the job's connection (a stuck batch must not hold row locks forever). */
 export const STATEMENT_TIMEOUT = '10min';
 export const IDLE_IN_TRANSACTION_TIMEOUT = '15min';
@@ -103,6 +110,8 @@ export interface AuditRetentionSummary {
   batches: number;
   archiveFilesRemoved: number;
   archiveCleanupFailures: number;
+  /** `student_deletions` rows older than one year, deleted after the audit batches. */
+  studentDeletionsPruned: number;
   durationMs: number;
   /** Present (true) only when a later batch failed after these batches committed. */
   failed?: true;
@@ -110,7 +119,7 @@ export interface AuditRetentionSummary {
 
 export type AuditRetentionResult =
   | { status: 'locked' }
-  | { status: 'dry-run'; cutoff: string; eligible: number }
+  | { status: 'dry-run'; cutoff: string; eligible: number; studentDeletionsEligible: number }
   | { status: 'ok'; summary: AuditRetentionSummary };
 
 // ---------------------------------------------------------------------------------------------
@@ -479,6 +488,16 @@ async function databaseCutoff(client: Client): Promise<Date> {
   return cutoff;
 }
 
+const STUDENT_DELETIONS_EXPIRED = `deleted_at < now() - interval '${STUDENT_DELETION_RETENTION}'`;
+
+/** Deletes `student_deletions` rows older than one year; returns how many. */
+async function pruneStudentDeletions(client: Client): Promise<number> {
+  const result = await client.query(
+    `DELETE FROM student_deletions WHERE ${STUDENT_DELETIONS_EXPIRED}`,
+  );
+  return result.rowCount ?? 0;
+}
+
 /** The run's `audit.retention.purged` row (SYSTEM, no actor, no entity, counts only). */
 async function insertSummary(client: Client, summary: AuditRetentionSummary): Promise<void> {
   await client.query(
@@ -548,10 +567,14 @@ export async function runAuditRetention(
           'SELECT count(*)::text AS n FROM audit_logs WHERE created_at < $1',
           [cutoff],
         );
+        const expired = await client.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM student_deletions WHERE ${STUDENT_DELETIONS_EXPIRED}`,
+        );
         return {
           status: 'dry-run',
           cutoff: cutoff.toISOString(),
           eligible: Number(rows[0]?.n ?? 0),
+          studentDeletionsEligible: Number(expired.rows[0]?.n ?? 0),
         };
       }
 
@@ -619,6 +642,7 @@ export async function runAuditRetention(
               batches,
               archiveFilesRemoved: 0,
               archiveCleanupFailures: 0,
+              studentDeletionsPruned: 0,
               durationMs: Date.now() - started,
               failed: true,
             };
@@ -631,6 +655,32 @@ export async function runAuditRetention(
         }
       }
 
+      let studentDeletionsPruned: number;
+      try {
+        studentDeletionsPruned = await pruneStudentDeletions(client);
+      } catch (err) {
+        const failure = new AuditRetentionError(
+          'failure',
+          `pruning student deletions failed: ${maskError(err)}`,
+        );
+        failure.summary = {
+          cutoff: cutoff.toISOString(),
+          deleted,
+          archived: deleted,
+          batches,
+          archiveFilesRemoved: 0,
+          archiveCleanupFailures: 0,
+          studentDeletionsPruned: 0,
+          durationMs: Date.now() - started,
+          failed: true,
+        };
+        failure.summaryRecorded = await insertSummary(client, failure.summary).then(
+          () => true,
+          () => false,
+        );
+        throw failure;
+      }
+
       // Best effort: a file that cannot be removed is counted, never fails the run, so the
       // summary row below is always written once the batches are done.
       const cleanup = await cleanupArchives(options.archiveDir, clock());
@@ -641,6 +691,7 @@ export async function runAuditRetention(
         batches,
         archiveFilesRemoved: cleanup.removed,
         archiveCleanupFailures: cleanup.failures,
+        studentDeletionsPruned,
         durationMs: Date.now() - started,
       };
       try {

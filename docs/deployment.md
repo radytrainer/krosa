@@ -74,12 +74,31 @@ beta: `NODE_ENV=production`, `WEB_ORIGIN=https://<public host>`, `TRUST_PROXY_HO
 `SWAGGER_ENABLED=false`; the API refuses to start in production without https and secure cookies.
 
 Secrets (`JWT_ACCESS_SECRET`, the database and Redis passwords, `TELEGRAM_BOT_TOKEN`, `SENTRY_DSN`,
-the Google key) exist only on the server and in the school's password manager.
+`FOLLOWUP_PASSWORD`, the Google key) exist only on the server and in the school's password manager.
 
 Caddy does not compress `/api/v1/auth/live` and proxies the API with `flush_interval -1`, so live
 session events reach the browser at once. A proxy added in front later must not buffer
 `text/event-stream` and must allow 25 s idle between pings. `/health` answers `OK` or 503 from the
 API's readiness check (PostgreSQL and Redis), with no other detail, for an external uptime monitor.
+
+### Follow-up posts (Part B)
+
+When an admin releases a term, the worker posts each failing ACTIVE student to the Student
+Follow-up system ([follow-up-api.md](integration/follow-up-api.md) Part B, decisions.md
+FU15–FU20). Three variables in `/etc/ssrs/app.env`, read by the api and the worker:
+
+| Variable            | What                                                                 |
+| ------------------- | -------------------------------------------------------------------- |
+| `FOLLOWUP_BASE_URL` | Their base URL, https (http is refused outside development and test) |
+| `FOLLOWUP_USERNAME` | The account the Follow-up team created for SSRS                      |
+| `FOLLOWUP_PASSWORD` | Its password. Secret: only the worker uses it; never logged          |
+
+Any of them empty, or an http URL in production: the feature is off, nothing is queued, and the
+api and worker each log one line at start saying why (names only, never values). The server needs
+**outbound HTTPS (443) to the Follow-up host**; the security group allows all outbound traffic by
+default, so check it only if it was narrowed. Their token is kept in Redis
+(`ssrs:v1:followup:token`) until 60 s before it expires. Posts wait in `followup_posts` while their
+system is down (8 attempts over about 4 hours, then `DEAD`); a release never fails because of them.
 
 ### Transcript PDFs (LibreOffice)
 

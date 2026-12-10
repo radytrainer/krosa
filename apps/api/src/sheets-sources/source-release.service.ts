@@ -5,6 +5,7 @@ import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { RequestMeta } from '../common/request-meta.js';
+import { FollowupService } from '../followup/followup.service.js';
 import { GroupChatService, type ReleaseNotice } from '../group-chat/group-chat.service.js';
 import { groupActiveByGeneration, lockTermNotices } from '../group-chat/notices.js';
 import { PrismaService } from '../infra/prisma.service.js';
@@ -99,6 +100,9 @@ export async function sourceReleaseViews(
  * Hide and Release from the Sync Center's per-source list. A source is one term's workbook, so
  * each action acts on the whole term, exactly like the term button (setTermVisibility).
  */
+/** A release (and its Follow-up queuing) may take longer than Prisma's 5 s default. */
+const RELEASE_TX = { maxWait: 10_000, timeout: 30_000 } as const;
+
 @Injectable()
 export class SourceReleaseService {
   constructor(
@@ -106,6 +110,7 @@ export class SourceReleaseService {
     private readonly audit: AuditService,
     private readonly guard: AcademicGuardService,
     private readonly groupChat: GroupChatService,
+    private readonly followup: FollowupService,
   ) {}
 
   status(sourceIds: readonly string[]): Promise<SourceReleaseView[]> {
@@ -142,6 +147,7 @@ export class SourceReleaseService {
     }
 
     const notificationIds: (string | null)[] = [];
+    const followups: Awaited<ReturnType<FollowupService['queueInRelease']>>[] = [];
     const released = await this.prisma.client.$transaction(async (tx) => {
       // Every term's notice lock first, in one order, so concurrent multi-source releases (and
       // the notice route) cannot deadlock.
@@ -181,6 +187,17 @@ export class SourceReleaseService {
               ? null
               : outcome.notice;
           notificationIds.push(outcome.notificationId);
+          // Follow-up posts once per term on every release action (FU15); never on hide.
+          if (visible) {
+            followups.push(
+              await this.followup.queueInRelease(tx, {
+                termId: source.term.id,
+                trigger: 'SOURCE',
+                actorUserId: actor.userId,
+                auditMetadata: { sourceId: source.id },
+              }),
+            );
+          }
           if (outcome.notice) {
             noticeMeta = {
               notice: outcome.notice,
@@ -223,8 +240,9 @@ export class SourceReleaseService {
         );
       }
       return results;
-    });
+    }, RELEASE_TX);
     await this.groupChat.enqueueAfterCommit(notificationIds);
+    await this.followup.enqueueAfterCommit(followups);
     return released;
   }
 }

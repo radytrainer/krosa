@@ -185,6 +185,52 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 - Audit logs: append-only, metadata via allowlisted fields, retained 3 years (configurable).
   Only admins can read them.
 
+## 8b. Follow-up bot (integration, decisions.md FU1–FU13)
+
+- **Account.** Role `BOT`, created only from the command line (`bot:create`, actor SYSTEM). No
+  password expiry, no forced change. The website login refuses it with the ordinary
+  `INVALID_CREDENTIALS` (audited `auth.login.failure`, reason `BOT_ACCOUNT`); a bot never gets a
+  JWT, a session or a cookie. `GET /auth/me` treats a bot as signed out.
+- **Sign-in.** `POST /api/v1/integration/auth/login`: rate limits per address (10/min) and per
+  username and address (5/min; keyed by both, so requests from elsewhere can never block the
+  bot's own valid sign-in), and the same progressive lockout as the website (5 wrong passwords in a row
+  lock that username from that address for 1 minute, doubling to 15) in its own Redis namespace.
+  Bots never use `users.locked_until` or `failed_login_count`, so the bot sign-in **fails closed**
+  when Redis cannot answer (a limiter or the lockout): `503 SERVICE_UNAVAILABLE` with
+  `Retry-After: 30`, before any password check or token issue, audited `bot.login.failure` reason
+  `RATE_LIMIT_UNAVAILABLE` (no actor, no username) and logged as one warning without the
+  username. The read routes keep working without Redis (their per-bot limit fails open; tokens
+  are checked in PostgreSQL). The website login is unchanged. Unknown, wrong password, not a bot and disabled get one answer, with a
+  dummy hash for unknown and non-bot usernames.
+- **Tokens.** `ssrsb_` + 32 random bytes (base64url), valid exactly 90 days. Only the SHA-256 hex
+  hash is stored (`integration_tokens.token_hash`); the token is shown once. At most 2 valid per
+  bot: a third sign-in revokes the oldest (`SUPERSEDED`), under a row lock on the bot's user row.
+  A password reset (`PASSWORD_RESET`), `bot:revoke-tokens` (`REVOKED`) and `bot:disable`
+  (`DISABLED`) revoke every token. Every request reads the token row and its user by primary
+  key: a revoked token or a disabled bot stops on the next call. `last_used_at` is written at most
+  once a minute.
+- **Route separation.** Routes marked `@Integration()` authenticate only from
+  `Authorization: Bearer`; cookies are not read and the roles guard requires a bot principal and no
+  website user. Every other route reads only the session cookie, so a bot token there is
+  `401`, and the roles guard refuses any bot principal outside `@Integration()`. The bot login is
+  the only route exempt from the Origin check (`@SkipOriginCheck()`); the route-policy unit test
+  and an integration test that walks every registered route keep it that way.
+- **Data.** No teacher comments on any integration route; marks only on the get-one route, the
+  student's own released view, ACTIVE students only. Sync cursors are HMAC-signed with a key
+  derived (HKDF, fixed label) from `JWT_ACCESS_SECRET` and bound to the generation and
+  `updatedSince`. Deleted accounts come from `student_deletions`, written only by an AFTER DELETE
+  trigger on `students` (`ssrs_student_deletion_record`, SECURITY DEFINER, not executable by
+  others) for every deletion path (owner functions and sheet replacement); the application role
+  can only read it. A deleted generation answers `410` only while the generation row is gone.
+- **Logs.** The API logs `/api/v1/integration/*` URLs without their query string (search text can
+  be part of a name). Caddy's access log drops the `q` query parameter and the `Authorization` and
+  `Cookie` request headers. The token and password are redacted like other secrets and never
+  audited. `integration.request` audit entries hold the route, the generation code or student ID,
+  the result count and the status, never the search text or a name (path values are audited
+  only when well-formed, otherwise cut to 64 characters). A `429` from the per-bot limit is audited
+  the same way; a `401` (no valid token) is not, as there is no bot to name. Matching
+  `/api/v1/integration` in logs ignores case.
+
 ## 9. Data protection & retention
 
 - Academic records retained indefinitely by default (institutional policy may override); archived,
@@ -192,7 +238,8 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 - Sync error rows retained 1 year, application logs 30 days, backups 30 daily + 12 monthly.
 - Test fixtures use synthetic data only.
 - The api and worker connect as a restricted database role (data access only, no DDL;
-  `audit_logs` INSERT/SELECT only; [database-design.md "Roles"](database-design.md)); migrations
+  `audit_logs` INSERT/SELECT only, `student_deletions` SELECT only;
+  [database-design.md "Roles"](database-design.md)); migrations
   and backups use the owner.
 - Transcripts: the signer's signature image is stored in the database (`transcript_settings`,
   re-encoded PNG), so every `pg_dump` backup includes it; backups stay private. It is served

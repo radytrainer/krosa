@@ -23,6 +23,7 @@ import {
   TAB_MAPPINGS_INCLUDE,
 } from './confirmed.js';
 import { refreshParentJob } from './parent.js';
+import { queueFollowupSafely, type QueueFollowupResult } from './followup.js';
 import { setTermVisibility } from './release.js';
 import { linkCriteria, prepareSubjects } from './promote.js';
 import { archiveSubjects, compareSheet, sameRemovals, type RemovedSubject } from './removals.js';
@@ -85,6 +86,8 @@ const LEASE_RELEASE_WAITS_MS = [0, 1_000, 3_000];
 const MAX_STORED_ISSUES = 20_000;
 /** A sheet change saves everything in one transaction, so it gets room for a whole workbook. */
 const SHEET_CHANGE_TX = { maxWait: 30_000, timeout: 300_000 } as const;
+/** A release (and its Follow-up queuing) may take longer than Prisma's 5 s default. */
+const RELEASE_TX = { maxWait: 10_000, timeout: 30_000 } as const;
 
 /** Rolls back a sheet change: students keep the old scores and the sheet stays pending. */
 class SheetChangeRejected extends Error {}
@@ -347,7 +350,9 @@ async function releaseAfterSync(
   job: { id: string; sourceId: string | null; requestedById: string },
   termId: string,
   logger: SyncLogger,
+  followup: SyncDeps['followup'],
 ): Promise<boolean> {
+  let queued: QueueFollowupResult | null = null;
   try {
     await prisma.$transaction(async (tx) => {
       const change = await setTermVisibility(tx, termId, true);
@@ -375,8 +380,19 @@ async function releaseAfterSync(
           },
         },
       });
-    });
-    return true;
+      // Follow-up posts on every release action (FU15); a failure never fails the release.
+      queued = await queueFollowupSafely(
+        tx,
+        {
+          termId,
+          trigger: 'AFTER_SYNC',
+          actorUserId: job.requestedById,
+          enabled: followup?.enabled ?? false,
+          auditMetadata: { sourceId: job.sourceId, syncJobId: job.id },
+        },
+        logger,
+      );
+    }, RELEASE_TX);
   } catch (err) {
     logger.error('Release after sync failed', {
       syncJobId: job.id,
@@ -384,6 +400,17 @@ async function releaseAfterSync(
     });
     return false;
   }
+  const postIds = (queued as QueueFollowupResult | null)?.postIds ?? [];
+  if (followup && postIds.length > 0) {
+    // After commit; a failure is left to the worker's sweep (PENDING posts without a job).
+    await followup.enqueue(postIds).catch(() =>
+      logger.warn('Follow-up posts not enqueued; the sweep will retry', {
+        syncJobId: job.id,
+        posts: postIds.length,
+      }),
+    );
+  }
+  return true;
 }
 
 /** The run itself; only called while holding the job's lease. */
@@ -423,7 +450,13 @@ async function execute(
   ): Promise<RunOutcome> => {
     const issues = [...(extra.issues ?? [])];
     if (status !== 'FAILED' && job.releaseAfterSync && job.source) {
-      const released = await releaseAfterSync(prisma, job, job.source.termId, logger);
+      const released = await releaseAfterSync(
+        prisma,
+        job,
+        job.source.termId,
+        logger,
+        deps.followup,
+      );
       if (!released) {
         issues.push({
           severity: 'WARNING',

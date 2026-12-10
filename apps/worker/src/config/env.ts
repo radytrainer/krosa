@@ -1,4 +1,4 @@
-import { envFields, parseEnv } from '@ssrs/shared';
+import { envFields, followupConfigStatus, parseEnv } from '@ssrs/shared';
 import { z } from 'zod';
 
 export const TELEGRAM_DEFAULT_API_BASE = 'https://api.telegram.org';
@@ -73,6 +73,14 @@ export const workerEnvSchema = z
     NOTIFY_PER_MINUTE: z.coerce.number().int().min(1).max(60).default(20),
     /** getUpdates long-poll timeout, seconds. 0 = short polling (tests). */
     TELEGRAM_POLL_TIMEOUT_S: z.coerce.number().int().min(0).max(50).default(30),
+
+    // Follow-up integration, Part B (docs/integration/follow-up-api.md B1–B5, decisions.md FU20).
+    // Any unset, or a non-https URL outside development and test: the feature is off (one log
+    // line at start, naming the reason, never a value). The password and their token are secrets:
+    // never logged, and validation messages never echo them.
+    FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
+    FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
+    FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
   })
   .refine((env) => !(env.SHEETS_TEST_MODE && env.NODE_ENV === 'production'), {
     path: ['SHEETS_TEST_MODE'],
@@ -102,7 +110,8 @@ export const workerEnvSchema = z
         });
       }
     }
-  });
+  })
+  .transform((env) => ({ ...env, followup: followupConfigStatus(env) }));
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 

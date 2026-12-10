@@ -3,6 +3,8 @@ import { createSheetsReader } from '@ssrs/sheets';
 import { SofficeConverter } from '@ssrs/transcript';
 import { LoggerModule } from 'nestjs-pino';
 import { WORKER_ENV, type WorkerEnv } from './config/env.js';
+import { FollowupQueue } from './followup/followup-queue.js';
+import { FollowupProcessor } from './followup/followup.processor.js';
 import { HeartbeatService } from './heartbeat/heartbeat.service.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
@@ -25,7 +27,16 @@ export class WorkerModule {
             // The worker has no HTTP requests, so tag every log line via pino's mixin.
             mixin: () => ({ service: 'worker' }),
             redact: {
-              paths: ['*.password', '*.temporaryPassword', '*.token', '*.privateKey', '*.botToken'],
+              paths: [
+                '*.password',
+                '*.temporaryPassword',
+                '*.token',
+                '*.privateKey',
+                '*.botToken',
+                '*.FOLLOWUP_PASSWORD',
+                '*.authorization',
+                '*.Authorization',
+              ],
               censor: '[REDACTED]',
             },
             ...(env.NODE_ENV === 'development'
@@ -40,6 +51,8 @@ export class WorkerModule {
         PrismaService,
         RedisService,
         HeartbeatService,
+        FollowupQueue,
+        FollowupProcessor,
         SyncProcessor,
         {
           provide: TELEGRAM_CLIENT,

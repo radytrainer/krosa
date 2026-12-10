@@ -491,6 +491,39 @@ Rules:
 - **Queries.** A fixed number per request, whatever the number of students: generations 1,
   page 1 4 (for every subject of the term together), summary 5, students 4.
 
+## 4b. Integration (Follow-up bot)
+
+Read-only routes for the Student Follow-up system (decisions.md FU1–FU13). Request and response
+shapes, error codes and limits are fixed by the contract:
+[integration/follow-up-api.md](integration/follow-up-api.md) Part A (machine-readable:
+[integration/follow-up-api.yaml](integration/follow-up-api.yaml)).
+
+| Method | Path                                                                                | Auth               | Contract |
+| ------ | ----------------------------------------------------------------------------------- | ------------------ | -------- |
+| POST   | /integration/auth/login                                                             | public (bot login) | A2       |
+| GET    | /integration/generations/:generationCode/students?q=&limit=                         | bot bearer token   | A4       |
+| GET    | /integration/students/:studentId                                                    | bot bearer token   | A5       |
+| GET    | /integration/generations/:generationCode/students/sync?updatedSince=&cursor=&limit= | bot bearer token   | A6       |
+| GET    | /integration/students/:studentId/sync                                               | bot bearer token   | A7       |
+
+- **Auth.** A bot account (role `BOT`, created with `bot:create`, runbook "Follow-up bot") signs in
+  with username and password and gets an opaque `ssrsb_…` token valid 90 days, at most 2 valid per
+  bot. The data routes read only `Authorization: Bearer`; cookies are ignored there, and website
+  sessions (admin or student) are refused. A bot token is refused on every other route, and the
+  website login refuses a bot (`INVALID_CREDENTIALS`).
+- **Origin.** The bot login is the only route exempt from the Origin check (a server calls it; it
+  sets no cookie). Every other POST/PUT/PATCH/DELETE still requires an allowed Origin.
+- **Limits.** 120 calls a minute per bot on the data routes; bot login 10 a minute per address,
+  5 per username and address, and the progressive username + address lockout. `429` carries
+  `Retry-After`. When Redis cannot answer, the bot login fails closed: `503 SERVICE_UNAVAILABLE`
+  with `Retry-After: 30`, nothing checked or issued; the data routes keep working.
+- **Data.** No route returns teacher comments. Only `/integration/students/:studentId` returns
+  marks: the released subjects the student sees, ACTIVE students only. The sync routes return
+  every study status, `updatedAt` from `students.profile_updated_at`, and deleted accounts from
+  `student_deletions` (one year).
+- **Audit.** `bot.login.success` / `bot.login.failure` (reason), and one `integration.request` per
+  data call (route, generation code or student ID, result count, status; never the search text).
+
 ## 5. Health
 
 | Method | Path          | Description                                   |

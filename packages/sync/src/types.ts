@@ -115,6 +115,11 @@ export interface SyncDeps {
   now?: () => Date;
   /** Test seam: runs inside each course transaction just before commit. Throwing rolls it back. */
   hooks?: { beforeCourseCommit?: (courseKey: string) => void | Promise<void> };
+  /**
+   * Follow-up Part B (decisions.md FU15): "release after sync" queues posts when enabled, and
+   * hands their ids to `enqueue` after commit. Absent: off.
+   */
+  followup?: { enabled: boolean; enqueue: (postIds: readonly string[]) => Promise<void> };
 }
 
 export interface RunOptions {

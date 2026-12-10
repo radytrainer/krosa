@@ -54,8 +54,19 @@
 		reverse_proxy 127.0.0.1:3000
 	}
 
+	# Access log: JSON, without the Follow-up search text (`q` can be part of a student's name) and
+	# without credentials (bot bearer tokens, session cookies). docs/security.md "Follow-up bot".
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete q
+				}
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+			}
+		}
 	}
 }

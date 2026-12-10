@@ -426,6 +426,7 @@ export async function applyReplacement(
   });
 
   if (studentIds.length > 0) {
+    // The students trigger records each deleted account in student_deletions (FU13).
     await tx.student.deleteMany({ where: { id: { in: studentIds } } });
     await tx.user.deleteMany({ where: { id: { in: userIds }, role: 'STUDENT' } });
   }

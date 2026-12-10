@@ -87,3 +87,32 @@ describe('log redaction', () => {
     expect(JSON.stringify(lines)).not.toContain('ssrs_rt=secret');
   });
 });
+
+describe('integration request URLs', () => {
+  it('drop the query string (search text, cursor) for /api/v1/integration paths only', () => {
+    const { logger, lines } = capture();
+    const token = `ssrsb_${randomBytes(32).toString('base64url')}`;
+    logger.info({
+      req: {
+        id: 'req-12345678',
+        method: 'GET',
+        url: '/api/v1/integration/generations/GEN2027/students?q=Invented%20Name&limit=5',
+        headers: { authorization: `Bearer ${token}` },
+      },
+    });
+    logger.info({
+      req: { id: 'req-87654321', method: 'GET', url: '/api/v1/admin/audit-logs?page=2' },
+    });
+    expect(lines[0]!['req']).toEqual({
+      id: 'req-12345678',
+      method: 'GET',
+      url: '/api/v1/integration/generations/GEN2027/students',
+    });
+    expect(JSON.stringify(lines[0])).not.toContain('Invented');
+    expect(JSON.stringify(lines[0])).not.toContain(token);
+    expect((lines[1]!['req'] as { url: string }).url).toBe('/api/v1/admin/audit-logs?page=2');
+    // Case does not get around it (Express routes are case-insensitive).
+    logger.info({ req: { id: 'req-11111111', method: 'GET', url: '/API/V1/Integration/x?q=Invented' } });
+    expect((lines[2]!['req'] as { url: string }).url).toBe('/API/V1/Integration/x');
+  });
+});
