@@ -87,11 +87,14 @@ describe('QA A-25: no hash or token in any response', () => {
     // GET /auth/live is an endless event stream (and needs X-CSRF-Token); its events are checked
     // for ids in session-rules.integration-spec.ts.
     // The transcript export routes need an export row; transcripts.integration-spec.ts covers them.
+    // The Follow-up integration routes refuse website sessions (bearer only); their responses are
+    // checked for secrets with a bot token in followup-integration-qa.integration-spec.ts.
     const gets = liveRoutes(ctx).filter(
       (r) =>
         r.method === 'get' &&
         r.path !== '/api/v1/auth/live' &&
-        !r.path.startsWith('/api/v1/admin/transcript-exports/'),
+        !r.path.startsWith('/api/v1/admin/transcript-exports/') &&
+        !r.path.startsWith('/api/v1/integration/'),
     );
     // No signature uploaded yet: its preview is a 404 (a valid state; still checked for secrets).
     const absent = new Set(['/api/v1/admin/transcript-settings/signature']);
