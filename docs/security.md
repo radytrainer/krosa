@@ -182,8 +182,11 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
   variables** by default; every `dataCollection` option is turned off (a frame of the password
   service would otherwise carry the plain password). `beforeSend` keeps only the request method and
   path; HTTP breadcrumbs are dropped; no tracing.
-- Audit logs: append-only, metadata via allowlisted fields, retained 3 years (configurable).
-  Only admins can read them.
+- Audit logs: append-only for the application, metadata via allowlisted fields. Kept 1 month in
+  the database (the audit page). The nightly purge job (`packages/database/src/audit-retention.ts`,
+  run as the owner; decisions.md AR1–AR9) moves older entries into age-encrypted archives, kept
+  1 year. Its timer is not yet enabled on the beta ([deployment.md](deployment.md) §6). Only admins
+  can read them.
 
 ## 8b. Follow-up bot (integration, decisions.md FU1–FU13)
 
@@ -300,7 +303,6 @@ The rules above stay as written. The code does not meet them yet. Review:
 | §1, §8 audit metadata allowlist                                  | Key denylist. Unlisted keys pass, including raw `changes: dto`                                                                       | `apps/api/src/audit/audit.service.ts:17,33`                                         | Open               |
 | §4 student services accept `AuthUser`                            | They take `userId: string`, always from the session. No IDOR path was found                                                          | `apps/api/src/results/results.service.ts:103,134,138,147,163`                       | Open               |
 | §5 exactly one Google mechanism                                  | None is also accepted. The app then reports `GOOGLE_NOT_CONFIGURED`                                                                  | `apps/api/src/config/env.ts:59-60`; `apps/worker/src/config/env.ts:27-29`           | Open               |
-| §8 audit kept 3 years, configurable                              | No setting and no purge job                                                                                                          | No match in code                                                                    | Open               |
 | §9 sync errors kept 1 year                                       | No purge                                                                                                                             | `packages/sync/src/engine.ts:221`                                                   | Open               |
 | §9 Redis dangerous commands disabled                             | `requirepass` only                                                                                                                   | `/etc/redis/ssrs.conf` on the server                                                | Open               |
 | §12 rotation: users silently refresh                             | The CSRF key derives from the same secret, so `/auth/refresh` fails with 403 `CSRF_INVALID` and users sign in again                  | `apps/api/src/auth/token.service.ts:31`; `apps/api/src/auth/session.service.ts:111` | Open               |

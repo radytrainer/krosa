@@ -23,14 +23,14 @@ treated as production for security.
                                                               Telegram (optional), LibreOffice (optional)
 ```
 
-| Part          | How it runs                                                                        |
-| ------------- | ---------------------------------------------------------------------------------- |
-| Caddy 2       | apt package; `/etc/caddy/Caddyfile` from [`deploy/Caddyfile`](../deploy/Caddyfile) |
-| `ssrs-api`    | systemd unit, user `ssrs`; NestJS API on 127.0.0.1:4000                            |
-| `ssrs-web`    | systemd unit, user `ssrs`; `next start` on 127.0.0.1:3000                          |
-| `ssrs-worker` | systemd unit, user `ssrs`; syncs, Telegram notices, transcript ZIPs                |
-| PostgreSQL    | apt package (18); database `krosa_beta`, local connections only                    |
-| Redis         | apt package (8); settings in `/etc/redis/ssrs.conf`, password, local only          |
+| Part          | How it runs                                                                          |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Caddy 2       | apt package; `/etc/caddy/Caddyfile` from [`deploy/Caddyfile`](../deploy/Caddyfile)   |
+| `ssrs-api`    | systemd unit, user `ssrs`; NestJS API on 127.0.0.1:4000                              |
+| `ssrs-web`    | systemd unit, user `ssrs`; `next start` on 127.0.0.1:3000                            |
+| `ssrs-worker` | systemd unit, user `ssrs`; syncs, Telegram notices, transcript ZIPs, Follow-up posts |
+| PostgreSQL    | apt package (18); database `krosa_beta`, local connections only                      |
+| Redis         | apt package (8); settings in `/etc/redis/ssrs.conf`, password, local only            |
 
 Only ports 22, 80 and 443 are open (security group and ufw). PostgreSQL and Redis listen on the
 server only. `NODE_ENV=production`, so the demo seed refuses to run and the Sheets test mode cannot

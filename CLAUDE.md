@@ -9,7 +9,7 @@ release terms and manage students.
 | Path                  | What                                                                  |
 | --------------------- | --------------------------------------------------------------------- |
 | `apps/api`            | NestJS REST API (`/api/v1`)                                           |
-| `apps/worker`         | BullMQ worker: syncs, Telegram notices, transcript exports            |
+| `apps/worker`         | BullMQ worker: syncs, Telegram notices, transcript exports, Follow-up posts |
 | `apps/web`            | Next.js admin and student app                                         |
 | `deploy`              | Beta server (native): Caddyfile and the `app.env` template            |
 | `packages/sheets`     | Reads term workbooks: layout detection, roster, subject rows          |
