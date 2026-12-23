@@ -11,6 +11,7 @@ import { PerSourceJobs } from '@/components/admin/source-release';
 import { jobTarget } from '@/components/admin/sync-jobs-table';
 import { NativeSelect } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
+import { Can } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { SyncStatusPill, isActiveJob } from '@/components/app/status';
 import {
@@ -350,10 +351,12 @@ export default function SyncJobPage() {
               <span className="sr-only"> for student {student.studentCode}</span>
             </Link>
           ) : retryable ? (
-            <Button onClick={() => retry.mutate(undefined)} disabled={retry.isPending}>
-              {retry.isPending ? <Spinner /> : <RotateCcw aria-hidden />}
-              Retry
-            </Button>
+            <Can permission="sync.run">
+              <Button onClick={() => retry.mutate(undefined)} disabled={retry.isPending}>
+                {retry.isPending ? <Spinner /> : <RotateCcw aria-hidden />}
+                Retry
+              </Button>
+            </Can>
           ) : null
         }
       />
@@ -390,9 +393,7 @@ export default function SyncJobPage() {
               <Progress value={job.status === 'QUEUED' ? null : pct} aria-label="Sync progress" />
               {noWorker ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-warning">
-                  <span>
-                    No worker has picked this up yet. Check that the worker is running.
-                  </span>
+                  <span>No worker has picked this up yet. Check that the worker is running.</span>
                   <Button variant="outline" size="sm" onClick={() => refetch()}>
                     Refresh
                   </Button>
@@ -476,7 +477,18 @@ export default function SyncJobPage() {
             title="New students"
             description="This sync created accounts without a password. Students cannot sign in until they get one."
           >
-            <IssueNewStudentPasswords ids={newStudentIds} />
+            <Can
+              permission="users.credentials.issue"
+              fallback={
+                <p className="text-sm">
+                  {newStudentIds.length} new{' '}
+                  {newStudentIds.length === 1 ? 'student needs' : 'students need'} a password. Ask
+                  the Admin to issue them.
+                </p>
+              }
+            >
+              <IssueNewStudentPasswords ids={newStudentIds} />
+            </Can>
           </Section>
         ) : null}
 

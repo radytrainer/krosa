@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { TranscriptSubjects } from '@/components/admin/transcript-subjects';
 import { NativeSelect } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
+import { Can, useCan } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { Pagination } from '@/components/app/pagination';
 import { EmptyState, ErrorState, LoadingRows, PageLoading } from '@/components/app/states';
@@ -58,6 +59,7 @@ function ClassLists({ term }: { term: TermClasses }) {
   const initial = Object.fromEntries(
     term.programs.map((p) => [p.code, p.classes.map((c) => c.name).join(', ')]),
   );
+  const canEdit = useCan('generations.manage');
   const [lines, setLines] = useState<Record<string, string>>(initial);
   const save = useApiMutation(
     () =>
@@ -122,6 +124,7 @@ function ClassLists({ term }: { term: TermClasses }) {
                       value={lines[p.code] ?? ''}
                       onChange={(e) => setLines({ ...lines, [p.code]: e.target.value })}
                       placeholder="A, B, C"
+                      readOnly={!canEdit}
                     />
                   </div>
                 </TableCell>
@@ -136,7 +139,7 @@ function ClassLists({ term }: { term: TermClasses }) {
           that has students cannot be removed.
         </p>
         <span className="inline-flex flex-wrap gap-2">
-          {copyable ? (
+          {copyable && canEdit ? (
             <Button
               variant="outline"
               onClick={() =>
@@ -151,9 +154,11 @@ function ClassLists({ term }: { term: TermClasses }) {
               Copy {previousTerm?.name}&apos;s classes
             </Button>
           ) : null}
-          <Button disabled={!changed || save.isPending} onClick={() => save.mutate(undefined)}>
-            {save.isPending ? 'Saving…' : 'Save class lists'}
-          </Button>
+          {canEdit ? (
+            <Button disabled={!changed || save.isPending} onClick={() => save.mutate(undefined)}>
+              {save.isPending ? 'Saving…' : 'Save class lists'}
+            </Button>
+          ) : null}
         </span>
       </div>
     </div>
@@ -161,6 +166,7 @@ function ClassLists({ term }: { term: TermClasses }) {
 }
 
 function StudentIssues({ termId }: { termId: string }) {
+  const canSettle = useCan('students.manage');
   const [status, setStatus] = useState('OPEN');
   const [page, setPage] = useState(1);
   const path = `/admin/terms/${termId}/student-issues`;
@@ -249,7 +255,7 @@ function StudentIssues({ termId }: { termId: string }) {
                       {formatDateTime(i.createdAt)}
                     </TableCell>
                     <TableCell className="text-right">
-                      {i.kind === 'PROGRAM_SWITCH' && !i.resolvedAt ? (
+                      {!canSettle ? null : i.kind === 'PROGRAM_SWITCH' && !i.resolvedAt ? (
                         <Confirm
                           trigger={
                             <Button size="sm">
@@ -315,8 +321,12 @@ export default function TermPage() {
         >
           <ClassLists key={JSON.stringify(term.data.programs)} term={term.data} />
         </Section>
-        <StudentIssues termId={id} />
-        <TranscriptSubjects termId={id} />
+        <Can permission="students.read">
+          <StudentIssues termId={id} />
+        </Can>
+        <Can permission="transcripts.read">
+          <TranscriptSubjects termId={id} />
+        </Can>
       </div>
     </>
   );

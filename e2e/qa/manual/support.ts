@@ -84,7 +84,11 @@ export async function apiLogin(
   return { context, page: await context.newPage() };
 }
 
-export const asAdmin = (browser: Browser) => apiLogin(browser, E2E.adminUser, E2E.adminPassword);
+/** The Manager: academic work. */
+export const asAdmin = (browser: Browser) =>
+  apiLogin(browser, E2E.managerUser, E2E.managerPassword);
+/** The Admin: accounts and passwords. A new sign-in ends the previous one (one session per user). */
+export const asAccounts = (browser: Browser) => apiLogin(browser, E2E.adminUser, E2E.adminPassword);
 export const asDemo = (browser: Browser, id = 'GEN26-0001') => apiLogin(browser, id, DEMO_PASSWORD);
 
 export async function call(s: Session, method: string, url: string, data?: object) {
@@ -304,7 +308,10 @@ export const studentRow = (admin: Session, code: string) =>
 export async function issueTemp(admin: Session, code: string): Promise<string> {
   clearLimits();
   const row = await studentRow(admin, code);
-  return (await ok(admin, 'POST', `/admin/students/${row.id}/reset-password`)).temporaryPassword;
+  const accounts = await asAccounts(admin.context.browser()!);
+  const issued = await ok(accounts, 'POST', `/admin/students/${row.id}/reset-password`);
+  await accounts.context.close();
+  return issued.temporaryPassword;
 }
 
 /** Signs a student in with a chosen password, as after first sign-in. */

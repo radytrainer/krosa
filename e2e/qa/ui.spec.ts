@@ -120,7 +120,7 @@ test('H-01 sign-in: empty form and wrong password give clear messages', async ()
 });
 
 test('H-07 admin empty states on an empty system', async () => {
-  await signIn(admin, E2E.adminUser, E2E.adminPassword);
+  await signIn(admin, E2E.managerUser, E2E.managerPassword);
   await expect(admin.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(admin.getByText('No synchronizations yet')).toBeVisible();
   await noJunk(admin, 'dashboard');
@@ -200,11 +200,15 @@ test('setup: confirm all tabs, sync, issue a password', async () => {
   studentRowId = list.data[0].id;
 });
 
-test('H-11 temporary password: shown once, gone after close and on Back', async () => {
-  await admin.goto(`/admin/students/${studentRowId}`);
-  await admin.getByRole('button', { name: 'Issue password' }).click();
-  await admin.getByRole('alertdialog').getByRole('button', { name: 'Issue password' }).click();
-  const dialog = admin.getByRole('dialog');
+test('H-11 temporary password: shown once, gone after close and on Back', async ({ browser }) => {
+  // Passwords are the Admin's, on Student accounts.
+  const accounts = await (await browser.newContext()).newPage();
+  await signIn(accounts, E2E.adminUser, E2E.adminPassword);
+  await expect(accounts).toHaveURL(/\/admin\/users$/);
+  await accounts.goto(`/admin/student-accounts?q=${STUDENT.id}`);
+  await accounts.getByRole('button', { name: /^Issue password/ }).click();
+  await accounts.getByRole('alertdialog').getByRole('button', { name: 'Issue password' }).click();
+  const dialog = accounts.getByRole('dialog');
   const shown = dialog.locator('code');
   await expect(shown).toBeVisible();
   // Hidden by default: dots only, and the password is not in the page.
@@ -212,12 +216,12 @@ test('H-11 temporary password: shown once, gone after close and on Back', async 
   const toggle = dialog.getByRole('button', { name: 'Show password' });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   // Copy works while hidden.
-  await admin.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await accounts.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await dialog.getByRole('button', { name: 'Copy' }).click();
   await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
-  const copied = await admin.evaluate(() => navigator.clipboard.readText());
+  const copied = await accounts.evaluate(() => navigator.clipboard.readText());
   expect(copied).not.toMatch(/•/);
-  expect(await admin.content()).not.toContain(copied);
+  expect(await accounts.content()).not.toContain(copied);
   await toggle.click();
   await expect(dialog.getByRole('button', { name: 'Hide password' })).toHaveAttribute(
     'aria-pressed',
@@ -225,13 +229,14 @@ test('H-11 temporary password: shown once, gone after close and on Back', async 
   );
   const temp = (await shown.textContent())!.trim();
   expect(temp).toBe(copied);
-  await admin.getByRole('button', { name: 'Done' }).click();
-  await expect(admin.getByText(temp)).toHaveCount(0);
-  expect(await admin.content()).not.toContain(temp);
-  await admin.goto('/admin/students');
-  await admin.goBack();
-  await expect(admin.getByRole('button', { name: 'Reset password' })).toBeVisible();
-  expect(await admin.content()).not.toContain(temp);
+  await accounts.getByRole('button', { name: 'Done' }).click();
+  await expect(accounts.getByText(temp)).toHaveCount(0);
+  expect(await accounts.content()).not.toContain(temp);
+  await accounts.goto('/admin/users');
+  await accounts.goBack();
+  await expect(accounts.getByRole('button', { name: /^Reset password/ })).toBeVisible();
+  expect(await accounts.content()).not.toContain(temp);
+  await accounts.context().close();
   (globalThis as Record<string, unknown>)['qaTemp'] = temp;
 });
 

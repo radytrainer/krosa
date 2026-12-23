@@ -80,7 +80,7 @@ test.beforeAll(async () => {
     const classes = await prisma.termClass.findMany({ where: { termId: term.id } });
     const classOf = (name: string) => classes.find((c) => c.name === name)!;
     // As after a sync: the term's active sheet, synced.
-    const registrar = await prisma.user.findUniqueOrThrow({ where: { username: E2E.adminUser } });
+    const registrar = await prisma.user.findUniqueOrThrow({ where: { username: E2E.managerUser } });
     sourceId = (
       await prisma.googleSheetSource.create({
         data: {
@@ -261,8 +261,8 @@ let admin: Page;
 test.beforeAll(async ({ browser }) => {
   admin = await (await browser.newContext()).newPage();
   await admin.goto('/login');
-  await admin.getByLabel(/Username or student ID/).fill(E2E.adminUser);
-  await admin.locator('input[name=password]').fill(E2E.adminPassword);
+  await admin.getByLabel(/Username or student ID/).fill(E2E.managerUser);
+  await admin.locator('input[name=password]').fill(E2E.managerPassword);
   await admin.getByRole('button', { name: 'Sign in' }).click();
   await expect(admin).toHaveURL(/\/admin$/);
 });

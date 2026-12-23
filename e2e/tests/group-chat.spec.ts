@@ -55,7 +55,7 @@ test.beforeAll(async () => {
     await applyTermDefaults(prisma, gen.id);
     await applyGradeDefaults(prisma, gen.id);
     const general = await prisma.program.findUniqueOrThrow({ where: { code: 'GENERAL' } });
-    const registrar = await prisma.user.findUniqueOrThrow({ where: { username: E2E.adminUser } });
+    const registrar = await prisma.user.findUniqueOrThrow({ where: { username: E2E.managerUser } });
     const term1 = gen.terms[0]!;
     const classes = await prisma.termClass.findMany({ where: { termId: term1.id } });
     const classOf = (name: string) => classes.find((c) => c.name === name)!;
@@ -160,8 +160,8 @@ let admin: Page;
 test.beforeAll(async ({ browser }) => {
   admin = await (await browser.newContext()).newPage();
   await admin.goto('/login');
-  await admin.getByLabel(/Username or student ID/).fill(E2E.adminUser);
-  await admin.locator('input[name=password]').fill(E2E.adminPassword);
+  await admin.getByLabel(/Username or student ID/).fill(E2E.managerUser);
+  await admin.locator('input[name=password]').fill(E2E.managerPassword);
   await admin.getByRole('button', { name: 'Sign in' }).click();
   await expect(admin).toHaveURL(/\/admin$/);
 });

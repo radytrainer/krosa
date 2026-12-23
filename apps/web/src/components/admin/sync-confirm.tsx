@@ -12,6 +12,7 @@ import {
   StudentNameIssues,
   rosterCheckNeeded,
 } from '@/components/admin/roster-check';
+import { useCan } from '@/components/app/can';
 import { ReleaseAfterSyncOption, useReleaseStatus } from '@/components/admin/source-release';
 import { useStartSync, type SyncTarget } from '@/components/admin/use-start-sync';
 import { Spinner, TaskStatus } from '@/components/app/loading';
@@ -382,6 +383,7 @@ export function SyncPlanButton({
   // Open only after a click on this visit: never restored when the admin comes back.
   const [open, setOpen] = useVisitState(false);
   const [release, setRelease] = useState(false);
+  const canRelease = useCan('scores.release');
   const startSync = useStartSync();
   const plan = useApi<SourceReleaseView[]>(
     open && target ? `/admin/sync/plan${planQuery(target)}` : null,
@@ -434,7 +436,13 @@ export function SyncPlanButton({
                   ))}
                 </ul>
               </div>
-              <ReleaseAfterSyncOption rows={rows} checked={release} onCheckedChange={setRelease} />
+              {canRelease ? (
+                <ReleaseAfterSyncOption
+                  rows={rows}
+                  checked={release}
+                  onCheckedChange={setRelease}
+                />
+              ) : null}
             </>
           ) : null}
           <DialogFooter>

@@ -6,6 +6,7 @@ import { Suspense } from 'react';
 import { GenerationTranscriptExport } from '@/components/admin/generation-transcript-export';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { Field, NativeSelect } from '@/components/app/form';
+import { Can } from '@/components/app/can';
 import { PageHeader } from '@/components/app/page-header';
 import { PageSkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
 import { EmptyState, ErrorState } from '@/components/app/states';
@@ -138,7 +139,11 @@ function Monitoring() {
             />
             Include archived subjects
           </label>
-          {generation ? <GenerationTranscriptExport generation={generation} /> : null}
+          {generation ? (
+            <Can permission="transcripts.read">
+              <GenerationTranscriptExport generation={generation} />
+            </Can>
+          ) : null}
         </div>
       </div>
 

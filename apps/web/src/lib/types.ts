@@ -16,7 +16,22 @@ export type {
   TopScoringSubject,
   TopScoringView,
 } from '@ssrs/shared';
-import type { ChatLinkStatus, ChatNotificationKind, ChatNotificationStatus } from '@ssrs/shared';
+export type {
+  MeRole,
+  Permission,
+  StaffAccount,
+  StaffCredential,
+  StaffRoleCode,
+  StudentAccount,
+  StudentAccountGroup,
+} from '@ssrs/shared';
+import type {
+  ChatLinkStatus,
+  ChatNotificationKind,
+  ChatNotificationStatus,
+  MeRole,
+  Permission,
+} from '@ssrs/shared';
 export type { ChatLinkStatus, ChatNotificationKind, ChatNotificationStatus };
 
 export interface Paginated<T> {
@@ -24,11 +39,12 @@ export interface Paginated<T> {
   meta: { page: number; pageSize: number; total: number };
 }
 
-export type Role = 'ADMIN' | 'STUDENT';
-
 export interface Me {
   id: string;
-  role: Role;
+  /** Null when a staff account has no role yet: it may only change its own password. */
+  role: MeRole | null;
+  /** What this account may do, from its role in the database. */
+  permissions: Permission[];
   username: string;
   displayName: string | null;
   mustChangePassword: boolean;
@@ -555,7 +571,7 @@ export interface AuditEntry {
   action: string;
   actorType: 'USER' | 'SYSTEM';
   /** Null for the system, or for a user whose account was deleted (`actorUserId` still set). */
-  actor: { id: string; username: string; role: Role } | null;
+  actor: { id: string; username: string; role: string | null } | null;
   actorUserId?: string | null;
   entityType: string | null;
   entityId: string | null;

@@ -5,6 +5,7 @@ import { ImageOff, Trash2, Upload } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors } from '@/components/app/form';
+import { useCan } from '@/components/app/can';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { PageSkeleton, Spinner, useLoading } from '@/components/app/loading';
 import { ErrorState } from '@/components/app/states';
@@ -32,6 +33,7 @@ function textProblem(value: string, required: boolean): string | null {
 
 /** Signer name, title and place. */
 function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
+  const canEdit = useCan('transcripts.manage');
   const [name, setName] = useState(settings.signerName ?? '');
   const [title, setTitle] = useState(settings.signerTitle ?? '');
   const [place, setPlace] = useState(settings.place);
@@ -77,6 +79,7 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
           <Input
             {...p}
             value={name}
+            readOnly={!canEdit}
             maxLength={TEXT_MAX + 50}
             onChange={(e) => setName(e.target.value)}
           />
@@ -87,6 +90,7 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
           <Input
             {...p}
             value={title}
+            readOnly={!canEdit}
             maxLength={TEXT_MAX + 50}
             onChange={(e) => setTitle(e.target.value)}
           />
@@ -97,20 +101,23 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
           <Input
             {...p}
             value={place}
+            readOnly={!canEdit}
             maxLength={TEXT_MAX + 50}
             onChange={(e) => setPlace(e.target.value)}
           />
         )}
       </Field>
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="submit"
-          disabled={!changed || invalid || save.isPending}
-          aria-busy={save.isPending || undefined}
-        >
-          {save.isPending ? <Spinner /> : null}
-          {changed ? 'Save' : 'No changes'}
-        </Button>
+        {canEdit ? (
+          <Button
+            type="submit"
+            disabled={!changed || invalid || save.isPending}
+            aria-busy={save.isPending || undefined}
+          >
+            {save.isPending ? <Spinner /> : null}
+            {changed ? 'Save' : 'No changes'}
+          </Button>
+        ) : null}
         {settings.updatedAt ? (
           <span className="text-xs text-muted-foreground">
             Last changed {formatDateTime(settings.updatedAt)}
@@ -162,6 +169,7 @@ function SignaturePreview({ version }: { version: string }) {
 }
 
 function SignatureCard({ settings }: { settings: TranscriptSettingsView }) {
+  const canEdit = useCan('transcripts.manage');
   const input = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const upload = useApiMutation(
@@ -235,7 +243,7 @@ function SignatureCard({ settings }: { settings: TranscriptSettingsView }) {
           aria-hidden
           onChange={(e) => pick(e.target.files?.[0])}
         />
-        <div className="flex flex-wrap gap-2">
+        <div className={canEdit ? 'flex flex-wrap gap-2' : 'hidden'}>
           <Button
             variant={settings.hasSignature ? 'outline' : 'default'}
             disabled={busy}

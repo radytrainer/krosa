@@ -4,6 +4,7 @@ import { Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { NativeSelect } from '@/components/app/form';
 import { StudentSyncButton, studentSyncDisabledReason } from '@/components/admin/student-sync';
+import { Can } from '@/components/app/can';
 import { StatusPill } from '@/components/app/status';
 import { Button } from '@/components/ui/button';
 import {
@@ -163,19 +164,22 @@ export function StudentTerms({ student, readOnly }: { student: Student; readOnly
                 <TableCell className="text-right">
                   <div className="flex flex-wrap items-start justify-end gap-2">
                     {readOnly ? null : <AssignDialog student={student} term={term} current={t} />}
-                    <StudentSyncButton
-                      student={student}
-                      term={term}
-                      current={t}
-                      disabledReason={studentSyncDisabledReason({
-                        readOnly,
-                        // If the status cannot be loaded, the server still refuses a locked one.
-                        generationStatus: generation.error ? 'ACTIVE' : generation.data?.status,
-                        enrolled: !!t,
-                        activeSheet: activeSheet(term.id),
-                        syncRunning: !!sheetOf(term.id)?.runningJobId,
-                      })}
-                    />
+                    {/* The sync's progress is read from its job. */}
+                    <Can permission={['students.sync_one', 'sync.read']}>
+                      <StudentSyncButton
+                        student={student}
+                        term={term}
+                        current={t}
+                        disabledReason={studentSyncDisabledReason({
+                          readOnly,
+                          // If the status cannot be loaded, the server still refuses a locked one.
+                          generationStatus: generation.error ? 'ACTIVE' : generation.data?.status,
+                          enrolled: !!t,
+                          activeSheet: activeSheet(term.id),
+                          syncRunning: !!sheetOf(term.id)?.runningJobId,
+                        })}
+                      />
+                    </Can>
                   </div>
                 </TableCell>
               </TableRow>

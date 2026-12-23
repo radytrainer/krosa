@@ -145,7 +145,7 @@ test('generation page: Active, change-code dialog, Graduated, Archived, delete d
   await page.getByRole('button', { name: 'Delete generation' }).click();
   const d2 = page.getByRole('dialog');
   await d2.locator('input[name=confirmCode]').fill(s.code);
-  await d2.locator('input[name=password]').fill(E2E.adminPassword);
+  await d2.locator('input[name=password]').fill(E2E.managerPassword);
   await d2.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(page).toHaveURL(/\/admin\/generations$/);
   await page.waitForTimeout(500);
@@ -272,7 +272,7 @@ test('timing: delete a GEN2027-sized generation (API and DB function)', async ()
     gens[code] = g.id;
     const out = spawnSync(
       process.execPath,
-      ['test/qa/generation-delete-timing.mjs', code, E2E.adminUser],
+      ['test/qa/generation-delete-timing.mjs', code, E2E.managerUser],
       {
         cwd: path.join(ROOT, 'apps', 'api'),
         env: { ...process.env, DATABASE_URL: process.env['TEST_DATABASE_URL'] },
@@ -292,7 +292,7 @@ test('timing: delete a GEN2027-sized generation (API and DB function)', async ()
   let t0 = Date.now();
   const viaWeb = await call(admin, 'DELETE', `/admin/generations/${gens['GENPERFB']}`, {
     confirmCode: 'GENPERFB',
-    password: E2E.adminPassword,
+    password: E2E.managerPassword,
   }).catch((e: Error) => e);
   timing['viaWebWallClockMs'] = Date.now() - t0;
   timing['viaWebResult'] =
@@ -306,7 +306,7 @@ test('timing: delete a GEN2027-sized generation (API and DB function)', async ()
   const direct = await pwRequest.newContext({ baseURL: API_URL });
   const login = await direct.post('/api/v1/auth/login', {
     headers: { Origin: WEB_URL },
-    data: { identifier: E2E.adminUser, password: E2E.adminPassword },
+    data: { identifier: E2E.managerUser, password: E2E.managerPassword },
   });
   expect(login.status()).toBe(200);
   const csrf = decodeURIComponent(
@@ -316,7 +316,7 @@ test('timing: delete a GEN2027-sized generation (API and DB function)', async ()
   const res = await direct.fetch(`/api/v1/admin/generations/${gens['GENPERFA']}`, {
     method: 'DELETE',
     headers: { Origin: WEB_URL, 'X-CSRF-Token': csrf },
-    data: { confirmCode: 'GENPERFA', password: E2E.adminPassword },
+    data: { confirmCode: 'GENPERFA', password: E2E.managerPassword },
     timeout: 300_000,
   });
   timing['apiDirectWallClockMs'] = Date.now() - t0;
@@ -328,7 +328,7 @@ test('timing: delete a GEN2027-sized generation (API and DB function)', async ()
   );
 
   // Whatever is left: the owner function directly, timed inside PostgreSQL.
-  const adminId = sql(`SELECT id FROM users WHERE username = '${E2E.adminUser}'`);
+  const adminId = sql(`SELECT id FROM users WHERE username = '${E2E.managerUser}'`);
   for (const code of ['GENPERFA', 'GENPERFB']) {
     if (sql(`SELECT count(*) FROM generations WHERE code = '${code}'`) === '0') continue;
     const ms = sql(

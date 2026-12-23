@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { testAdminPassword, testSecret } from './credentials.js';
+import { testAdminPassword, testPassword, testSecret } from './credentials.js';
 import { TELEGRAM } from './telegram.js';
 
 /** Repository root (this file is e2e/support/stack.ts). */
@@ -11,6 +11,10 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const E2E = {
   webPort: Number(process.env['E2E_WEB_PORT'] ?? 3200),
   apiPort: Number(process.env['E2E_API_PORT'] ?? 4200),
+  /** The Manager: all academic work (what the specs call "admin"). */
+  managerUser: 'manager',
+  managerPassword: testPassword('manager'),
+  /** The Admin: accounts and passwords only, no academic page. */
   adminUser: 'admin',
   adminPassword: testAdminPassword(),
 };
@@ -54,6 +58,29 @@ export function serviceEnv(): NodeJS.ProcessEnv {
     TELEGRAM_BOT_USERNAME: TELEGRAM.botUsername,
     TELEGRAM_BOT_TOKEN: '', // never one from .env
   };
+}
+
+/** Creates the Manager and the Admin through the real CLI. */
+export function createStaff(env: NodeJS.ProcessEnv): void {
+  for (const [username, name, role, password] of [
+    [E2E.managerUser, 'Registrar', 'manager', E2E.managerPassword],
+    [E2E.adminUser, 'Account admin', 'admin', E2E.adminPassword],
+  ] as const) {
+    const run = spawnSync(
+      process.execPath,
+      [
+        'apps/api/dist/cli/create-admin.js',
+        '--username',
+        username,
+        '--display-name',
+        name,
+        '--role',
+        role,
+      ],
+      { cwd: ROOT, env, input: password, encoding: 'utf8' },
+    );
+    if (run.status !== 0) throw new Error(`create-admin failed: ${run.stderr || run.stdout}`);
+  }
 }
 
 const LOG_DIR = path.join(ROOT, 'e2e', 'test-results', 'logs');

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { Field, NativeSelect, fieldErrors, onSubmit } from '@/components/app/form';
+import { Can } from '@/components/app/can';
 import { PageHeader } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
 import { GenerationStatusPill } from '@/components/app/status';
@@ -144,7 +145,11 @@ function GenerationsList() {
       <PageHeader
         title="Generations"
         description="Each generation is a cohort with five terms, its own students, courses and sheet sources."
-        actions={<CreateGenerationDialog />}
+        actions={
+          <Can permission="generations.manage">
+            <CreateGenerationDialog />
+          </Can>
+        }
       />
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative sm:max-w-xs sm:flex-1">

@@ -8,6 +8,7 @@ import type { SyncTarget } from '@/components/admin/use-start-sync';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { WorkbooksByTerm } from '@/components/admin/workbooks-by-term';
 import { Field, NativeSelect } from '@/components/app/form';
+import { Can } from '@/components/app/can';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
 import { generationStatusLabel, isActiveJob } from '@/components/app/status';
@@ -120,7 +121,9 @@ function SyncCenter() {
         description="Imports from Google Sheets: start a run, follow progress and inspect problems."
       />
       <div className="space-y-8">
-        <StartSyncCard />
+        <Can permission="sync.run">
+          <StartSyncCard />
+        </Can>
         <Section
           title="Workbooks by term"
           description="The sheet feeding each term's scores. To replace or remove it, edit the term on its generation page. Students are affected only after a new sheet is reviewed and synced."

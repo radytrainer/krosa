@@ -3,6 +3,7 @@
 import { Copy, Save } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORY_LABEL } from '@/components/admin/transcripts';
+import { useCan } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { NativeSelect } from '@/components/app/form';
 import { Section } from '@/components/app/page-header';
@@ -48,6 +49,7 @@ export function copyCounts(rows: TranscriptSubjectView[]) {
 }
 
 function SubjectRow({ row, invalidate }: { row: TranscriptSubjectView; invalidate: string[] }) {
+  const canEdit = useCan('transcripts.manage');
   const [title, setTitle] = useState(row.transcriptTitle ?? '');
   const [credits, setCredits] = useState(trimDecimal(row.credits));
   const [category, setCategory] = useState<TranscriptCategory | ''>(row.category ?? '');
@@ -165,17 +167,19 @@ function SubjectRow({ row, invalidate }: { row: TranscriptSubjectView; invalidat
         ) : null}
       </TableCell>
       <TableCell className="text-right">
-        <Button
-          size="sm"
-          variant={changed ? 'default' : 'outline'}
-          disabled={!changed || invalid || save.isPending}
-          aria-busy={save.isPending || undefined}
-          aria-label={`Save transcript details of ${row.courseCode}`}
-          onClick={() => save.mutate(body)}
-        >
-          {save.isPending ? <Spinner /> : <Save aria-hidden />}
-          Save
-        </Button>
+        {canEdit ? (
+          <Button
+            size="sm"
+            variant={changed ? 'default' : 'outline'}
+            disabled={!changed || invalid || save.isPending}
+            aria-busy={save.isPending || undefined}
+            aria-label={`Save transcript details of ${row.courseCode}`}
+            onClick={() => save.mutate(body)}
+          >
+            {save.isPending ? <Spinner /> : <Save aria-hidden />}
+            Save
+          </Button>
+        ) : null}
       </TableCell>
     </TableRow>
   );
@@ -183,6 +187,7 @@ function SubjectRow({ row, invalidate }: { row: TranscriptSubjectView; invalidat
 
 /** Term page section: official title, credits and category of each subject for transcripts. */
 export function TranscriptSubjects({ termId }: { termId: string }) {
+  const canEdit = useCan('transcripts.manage');
   const path = `/admin/terms/${termId}/transcript-subjects`;
   const subjects = useApi<TranscriptSubjectView[]>(path);
   const invalidate = [path];
@@ -201,25 +206,27 @@ export function TranscriptSubjects({ termId }: { termId: string }) {
       title="Transcript details"
       description="How each subject is printed on transcripts. Blank official title: the sheet title is used. Credits count once saved here."
       actions={
-        <Confirm
-          trigger={
-            <Button variant="outline" disabled={!subjects.data || counts.total === 0}>
-              <Copy aria-hidden />
-              Copy from previous generation
-            </Button>
-          }
-          title="Fill blanks from the previous generation?"
-          description="Only empty fields are filled, from the same subject in the same term of the previous generation. Nothing already set is changed."
-          confirmLabel={`Fill ${plural(counts.total, 'field')}`}
-          confirmDisabled={counts.total === 0}
-          onConfirm={() => copy.mutateAsync(undefined)}
-        >
-          <ul className="list-inside list-disc text-sm">
-            <li>Official titles: {counts.titles}</li>
-            <li>Credits (confirmed): {counts.credits}</li>
-            <li>Categories: {counts.categories}</li>
-          </ul>
-        </Confirm>
+        canEdit ? (
+          <Confirm
+            trigger={
+              <Button variant="outline" disabled={!subjects.data || counts.total === 0}>
+                <Copy aria-hidden />
+                Copy from previous generation
+              </Button>
+            }
+            title="Fill blanks from the previous generation?"
+            description="Only empty fields are filled, from the same subject in the same term of the previous generation. Nothing already set is changed."
+            confirmLabel={`Fill ${plural(counts.total, 'field')}`}
+            confirmDisabled={counts.total === 0}
+            onConfirm={() => copy.mutateAsync(undefined)}
+          >
+            <ul className="list-inside list-disc text-sm">
+              <li>Official titles: {counts.titles}</li>
+              <li>Credits (confirmed): {counts.credits}</li>
+              <li>Categories: {counts.categories}</li>
+            </ul>
+          </Confirm>
+        ) : null
       }
     >
       {subjects.error ? (

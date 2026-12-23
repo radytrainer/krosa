@@ -14,6 +14,7 @@ import {
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
+import { Can } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors, onSubmit } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
@@ -270,7 +271,9 @@ function EditTermDialog({
             </Button>
           </DialogFooter>
         </form>
-        <TermSheet term={term} />
+        <Can permission={['sheets.read', 'sheets.manage']}>
+          <TermSheet term={term} />
+        </Can>
       </DialogContent>
     </Dialog>
   );
@@ -577,36 +580,40 @@ export default function GenerationDetailPage() {
         }
         actions={
           <>
-            <EditGenerationDialog generation={g} />
-            <GenerationCodeDialog generation={g} />
-            {archived ? (
-              <Button
-                variant="outline"
-                onClick={() => setStatus.mutate('activate')}
-                disabled={setStatus.isPending}
-              >
-                <ArchiveRestore aria-hidden />
-                Activate
-              </Button>
-            ) : (
-              <Confirm
-                trigger={
-                  <Button variant="outline">
-                    <Archive aria-hidden />
-                    Archive
-                  </Button>
-                }
-                title={`Archive ${g.code}?`}
-                description="Terms and workbooks become read-only and syncs are refused. Students keep seeing their results. You can activate it again later."
-                confirmLabel="Archive generation"
-                onConfirm={() => setStatus.mutateAsync('archive')}
+            <Can permission="generations.manage">
+              <EditGenerationDialog generation={g} />
+              <GenerationCodeDialog generation={g} />
+              {archived ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setStatus.mutate('activate')}
+                  disabled={setStatus.isPending}
+                >
+                  <ArchiveRestore aria-hidden />
+                  Activate
+                </Button>
+              ) : (
+                <Confirm
+                  trigger={
+                    <Button variant="outline">
+                      <Archive aria-hidden />
+                      Archive
+                    </Button>
+                  }
+                  title={`Archive ${g.code}?`}
+                  description="Terms and workbooks become read-only and syncs are refused. Students keep seeing their results. You can activate it again later."
+                  confirmLabel="Archive generation"
+                  onConfirm={() => setStatus.mutateAsync('archive')}
+                />
+              )}
+            </Can>
+            <Can permission={['sync.read', 'sync.run']}>
+              <SyncPlanButton
+                target={{ scope: 'GENERATION', generationId: g.id }}
+                disabled={readOnly || activeSources === 0}
+                label="Sync all workbooks"
               />
-            )}
-            <SyncPlanButton
-              target={{ scope: 'GENERATION', generationId: g.id }}
-              disabled={readOnly || activeSources === 0}
-              label="Sync all workbooks"
-            />
+            </Can>
           </>
         }
       />
@@ -739,7 +746,14 @@ export default function GenerationDetailPage() {
                               </span>
                             </span>
                           ) : (
-                            <ConnectWorkbookDialog generation={g} term={t} />
+                            <Can
+                              permission="sheets.manage"
+                              fallback={
+                                <span className="text-muted-foreground">No sheet connected</span>
+                              }
+                            >
+                              <ConnectWorkbookDialog generation={g} term={t} />
+                            </Can>
                           )}
                           {pending ? (
                             <Link
@@ -793,19 +807,25 @@ export default function GenerationDetailPage() {
                               Classes and students
                             </Link>
                             {g.groupActive && t.subjects > 0 && t.visibleSubjects === t.subjects ? (
-                              <TermNoticeButton
-                                term={t}
-                                generationId={g.id}
-                                generationName={g.name}
-                                disabled={readOnly}
-                              />
+                              <Can permission="notices.manage">
+                                <TermNoticeButton
+                                  term={t}
+                                  generationId={g.id}
+                                  generationName={g.name}
+                                  disabled={readOnly}
+                                />
+                              </Can>
                             ) : null}
-                            <ReleaseButton
-                              term={t}
-                              disabled={readOnly}
-                              groupActive={g.groupActive === true}
-                            />
-                            <EditTermDialog term={t} disabled={readOnly} generationId={g.id} />
+                            <Can permission="scores.release">
+                              <ReleaseButton
+                                term={t}
+                                disabled={readOnly}
+                                groupActive={g.groupActive === true}
+                              />
+                            </Can>
+                            <Can permission="generations.manage">
+                              <EditTermDialog term={t} disabled={readOnly} generationId={g.id} />
+                            </Can>
                           </span>
                         </TableCell>
                       </TableRow>
@@ -817,9 +837,13 @@ export default function GenerationDetailPage() {
           </Section>
         </div>
 
-        <GroupChatCard generationId={g.id} generationName={g.name} readOnly={readOnly} />
+        <Can permission="notices.manage">
+          <GroupChatCard generationId={g.id} generationName={g.name} readOnly={readOnly} />
+        </Can>
 
-        <DeleteGenerationZone generation={g} />
+        <Can permission="generations.delete">
+          <DeleteGenerationZone generation={g} />
+        </Can>
       </div>
     </>
   );

@@ -10,6 +10,7 @@ import { useRefreshOnJobFinish } from '@/components/admin/use-refresh-on-job-fin
 import { SheetPreviewPanel } from '@/components/admin/sheet-preview';
 import { SyncActiveSheet, SyncPendingSheet } from '@/components/admin/sync-confirm';
 import { TermMappings } from '@/components/admin/term-mappings';
+import { Can, useCan } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors, onSubmit } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
@@ -90,6 +91,7 @@ function useRefreshWhenSyncEnds(runningJobId: string | null) {
 
 export default function SourceDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const canManage = useCan('sheets.manage');
   const [page, setPage] = useState(1);
   // Fresh on every visit: a sync may have promoted this sheet since it was last shown.
   const { data: s, error, refetch } = useFreshApi<Source>(`/admin/sources/${id}`);
@@ -162,45 +164,54 @@ export default function SourceDetailPage() {
               <ExternalLink aria-hidden />
               Open sheet<span className="sr-only"> (opens in a new tab)</span>
             </a>
-            <RenameDialog source={s} />
-            {pending ? (
-              <Confirm
-                trigger={<Button variant="outline">Discard new sheet</Button>}
-                title="Discard this new sheet?"
-                description="It goes back to this term's history. The current sheet stays active and student scores do not change."
-                confirmLabel="Discard"
-                destructive
-                onConfirm={() => discard.mutateAsync(undefined)}
-              />
-            ) : active ? (
-              <Confirm
-                trigger={
-                  <Button variant="outline">
-                    <Power aria-hidden />
-                    Disable
-                  </Button>
-                }
-                title="Disable this source?"
-                description="Syncs will skip it. Data already imported stays as it is."
-                confirmLabel="Disable source"
-                destructive
-                onConfirm={() => setStatus.mutateAsync('DISABLED')}
-              />
-            ) : (
-              <Button variant="outline" onClick={() => setStatus.mutate('ACTIVE')}>
-                <Power aria-hidden />
-                Enable
-              </Button>
-            )}
-            {pending ? (
-              <SyncPendingSheet
-                sourceId={s.id}
-                disabled={!previewConfirmed}
-                running={runningJobId !== null}
-              />
-            ) : (
-              <SyncActiveSheet sourceId={s.id} disabled={!active} running={runningJobId !== null} />
-            )}
+            <Can permission="sheets.manage">
+              <RenameDialog source={s} />
+              {pending ? (
+                <Confirm
+                  trigger={<Button variant="outline">Discard new sheet</Button>}
+                  title="Discard this new sheet?"
+                  description="It goes back to this term's history. The current sheet stays active and student scores do not change."
+                  confirmLabel="Discard"
+                  destructive
+                  onConfirm={() => discard.mutateAsync(undefined)}
+                />
+              ) : active ? (
+                <Confirm
+                  trigger={
+                    <Button variant="outline">
+                      <Power aria-hidden />
+                      Disable
+                    </Button>
+                  }
+                  title="Disable this source?"
+                  description="Syncs will skip it. Data already imported stays as it is."
+                  confirmLabel="Disable source"
+                  destructive
+                  onConfirm={() => setStatus.mutateAsync('DISABLED')}
+                />
+              ) : (
+                <Button variant="outline" onClick={() => setStatus.mutate('ACTIVE')}>
+                  <Power aria-hidden />
+                  Enable
+                </Button>
+              )}
+            </Can>
+            {/* Syncing one sheet also runs its preview and reads its release state. */}
+            <Can permission={['sync.run', 'sheets.manage', 'scores.release']}>
+              {pending ? (
+                <SyncPendingSheet
+                  sourceId={s.id}
+                  disabled={!previewConfirmed}
+                  running={runningJobId !== null}
+                />
+              ) : (
+                <SyncActiveSheet
+                  sourceId={s.id}
+                  disabled={!active}
+                  running={runningJobId !== null}
+                />
+              )}
+            </Can>
           </>
         }
       />
@@ -260,10 +271,14 @@ export default function SourceDetailPage() {
         </Card>
 
         <Section title="Subject tabs">
-          <TermMappings sourceId={s.id} termId={s.term.id} readOnly={!active && !pending} />
+          <TermMappings
+            sourceId={s.id}
+            termId={s.term.id}
+            readOnly={(!active && !pending) || !canManage}
+          />
         </Section>
 
-        {pending ? (
+        {pending && canManage ? (
           <Section title="Preview">
             <SheetPreviewPanel sourceId={s.id} />
           </Section>

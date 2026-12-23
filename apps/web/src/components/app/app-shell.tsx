@@ -10,8 +10,8 @@ import { PageLoading } from '@/components/app/states';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useAuth, useRequireRole } from '@/lib/auth';
-import type { Role } from '@/lib/types';
+import { useAuth, useRequirePortal } from '@/lib/auth';
+import { canOpen, type Portal } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
 export interface NavItem {
@@ -189,7 +189,7 @@ function UserBlock({
 }
 
 interface AppShellProps {
-  role: Role;
+  portal: Portal;
   subtitle: string;
   nav: NavItem[];
   footerNav?: NavItem[];
@@ -198,9 +198,9 @@ interface AppShellProps {
 
 /**
  * Portal layout: sidebar on large screens (collapsible to an icon rail, remembered per browser),
- * slide-out menu below `lg`. Renders nothing until the signed-in user is confirmed to have
- * `role`. Everything depends on the session and the URL, so the prerendered HTML is only the
- * loading state.
+ * slide-out menu below `lg`. Renders nothing until the signed-in user is confirmed to belong to
+ * `portal` and to be allowed on this page; the menu lists only pages they may open. Everything
+ * depends on the session and the URL, so the prerendered HTML is only the loading state.
  */
 export function AppShell(props: AppShellProps) {
   return (
@@ -210,15 +210,18 @@ export function AppShell(props: AppShellProps) {
   );
 }
 
-function Shell({ role, subtitle, nav, footerNav, children }: AppShellProps) {
-  const me = useRequireRole(role);
+function Shell({ portal, subtitle, nav, footerNav, children }: AppShellProps) {
+  const me = useRequirePortal(portal);
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const collapsed = useSyncExternalStore(collapsedStore.subscribe, collapsedStore.get, () => false);
 
   if (!me) return <PageLoading />;
   const name = me.student?.fullName ?? me.displayName ?? me.username;
-  const detail = me.student?.studentCode ?? (role === 'ADMIN' ? 'Administrator' : me.username);
+  const detail =
+    me.student?.studentCode ??
+    (portal === 'staff' ? (me.role?.name ?? 'No role yet') : me.username);
+  const items = nav.filter((item) => canOpen(me, item.href));
 
   const toggle = () => collapsedStore.set(!collapsed);
 
@@ -242,9 +245,13 @@ function Shell({ role, subtitle, nav, footerNav, children }: AppShellProps) {
           </RailTooltip>
         )}
       </div>
-      <nav aria-label="Main" className="flex-1 overflow-x-hidden overflow-y-auto">
-        <NavLinks items={nav} pathname={pathname} collapsed={rail} onNavigate={onNavigate} />
-      </nav>
+      {items.length ? (
+        <nav aria-label="Main" className="flex-1 overflow-x-hidden overflow-y-auto">
+          <NavLinks items={items} pathname={pathname} collapsed={rail} onNavigate={onNavigate} />
+        </nav>
+      ) : (
+        <div className="flex-1" />
+      )}
       <div className="space-y-3">
         {footerNav ? (
           <nav aria-label="Account">

@@ -7,8 +7,8 @@ import { E2E } from '../support/stack.js';
  */
 async function signIn(page: Page) {
   await page.goto('/login');
-  await page.getByLabel(/Username or student ID/).fill(E2E.adminUser);
-  await page.locator('input[name=password]').fill(E2E.adminPassword);
+  await page.getByLabel(/Username or student ID/).fill(E2E.managerUser);
+  await page.locator('input[name=password]').fill(E2E.managerPassword);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }

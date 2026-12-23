@@ -12,6 +12,7 @@ import {
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SyncJobsTable } from '@/components/admin/sync-jobs-table';
+import { Can } from '@/components/app/can';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { GenerationStatusPill } from '@/components/app/status';
 import { SummarySkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
@@ -74,17 +75,21 @@ export default function AdminDashboardPage() {
         description="Overview of students, courses and synchronization."
         actions={
           <>
-            <Link
-              href="/admin/students?status=PENDING"
-              className={buttonVariants({ variant: 'outline' })}
-            >
-              <KeyRound aria-hidden />
-              Issue credentials
-            </Link>
-            <Link href="/admin/sync" className={buttonVariants()}>
-              <RefreshCw aria-hidden />
-              Sync center
-            </Link>
+            <Can permission="users.credentials.issue">
+              <Link
+                href="/admin/student-accounts?status=PENDING"
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                <KeyRound aria-hidden />
+                Issue credentials
+              </Link>
+            </Can>
+            <Can permission="sync.read">
+              <Link href="/admin/sync" className={buttonVariants()}>
+                <RefreshCw aria-hidden />
+                Sync center
+              </Link>
+            </Can>
           </>
         }
       />

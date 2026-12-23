@@ -57,7 +57,7 @@ test.beforeAll(async () => {
     const [t1, t2, t3, , t5] = gen.terms;
     const general = await prisma.program.findUniqueOrThrow({ where: { code: 'GENERAL' } });
     const classes = await prisma.termClass.findMany({ where: { termId: t1!.id } });
-    const registrar = await prisma.user.findUniqueOrThrow({ where: { username: E2E.adminUser } });
+    const registrar = await prisma.user.findUniqueOrThrow({ where: { username: E2E.managerUser } });
     for (const [n, term] of [t1!, t2!].entries()) {
       await prisma.googleSheetSource.create({
         data: {
@@ -187,8 +187,8 @@ let admin: Page;
 test.beforeAll(async ({ browser }) => {
   admin = await (await browser.newContext()).newPage();
   await admin.goto('/login');
-  await admin.getByLabel(/Username or student ID/).fill(E2E.adminUser);
-  await admin.locator('input[name=password]').fill(E2E.adminPassword);
+  await admin.getByLabel(/Username or student ID/).fill(E2E.managerUser);
+  await admin.locator('input[name=password]').fill(E2E.managerPassword);
   await admin.getByRole('button', { name: 'Sign in' }).click();
   await expect(admin).toHaveURL(/\/admin$/);
 });
@@ -366,7 +366,9 @@ const rows = (page: Page) => page.getByRole('table').last().locator('tbody tr');
 async function column(page: Page, index: number): Promise<string[]> {
   return rows(page).evaluateAll<string[], number>(
     (trs, i) =>
-      trs.map((tr) => ((tr as unknown as { cells: { innerText: string }[] }).cells[i]?.innerText ?? '').trim()),
+      trs.map((tr) =>
+        ((tr as unknown as { cells: { innerText: string }[] }).cells[i]?.innerText ?? '').trim(),
+      ),
     index,
   );
 }

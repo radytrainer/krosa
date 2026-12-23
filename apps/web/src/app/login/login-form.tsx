@@ -10,7 +10,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ApiError, UNREACHABLE, apiFetch } from '@/lib/api';
-import { homeFor, rememberedIdleTimeout, useAuth } from '@/lib/auth';
+import { rememberedIdleTimeout, useAuth } from '@/lib/auth';
+import { destinationFor } from '@/lib/permissions';
 import { json } from '@/lib/query';
 import type { Me } from '@/lib/types';
 import { signedOutMessage } from './signed-out-message';
@@ -35,13 +36,6 @@ function safeNext(value: string | null): string | null {
 
 const noSubscribe = () => () => undefined;
 
-function destination(me: Me, next: string | null): string {
-  if (me.mustChangePassword) return '/change-password';
-  const home = homeFor(me);
-  // Follow `next` only into the user's own portal.
-  return next && next.startsWith(home) ? next : home;
-}
-
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -57,7 +51,7 @@ export function LoginForm() {
 
   // Already signed in: go straight to the portal.
   useEffect(() => {
-    if (!loading && me) router.replace(destination(me, next));
+    if (!loading && me) router.replace(destinationFor(me, next));
   }, [loading, me, next, router]);
 
   const submit = onSubmit(async (data, form) => {
@@ -72,7 +66,7 @@ export function LoginForm() {
       // The page stays mounted (hidden) after navigating away: never leave the password in it.
       form.reset();
       setBusy(false);
-      router.replace(destination(user, next));
+      router.replace(destinationFor(user, next));
     } catch (err) {
       setError(err instanceof ApiError ? (MESSAGES[err.code] ?? err.message) : UNREACHABLE);
       form.querySelector<HTMLInputElement>('input[name=password]')!.value = '';
