@@ -6,19 +6,19 @@ release terms and manage students.
 
 ## Layout
 
-| Path                  | What                                                                  |
-| --------------------- | --------------------------------------------------------------------- |
-| `apps/api`            | NestJS REST API (`/api/v1`)                                           |
+| Path                  | What                                                                        |
+| --------------------- | --------------------------------------------------------------------------- |
+| `apps/api`            | NestJS REST API (`/api/v1`)                                                 |
 | `apps/worker`         | BullMQ worker: syncs, Telegram notices, transcript exports, Follow-up posts |
-| `apps/web`            | Next.js admin and student app                                         |
-| `deploy`              | Beta server (native): Caddyfile and the `app.env` template            |
-| `packages/sheets`     | Reads term workbooks: layout detection, roster, subject rows          |
-| `packages/sync`       | Sync engine, preview, term enrollments (`student-terms.ts`)           |
-| `packages/database`   | Prisma schema, migrations, defaults (`ssrs_apply_term_defaults`)      |
-| `packages/shared`     | Types and rules shared by API, worker and web (grading, results)      |
-| `packages/transcript` | Transcript Word template filling, PDF via LibreOffice, ZIP export     |
-| `e2e`                 | Playwright end-to-end scenario                                        |
-| `docs`                | Requirements, design, decisions, operations; start at the table below |
+| `apps/web`            | Next.js admin and student app                                               |
+| `deploy`              | Beta server (native): Caddyfile and the `app.env` template                  |
+| `packages/sheets`     | Reads term workbooks: layout detection, roster, subject rows                |
+| `packages/sync`       | Sync engine, preview, term enrollments (`student-terms.ts`)                 |
+| `packages/database`   | Prisma schema, migrations, defaults (`ssrs_apply_term_defaults`)            |
+| `packages/shared`     | Types and rules shared by API, worker and web (grading, results)            |
+| `packages/transcript` | Transcript Word template filling, PDF via LibreOffice, ZIP export           |
+| `e2e`                 | Playwright end-to-end scenario                                              |
+| `docs`                | Requirements, design, decisions, operations; start at the table below       |
 
 ## Docs
 
@@ -29,6 +29,7 @@ release terms and manage students.
 | [delivery-plan-2027.md](docs/delivery-plan-2027.md)                       | Decisions D1–D38, the term-workbook design |
 | [plan-group-chat-notifications.md](docs/plan-group-chat-notifications.md) | Telegram group notices (TG1–TG6)           |
 | [plan-transcript-export.md](docs/plan-transcript-export.md)               | Transcript export (TR1–TR14)               |
+| [plan-student-followup.md](docs/plan-student-followup.md)                 | Follow-up board and roles (SF1–SF14)       |
 | [google-sheets-template.md](docs/google-sheets-template.md)               | The sheet format and import rules          |
 | [database-design.md](docs/database-design.md)                             | Tables and constraints                     |
 | [api-specification.md](docs/api-specification.md)                         | Every route                                |
@@ -79,8 +80,8 @@ E2E_CHANNEL=msedge pnpm test:e2e
   3. An admin deletes a student account that was never used (never signed in, password never
      changed, name never edited by an admin) and is no longer in any `ALL` tab, after typing the
      student ID, through the owner function `ssrs_delete_student` (decisions.md GL12–GL14).
-  Audit entries are never deleted by any of these. A student who left uses the Withdrawn /
-  Dropped out status, never deletion.
+     Audit entries are never deleted by any of these. A student who left uses the Withdrawn /
+     Dropped out status, never deletion.
 - Students see only their own data, and only released terms.
 - Teacher comments are plain text; never render them as HTML.
 - Never put real student names in fixtures, logs, test output or reports. Use IDs and counts.
