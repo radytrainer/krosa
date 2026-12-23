@@ -99,7 +99,8 @@ export function createAppTestClient(url?: string): PrismaClient {
 let sharedOwner: PrismaClient | undefined;
 
 /**
- * Empties every application table (fast reset between test files). TRUNCATE needs the owner
+ * Empties every application table (fast reset between test files), except the three that a
+ * migration seeds and nothing else writes: the roles and what each may do. TRUNCATE needs the owner
  * (the application role has no TRUNCATE privilege), so this uses an owner connection; the client
  * passed in only has to point at the test database.
  */
@@ -107,7 +108,8 @@ export async function truncateAllTables(_prisma?: PrismaClient): Promise<void> {
   sharedOwner ??= createOwnerTestClient();
   const rows = await sharedOwner.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables
-    WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    WHERE schemaname = 'public'
+      AND tablename NOT IN ('_prisma_migrations', 'permission_sets', 'permission_set_items', 'roles')`;
   if (rows.length === 0) return;
   const list = rows.map((r) => `"public"."${r.tablename.replace(/"/g, '""')}"`).join(', ');
   // TRUNCATE does not fire row-level triggers, so append-only tables can be emptied here.

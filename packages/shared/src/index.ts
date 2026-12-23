@@ -12,3 +12,4 @@ export * from './transcript/index.js';
 export * from './generation-status.js';
 export * from './student-sync.js';
 export * from './followup.js';
+export * from './permissions.js';

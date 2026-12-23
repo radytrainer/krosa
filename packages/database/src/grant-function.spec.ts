@@ -73,3 +73,21 @@ describe('ssrs_grant_app_role() in 20261204120000_generation_lifecycle', () => {
     ]);
   });
 });
+
+describe('ssrs_grant_app_role() in 20261224090100_roles_permissions', () => {
+  const lifecycle = grantFunction('20261204120000_generation_lifecycle');
+  const roles = grantFunction('20261224090100_roles_permissions');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(roles.filter((l) => lifecycle.includes(l))).toEqual(lifecycle);
+  });
+
+  it('adds only the revokes on the roles and permissions', () => {
+    expect(roles.filter((l) => !lifecycle.includes(l))).toEqual([
+      '-- 20261224090100_roles_permissions: what a role may do changes only by migration; a role',
+      '-- assignment is changed, never deleted.',
+      `EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON TABLE "permission_sets", "permission_set_items", "roles" FROM %I', app_role);`,
+      `EXECUTE format('REVOKE DELETE ON TABLE "user_roles" FROM %I', app_role);`,
+    ]);
+  });
+});

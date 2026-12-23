@@ -22,8 +22,11 @@ datasource db {
 // ---------------------------------------------------------------------------------------------
 
 enum UserRole {
+  /// Staff accounts from before the roles (20261224090100); gives no rights by itself.
   ADMIN
   STUDENT
+  /// Staff accounts created since the roles. What they may do comes from user_roles.
+  STAFF
 }
 
 enum UserStatus {
@@ -79,9 +82,59 @@ model User {
   previewsConfirmed    SheetPreview[]            @relation("PreviewConfirmedBy")
   gradeScalesConfirmed GradeScale[]
   termIssuesResolved   StudentTermIssue[]
+  staffRole            UserRoleAssignment?
 
   @@index([role, status])
   @@map("users")
+}
+
+/// A named list of permissions. Read-only for the application: changed only by migration.
+model PermissionSet {
+  code        String @id
+  description String
+
+  items PermissionSetItem[]
+  roles Role[]
+
+  @@map("permission_sets")
+}
+
+model PermissionSetItem {
+  setCode    String @map("set_code")
+  /// One of PERMISSIONS in packages/shared/src/permissions.ts.
+  permission String
+
+  set PermissionSet @relation(fields: [setCode], references: [code], onDelete: Restrict)
+
+  @@id([setCode, permission])
+  @@map("permission_set_items")
+}
+
+/// The five roles. Manager and Coordinator point to the same set.
+model Role {
+  code    String @id
+  name    String
+  setCode String @map("set_code")
+
+  set         PermissionSet        @relation(fields: [setCode], references: [code], onDelete: Restrict)
+  assignments UserRoleAssignment[]
+
+  @@map("roles")
+}
+
+/// The role of one staff account. Students have no row (role STUDENT follows from users.role); a
+/// trigger refuses one. Never deleted.
+model UserRoleAssignment {
+  userId     String   @id @map("user_id") @db.Uuid
+  roleCode   String   @map("role_code")
+  /// No FK, like audit_logs. Null: the migration or the command line.
+  assignedBy String?  @map("assigned_by") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role Role @relation(fields: [roleCode], references: [code], onDelete: Restrict)
+
+  @@map("user_roles")
 }
 
 model AuthSession {
