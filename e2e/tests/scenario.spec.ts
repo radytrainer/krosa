@@ -51,6 +51,14 @@ async function newPage(browser: Browser): Promise<Page> {
 const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
 
+/** Opens the scenario's student from the list. Searches first: other specs leave students in newer
+ *  generations, which fill the first page. */
+async function openStudent(page: Page) {
+  await nav(page, 'Students').click();
+  await page.getByLabel('Search students').fill(STUDENT.id);
+  await page.getByRole('link', { name: STUDENT.name }).click();
+}
+
 /** Counts the tab detections (POST .../detect) a page sends from now on. */
 function countDetections(page: Page) {
   let n = 0;
@@ -361,8 +369,7 @@ test('5d. the "Start this sync?" dialog opens only from a click on this visit', 
 });
 
 test('6. issues a temporary password to a student', async () => {
-  await nav(admin, 'Students').click();
-  await admin.getByRole('link', { name: STUDENT.name }).click();
+  await openStudent(admin);
   await admin.getByRole('button', { name: 'Issue password' }).click();
   await admin.getByRole('alertdialog').getByRole('button', { name: 'Issue password' }).click();
   const shown = admin.getByRole('dialog').locator('code');
@@ -515,8 +522,7 @@ async function setLogicMarks(mark: number | null, restore?: { id: string; mark: 
 }
 
 test('9a. final scores and grades are coloured by tone, readable in light and dark', async ({}, info) => {
-  await nav(admin, 'Students').click();
-  await admin.getByRole('link', { name: STUDENT.name }).click();
+  await openStudent(admin);
   await expect(admin.getByRole('heading', { name: STUDENT.name })).toBeVisible();
   const adminStudentPage = admin.url();
 
