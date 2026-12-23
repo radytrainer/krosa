@@ -20,6 +20,7 @@ import { SheetMappingsModule } from './sheet-mappings/sheet-mappings.module.js';
 import { SheetsSourcesModule } from './sheets-sources/sheets-sources.module.js';
 import { SyncModule } from './sync/sync.module.js';
 import { StudentsModule } from './students/students.module.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({})
 export class AppModule {
@@ -37,6 +38,7 @@ export class AppModule {
         GenerationsModule,
         GroupChatModule,
         StudentsModule,
+        UsersModule,
         ResultsModule,
         ProgramsModule,
         SheetsSourcesModule,

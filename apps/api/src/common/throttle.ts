@@ -24,6 +24,12 @@ export interface ThrottleOptions {
 /** Route-specific limits on top of the global per-IP limit (docs/security.md §7). */
 export const Throttle = (options: ThrottleOptions) => SetMetadata(THROTTLE, options);
 
+/** Bulk issuance, single resets and new staff share one budget per user (docs/security.md §7). */
+export const CREDENTIALS_LIMIT: ThrottleOptions = {
+  bucket: 'credentials',
+  perUser: { limit: 20, windowSeconds: 60 },
+};
+
 /** Exempts a route from every limit (health probes). */
 export const SkipThrottle = () => SetMetadata(SKIP_THROTTLE, true);
 

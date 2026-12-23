@@ -174,6 +174,6 @@ export class AuthController {
   @ApiCookieAuth()
   @ApiOkResponse({ description: 'The signed-in user' })
   me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
-    return this.auth.me(user.userId);
+    return this.auth.me(user.userId, user);
   }
 }

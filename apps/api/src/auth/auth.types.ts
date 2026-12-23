@@ -1,11 +1,17 @@
-import type { UserRole } from '@ssrs/database';
+import type { MeRole, Permission } from '@ssrs/shared';
 
-/** The authenticated principal, derived only from a verified access token. */
-export interface AuthUser {
+/** What an access token states: who and which session. Never what the account may do. */
+export interface TokenPrincipal {
   userId: string;
-  role: UserRole;
   sessionId: string;
   mustChangePassword: boolean;
+}
+
+/** The authenticated principal: the verified token plus the access read from the database. */
+export interface AuthUser extends TokenPrincipal {
+  /** Null when a staff account has no role yet: it may do nothing. */
+  role: MeRole | null;
+  permissions: ReadonlySet<Permission>;
 }
 
 /** The Follow-up integration, set only on @Integration() routes from the shared API key. */

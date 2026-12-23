@@ -89,6 +89,28 @@ describe('log redaction', () => {
   });
 });
 
+describe('search text in request URLs', () => {
+  it.each([
+    [
+      '/api/v1/admin/students?q=Invented%20Name&page=2',
+      '/api/v1/admin/students?q=[REDACTED]&page=2',
+    ],
+    [
+      '/api/v1/admin/student-accounts?page=2&Q=Invented',
+      '/api/v1/admin/student-accounts?page=2&Q=[REDACTED]',
+    ],
+    [
+      '/api/v1/admin/students?%71=Invented&q[]=Invented',
+      '/api/v1/admin/students?%71=[REDACTED]&q[]=[REDACTED]',
+    ],
+    ['/api/v1/admin/audit-logs?seq=5', '/api/v1/admin/audit-logs?seq=5'],
+  ])('%s', (url, logged) => {
+    const { logger, lines } = capture();
+    logger.info({ req: { id: 'req-12345678', method: 'GET', url } });
+    expect((lines[0]!['req'] as { url: string }).url).toBe(logged);
+  });
+});
+
 describe('integration request URLs', () => {
   it('drop the query string (search text, cursor) for /api/v1/integration paths only', () => {
     const { logger, lines } = capture();

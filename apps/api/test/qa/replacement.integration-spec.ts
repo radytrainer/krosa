@@ -16,9 +16,17 @@ import {
 import { runSourceSync } from '@ssrs/sync';
 import { confirmAllTabs } from '@ssrs/sync/testing';
 // The worker's processor is loaded at run time (it lives outside this package's rootDir).
-const WORKER_PROCESSOR = new URL('../../../worker/src/sync/sync.processor.ts', import.meta.url).href;
+const WORKER_PROCESSOR = new URL('../../../worker/src/sync/sync.processor.ts', import.meta.url)
+  .href;
 import request from 'supertest';
-import { api, insertSession, login, seedUser, WEB_ORIGIN } from '../support/test-app.js';
+import {
+  accountAdmin,
+  api,
+  insertSession,
+  login,
+  seedUser,
+  WEB_ORIGIN,
+} from '../support/test-app.js';
 import {
   ADMIN,
   ADMIN_V1,
@@ -328,7 +336,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
     it('#1 #5 #8 term holds only B; A data gone; preview counts are exact; one audit entry', async () => {
       const t1 = h.terms[1]!;
       const before = {
-        scores: await prisma.assessmentScore.count({ where: { enrollment: { offering: { termId: t1 } } } }),
+        scores: await prisma.assessmentScore.count({
+          where: { enrollment: { offering: { termId: t1 } } },
+        }),
         revisions: await prisma.assessmentScoreRevision.count({
           where: { score: { enrollment: { offering: { termId: t1 } } } },
         }),
@@ -394,9 +404,7 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       expect(
         (await prisma.sheetPreview.findUniqueOrThrow({ where: { id: p.id } })).confirmedAt,
       ).toBeNull();
-      await admin()
-        .post(confirmUrl(id, p.id), { confirmTermLabel: 'GEN2027 Term 1' })
-        .expect(200);
+      await admin().post(confirmUrl(id, p.id), { confirmTermLabel: 'GEN2027 Term 1' }).expect(200);
 
       const jobId = await startJob(id);
       await h.runJob(jobId);
@@ -786,7 +794,10 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       expect(job.status).toBe('SUCCEEDED_WITH_ERRORS');
       const errors = await jobErrors(jobId);
       expect(errors).toContainEqual(
-        expect.objectContaining({ code: 'STUDENT_IN_OTHER_GENERATION', studentCode: 'PNC2030-001' }),
+        expect.objectContaining({
+          code: 'STUDENT_IN_OTHER_GENERATION',
+          studentCode: 'PNC2030-001',
+        }),
       );
       expect(errors).toContainEqual(
         expect.objectContaining({ code: 'STUDENT_ID_CONFLICT', studentCode: 'PNC2027-050' }),
@@ -832,18 +843,25 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
           firstName: 'X',
         })
         .expect(404);
-      await admin().patch(url, { lastName: 'NUL\u0000' }).expect((r) => {
-        expect([400, 422]).toContain(r.status);
-      });
+      await admin()
+        .patch(url, { lastName: 'NUL\u0000' })
+        .expect((r) => {
+          expect([400, 422]).toContain(r.status);
+        });
       await admin().patch(url, { firstName: 123 }).expect(400);
-      expect(
-        await prisma.student.findUniqueOrThrow({ where: { id: s2.id } }),
-      ).toMatchObject({ firstName: s2.firstName, lastName: s2.lastName });
+      expect(await prisma.student.findUniqueOrThrow({ where: { id: s2.id } })).toMatchObject({
+        firstName: s2.firstName,
+        lastName: s2.lastName,
+      });
 
       const view = (
         await admin().patch(url, { firstName: 'NEWFIRST', lastName: 'NEWLAST' }).expect(200)
       ).body;
-      expect(view).toMatchObject({ firstName: 'NEWFIRST', lastName: 'NEWLAST', fullName: 'NEWFIRST NEWLAST' });
+      expect(view).toMatchObject({
+        firstName: 'NEWFIRST',
+        lastName: 'NEWLAST',
+        fullName: 'NEWFIRST NEWLAST',
+      });
       const audit = await prisma.auditLog.findFirstOrThrow({
         where: { action: 'student.name.changed', entityId: s2.id },
       });
@@ -859,16 +877,18 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       reader.set(SHEET_A, a);
       let jobId = await startJob(sourceA);
       await h.runJob(jobId);
-      expect((await jobErrors(jobId)).filter((e) => e.studentCode === 'PNC2027-002').map((e) => e.code)).toEqual([
-        'STUDENT_NAME_MISMATCH',
-      ]);
+      expect(
+        (await jobErrors(jobId)).filter((e) => e.studentCode === 'PNC2027-002').map((e) => e.code),
+      ).toEqual(['STUDENT_NAME_MISMATCH']);
       // The sheet is corrected: 002 imports again.
       a.tabs['ALL']![4]![1] = 'NEWFIRST';
       a.tabs['ALL']![4]![2] = 'NEWLAST';
       reader.set(SHEET_A, a);
       jobId = await startJob(sourceA);
       await h.runJob(jobId);
-      expect((await jobErrors(jobId)).filter((e) => e.code === 'STUDENT_NAME_MISMATCH')).toEqual([]);
+      expect((await jobErrors(jobId)).filter((e) => e.code === 'STUDENT_NAME_MISMATCH')).toEqual(
+        [],
+      );
       const mark = await prisma.assessmentScore.findFirstOrThrow({
         where: {
           enrollment: { studentId: s2.id },
@@ -900,7 +920,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       await student
         .post(`${ADMIN_V1}/students/issue-credentials`, { studentIds: ids, onlyPending: true })
         .expect(403);
-      const res = await admin()
+      const res = await (
+        await accountAdmin(h.ctx)
+      )
         .post(`${ADMIN_V1}/students/issue-credentials`, { studentIds: ids, onlyPending: true })
         .expect(200);
       expect(res.headers['content-type']).toContain('text/csv');
@@ -910,7 +932,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       expect(lines).toHaveLength(2);
       expect(lines[1]).toContain('PNC2027-004');
       const header = lines[0]!.split(',');
-      const password = lines[1]!.split(',')[header.indexOf('temporary_password')]!.replace(/"/g, '');
+      const password = lines[1]!
+        .split(',')
+        [header.indexOf('temporary_password')]!.replace(/"/g, '');
       expect(password.length).toBeGreaterThan(8);
       const after = await prisma.user.findUniqueOrThrow({ where: { id: created.userId } });
       expect(after.passwordHash).not.toBe(hashBefore);
@@ -959,11 +983,17 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
         expect(p.summary.canConfirm).toBe(true);
         const rc = p.summary.rosterCheck;
         expect(rc.earlierTerms).toEqual([1]);
-        expect(rc.missing.map((m: { studentCode: string; lastTerm: number }) => `${m.studentCode} ${m.lastTerm}`).toSorted()).toEqual(
-          MISSING.map((i) => `${code(i)} 1`).toSorted(),
-        );
+        expect(
+          rc.missing
+            .map((m: { studentCode: string; lastTerm: number }) => `${m.studentCode} ${m.lastTerm}`)
+            .toSorted(),
+        ).toEqual(MISSING.map((i) => `${code(i)} 1`).toSorted());
         expect(rc.new).toEqual(
-          NEW.map((i) => ({ studentCode: code(i), fullName: expect.any(String), existingAccount: false })),
+          NEW.map((i) => ({
+            studentCode: code(i),
+            fullName: expect.any(String),
+            existingAccount: false,
+          })),
         );
         await admin().post(confirmUrl(t2, p.id), { rosterChecked: true }).expect(200);
         const jobId = await startJob(t2, p.id);
@@ -1025,7 +1055,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
         expect(res.status).toBe(422);
         expect(await prisma.syncJob.count()).toBe(jobsBefore);
         expect(await everything()).toEqual(before);
-        expect(await prisma.student.count({ where: { studentCode: { in: NEW.map(code) } } })).toBe(0);
+        expect(await prisma.student.count({ where: { studentCode: { in: NEW.map(code) } } })).toBe(
+          0,
+        );
       });
     });
 
@@ -1053,9 +1085,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
       const p = await preview(t3);
       expect(p.summary.rosterCheck.earlierTerms).toEqual([1, 2]);
       expect(p.summary.rosterCheck.new).toEqual([]);
-      expect(p.summary.rosterCheck.missing.map((m: { studentCode: string }) => m.studentCode)).toEqual([
-        code(PROGRAM_T1_ONLY),
-      ]);
+      expect(
+        p.summary.rosterCheck.missing.map((m: { studentCode: string }) => m.studentCode),
+      ).toEqual([code(PROGRAM_T1_ONLY)]);
       await admin().post(confirmUrl(t3, p.id), { rosterChecked: true }).expect(200);
       const job = await syncSource(t3, p.id);
       expect(job.status).toBe('SUCCEEDED');
@@ -1100,9 +1132,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
         const p = await preview(id);
         expect(p.summary.canConfirm).toBe(true);
         const r = p.summary.replacement;
-        expect(r.students.accountsDeleted.map((s: { studentCode: string }) => s.studentCode)).toEqual([
-          code(PROGRAM_T1_ONLY),
-        ]);
+        expect(
+          r.students.accountsDeleted.map((s: { studentCode: string }) => s.studentCode),
+        ).toEqual([code(PROGRAM_T1_ONLY)]);
         expect(r.students.dataRemoved.map((s: { studentCode: string }) => s.studentCode)).toEqual([
           code(KEEP),
         ]);
@@ -1194,7 +1226,10 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
           expect(await prisma.student.count({ where: { studentCode: code(NEWID) } })).toBe(0);
           const pl = await prisma.assessmentScore.findMany({
             where: {
-              enrollment: { student: { studentCode: code(MOVED) }, offering: { termId: h.terms[2], title: 'PL' } },
+              enrollment: {
+                student: { studentCode: code(MOVED) },
+                offering: { termId: h.terms[2], title: 'PL' },
+              },
             },
           });
           expect(pl.map((s) => s.mark.toString())).toContain(String(value));
@@ -1207,12 +1242,28 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
   describe('#18 timing: replacement of 300 students x 6 subjects', () => {
     const STUDENTS = 300;
     const TABS = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
-    const MARKS = ['Quiz 1 10%', 'Quiz 2 10%', 'Homework 10%', 'Participation 10%', 'MIDTERM 25%', 'FINAL 35%'];
+    const MARKS = [
+      'Quiz 1 10%',
+      'Quiz 2 10%',
+      'Homework 10%',
+      'Participation 10%',
+      'MIDTERM 25%',
+      'FINAL 35%',
+    ];
     const sc = (i: number) => `QR2027-${String(i + 1).padStart(4, '0')}`;
 
     function workbook(version: number, ids: number[]): FakeSpreadsheet {
-      const rows = ids.map((i) => [sc(i), `F${i}`, `L${i}`, i % 2 ? 'M' : 'F', ['A', 'B', 'C', 'D'][i % 4]!]);
-      const tabs: FakeSpreadsheet['tabs'] = { _meta: termMetaTab('GEN2027', 1), ALL: [PROFILE, ...rows] };
+      const rows = ids.map((i) => [
+        sc(i),
+        `F${i}`,
+        `L${i}`,
+        i % 2 ? 'M' : 'F',
+        ['A', 'B', 'C', 'D'][i % 4]!,
+      ]);
+      const tabs: FakeSpreadsheet['tabs'] = {
+        _meta: termMetaTab('GEN2027', 1),
+        ALL: [PROFILE, ...rows],
+      };
       TABS.forEach((name, t) => {
         tabs[name] = [
           [...PROFILE, ...MARKS, 'COMMENTS'],
@@ -1267,7 +1318,9 @@ describe('QA replacement and roster checks (2026-11-14)', () => {
             return async (...args: unknown[]) => {
               const s = performance.now();
               try {
-                return await (target.$transaction as (...a: unknown[]) => Promise<unknown>)(...args);
+                return await (target.$transaction as (...a: unknown[]) => Promise<unknown>)(
+                  ...args,
+                );
               } finally {
                 const opts = args[1] as { timeout?: number } | undefined;
                 if (opts?.timeout === 300_000) txMs.push(performance.now() - s);

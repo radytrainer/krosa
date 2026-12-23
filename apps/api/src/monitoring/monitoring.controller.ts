@@ -6,7 +6,7 @@ import type {
   MonitoringSubjectSummaryView,
   MonitoringTermSubjectsView,
 } from '@ssrs/shared';
-import { Roles } from '../auth/decorators.js';
+import { RequirePermission } from '../auth/decorators.js';
 import {
   SubjectQueryDto,
   SubjectStudentsQueryDto,
@@ -18,7 +18,7 @@ import { MonitoringService } from './monitoring.service.js';
 /** Subject monitoring: read-only, never cached, not audited (docs/api-specification.md). */
 @ApiTags('admin: monitoring')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('monitoring.read')
 @Controller('admin/monitoring')
 export class MonitoringController {
   constructor(private readonly monitoring: MonitoringService) {}

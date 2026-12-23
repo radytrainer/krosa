@@ -64,7 +64,11 @@ export class AuthGuard implements CanActivate {
     const check = await this.sessions.checkSession(result.user.sessionId, result.user.userId);
     if (!check.ok) throw sessionRejection(check.reason);
 
-    req.user = result.user;
+    req.user = {
+      ...result.user,
+      role: check.access.role,
+      permissions: check.access.permissions,
+    };
     return true;
   }
 }

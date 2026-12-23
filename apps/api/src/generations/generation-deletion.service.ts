@@ -110,7 +110,7 @@ export class GenerationDeletionService {
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<{ deleted: true; counts: GenerationDeletionCounts }> {
-    await this.auth.verifyAdminPassword(actor, password, meta);
+    await this.auth.verifyOwnPassword(actor, password, meta);
 
     const generation = await this.prisma.client.generation.findUnique({
       where: { id },

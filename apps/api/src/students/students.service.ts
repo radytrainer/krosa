@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
+import type { StudentAccount } from '@ssrs/shared';
 import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -18,6 +19,7 @@ import { paginated, skipTake, type Paginated } from '../common/pagination.js';
 import type { RequestMeta } from '../common/request-meta.js';
 import { API_ENV, type ApiEnv } from '../config/env.js';
 import { PrismaService } from '../infra/prisma.service.js';
+import { StudentAccountsService } from '../users/student-accounts.service.js';
 import type {
   IssueCredentialsDto,
   ListStudentsQueryDto,
@@ -148,6 +150,7 @@ export class StudentsService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly guard: AcademicGuardService,
+    private readonly accounts: StudentAccountsService,
   ) {}
 
   /**
@@ -297,7 +300,7 @@ export class StudentsService {
     dto: UpdateStudentStatusDto,
     actor: AuthUser,
     meta: RequestMeta,
-  ): Promise<StudentView> {
+  ): Promise<StudentAccount> {
     const student = await this.prisma.client.student.findUnique({
       where: { id },
       include: {
@@ -308,7 +311,7 @@ export class StudentsService {
     });
     if (!student) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Student not found' });
     const current = student.user.status;
-    if (current === dto.status) return this.get(id);
+    if (current === dto.status) return this.accounts.get(id);
 
     if (dto.status === 'ACTIVE' && current === 'PENDING') {
       throw new ConflictException({
@@ -343,7 +346,7 @@ export class StudentsService {
       return ended;
     });
     if (revoked) await this.sessions.announce(revoked);
-    return this.get(id);
+    return this.accounts.get(id);
   }
 
   /**

@@ -1,14 +1,15 @@
 import 'reflect-metadata';
 import { RequestMethod, type DynamicModule, type Type } from '@nestjs/common';
 import { METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
+import { isPermission } from '@ssrs/shared';
 import { AppModule } from '../app.module.js';
-import { ANY_AUTHENTICATED, IS_PUBLIC, ROLES } from '../auth/decorators.js';
+import { ANY_AUTHENTICATED, IS_PUBLIC, REQUIRED_PERMISSIONS } from '../auth/decorators.js';
 import { loadApiEnv } from '../config/env.js';
 import { INTEGRATION } from '../integration/integration.decorators.js';
 
 /**
- * Deny-by-default is enforced at runtime by RolesGuard; this test fails CI earlier, when a route
- * is added without an explicit access policy or with the wrong role for its area
+ * Deny-by-default is enforced at runtime by PermissionsGuard; this test fails CI earlier, when a route
+ * is added without an explicit access policy or with a permission of the wrong area
  * (docs/security.md §4). It reads Nest's route metadata, so no app or database is started.
  */
 
@@ -35,7 +36,7 @@ interface Route {
   method: string;
   path: string;
   isPublic: boolean;
-  roles: string[] | undefined;
+  permissions: string[] | undefined;
   anyAuthenticated: boolean;
   integration: boolean;
 }
@@ -57,7 +58,7 @@ function routesOf(controller: Type<unknown>): Route[] {
         method,
         path: `/${[base, sub].filter((p) => p && p !== '/').join('/')}`.replaceAll('//', '/'),
         isPublic: meta<boolean>(IS_PUBLIC) ?? false,
-        roles: meta<string[]>(ROLES),
+        permissions: meta<string[]>(REQUIRED_PERMISSIONS),
         anyAuthenticated: meta<boolean>(ANY_AUTHENTICATED) ?? false,
         integration: meta<boolean>(INTEGRATION) ?? false,
       },
@@ -84,19 +85,24 @@ describe('route access policies', () => {
     const offenders = routes
       .filter(
         (r) =>
-          [r.isPublic, r.roles !== undefined, r.anyAuthenticated, r.integration].filter(Boolean)
-            .length !== 1,
+          [r.isPublic, r.permissions !== undefined, r.anyAuthenticated, r.integration].filter(
+            Boolean,
+          ).length !== 1,
       )
       .map(label);
     expect(offenders).toEqual([]);
   });
 
-  it('restricts /admin routes to ADMIN and /student routes to STUDENT', () => {
+  it('gives /student routes the student permission and /admin routes only staff ones', () => {
     const wrong = routes
       .filter(
         (r) =>
-          (r.path.startsWith('/admin') && JSON.stringify(r.roles) !== '["ADMIN"]') ||
-          (r.path.startsWith('/student') && JSON.stringify(r.roles) !== '["STUDENT"]'),
+          (r.path.startsWith('/admin') &&
+            (!r.permissions?.length ||
+              r.permissions.includes('results.own.read') ||
+              !r.permissions.every(isPermission))) ||
+          (r.path.startsWith('/student') &&
+            JSON.stringify(r.permissions) !== '["results.own.read"]'),
       )
       .map(label);
     expect(wrong).toEqual([]);

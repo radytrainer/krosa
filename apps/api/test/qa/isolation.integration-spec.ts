@@ -3,6 +3,7 @@ import { gen2028WorkbookFixture, termWorkbookFixture } from '@ssrs/sheets/testin
 import { confirmAllTabs } from '@ssrs/sync/testing';
 import request from 'supertest';
 import {
+  accountAdmin,
   api,
   clearRateLimits,
   login,
@@ -72,16 +73,17 @@ describe('QA B: authorization and data isolation', () => {
     // generation, student deletion-check, DELETE student) = 85 admin, 99 in all. Student sync 2
     // since 2026-12-08 (sync-preview, sync) = 87 admin, 101 in all. Follow-up integration 4 since
     // 2026-12-11 (search, get one, sync generation, sync one; all GET, API key only, none public;
-    // the bot login of the first design is gone) = 105 in all.
+    // the bot login of the first design is gone) = 105 in all. Roles 7 since 2026-12-24 (users 5,
+    // student-accounts 2) = 94 admin, 112 in all.
     const MONITORING_ROUTES = [
       '/api/v1/admin/monitoring/generations',
       '/api/v1/admin/monitoring/terms/:generationId/:termNumber/subjects',
       '/api/v1/admin/monitoring/subjects/summary',
       '/api/v1/admin/monitoring/subjects/students',
     ];
-    it('sanity: the live route list matches the documented 105 routes', () => {
+    it('sanity: the live route list matches the documented 112 routes', () => {
       const routes = liveRoutes(ctx);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(87);
+      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(94);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
       const integration = routes.filter((r) => r.path.startsWith('/api/v1/integration'));
       expect(integration.map((r) => `${r.method} ${r.path}`).toSorted()).toEqual([
@@ -90,7 +92,7 @@ describe('QA B: authorization and data isolation', () => {
         'get /api/v1/integration/students/:studentId',
         'get /api/v1/integration/students/:studentId/sync',
       ]);
-      expect(routes).toHaveLength(105);
+      expect(routes).toHaveLength(112);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);
@@ -366,7 +368,7 @@ describe('QA B: authorization and data isolation', () => {
       const row = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode: CODE_A } });
       const url = `${ADMIN_V1}/students/${row.id}/status`;
       for (const extra of [{ role: 'ADMIN' }, { passwordHash: 'x' }, { generationId: ZERO }]) {
-        const res = await h.admin.patch(url, { status: 'ACTIVE', ...extra });
+        const res = await (await accountAdmin(ctx)).patch(url, { status: 'ACTIVE', ...extra });
         expect(res.status, JSON.stringify(extra)).toBe(400);
       }
       const patchGen = await h.admin.patch(`${ADMIN_V1}/generations/${h.generationId}`, {

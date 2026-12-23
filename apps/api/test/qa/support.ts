@@ -9,6 +9,7 @@ import { runSourceSync } from '@ssrs/sync';
 import { confirmAllTabs } from '@ssrs/sync/testing';
 import request from 'supertest';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -160,7 +161,9 @@ export async function createHarness(options: TestAppOptions = {}): Promise<Harne
 
     async activate(studentCode) {
       const row = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode } });
-      const issued = await h.admin
+      const issued = await (
+        await accountAdmin(ctx)
+      )
         .post(`${ADMIN_V1}/students/${row.id}/reset-password`)
         .expect(200);
       const student = api(await login(ctx, studentCode, issued.body.temporaryPassword));

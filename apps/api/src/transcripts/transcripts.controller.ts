@@ -21,7 +21,7 @@ import { ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { SIGNATURE_MAX_BYTES, asciiFileName } from '@ssrs/shared';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
   ExportTranscriptDto,
@@ -48,7 +48,7 @@ export function sendFile(res: Response, fileName: string, contentType: string): 
 /** Transcript export (docs/plan-transcript-export.md §6). Admins only; students see none of it. */
 @ApiTags('admin: transcripts')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('transcripts.read')
 @Controller('admin')
 export class TranscriptsController {
   constructor(private readonly transcripts: TranscriptsService) {}
@@ -59,6 +59,7 @@ export class TranscriptsController {
   }
 
   @Put('transcript-settings')
+  @RequirePermission('transcripts.manage')
   updateSettings(
     @Body() dto: UpdateTranscriptSettingsDto,
     @CurrentUser() user: AuthUser,
@@ -69,6 +70,7 @@ export class TranscriptsController {
 
   /** Multipart field `file`; the 1 MB limit is on the upload itself (413 above it). */
   @Put('transcript-settings/signature')
+  @RequirePermission('transcripts.manage')
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: SIGNATURE_MAX_BYTES, files: 1, fields: 0 } }),
@@ -91,6 +93,7 @@ export class TranscriptsController {
   }
 
   @Delete('transcript-settings/signature')
+  @RequirePermission('transcripts.manage')
   removeSignature(@CurrentUser() user: AuthUser, @Req() req: Request) {
     return this.transcripts.removeSignature(user, requestMeta(req));
   }
@@ -101,6 +104,7 @@ export class TranscriptsController {
   }
 
   @Post('terms/:id/transcript-subjects/copy-previous')
+  @RequirePermission('transcripts.manage')
   @HttpCode(HttpStatus.OK)
   copyPrevious(
     @Param('id', ParseUUIDPipe) id: string,
@@ -111,6 +115,7 @@ export class TranscriptsController {
   }
 
   @Patch('offerings/:id/transcript')
+  @RequirePermission('transcripts.manage')
   updateOffering(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateOfferingTranscriptDto,
@@ -121,6 +126,7 @@ export class TranscriptsController {
   }
 
   @Patch('students/:id/study-status')
+  @RequirePermission('students.manage')
   studyStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: StudyStatusDto,

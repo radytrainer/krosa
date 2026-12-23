@@ -29,15 +29,15 @@ export function resolveRequestId(req: IncomingMessage, res: ServerResponse): str
 }
 
 /**
- * The URL as logged. Follow-up integration paths lose their query string: search text (`q`) can
- * be part of a student's name, and cursors are not useful in logs. Other paths are unchanged.
+ * The URL as logged. Search text (`q`) can be part of a student's name, so its value is never
+ * logged. Follow-up integration paths lose the whole query string: cursors are not useful in logs.
  */
 export function loggedUrl(url: string | undefined): string | undefined {
   if (url?.toLowerCase().startsWith('/api/v1/integration')) {
     const q = url.indexOf('?');
     return q === -1 ? url : url.slice(0, q);
   }
-  return url;
+  return url?.replace(/([?&](?:q|%71)(?:%5b[^=&]*|\[[^=&]*)?=)[^&#]*/gi, '$1[REDACTED]');
 }
 
 export function buildLoggerParams(env: ApiEnv): Params {

@@ -10,6 +10,7 @@ import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { UTF8_BOM } from '../src/common/csv.js';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -520,7 +521,11 @@ describe('Synchronization API (integration)', () => {
       .body;
     await runJob(jobId);
 
-    const res = await admin.post(`${V1}/students/issue-credentials`, { generationId }).expect(200);
+    const res = await (
+      await accountAdmin(ctx)
+    )
+      .post(`${V1}/students/issue-credentials`, { generationId })
+      .expect(200);
     expect(res.headers['content-type']).toMatch(/^text\/csv/);
     expect(res.headers['content-disposition']).toMatch(
       /^attachment; filename="credentials-\d{12}\.csv"$/,
@@ -532,10 +537,15 @@ describe('Synchronization API (integration)', () => {
     expect(rows[0]).toMatchObject({ student_name: 'DARA SOK', class: 'A' });
 
     const session = await login(ctx, 'pnc2027-002', rows[1]!['temporary_password']!);
-    expect(session.body.user).toMatchObject({ role: 'STUDENT', mustChangePassword: true });
+    expect(session.body.user).toMatchObject({
+      role: { code: 'STUDENT', name: 'Student' },
+      mustChangePassword: true,
+    });
 
     // Already-issued accounts are not reset by a second run.
-    const again = await admin
+    const again = await (
+      await accountAdmin(ctx)
+    )
       .post(`${V1}/students/issue-credentials`, { generationId })
       .expect(200);
     expect(again.headers['x-issued-count']).toBe('0');
@@ -547,7 +557,8 @@ describe('Synchronization API (integration)', () => {
     ).toBe(3);
 
     expect(
-      (await admin.post(`${V1}/students/issue-credentials`, {}).expect(422)).body.error.code,
+      (await (await accountAdmin(ctx)).post(`${V1}/students/issue-credentials`, {}).expect(422))
+        .body.error.code,
     ).toBe('SELECTION_REQUIRED');
   });
 

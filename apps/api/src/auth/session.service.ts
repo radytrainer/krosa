@@ -1,10 +1,11 @@
 import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
-import type { Prisma, SessionRevokeReason, User } from '@ssrs/database';
+import type { Prisma, SessionRevokeReason, User, UserStatus } from '@ssrs/database';
 import { API_ENV, type ApiEnv } from '../config/env.js';
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
 import { RedisService } from '../infra/redis.service.js';
-import type { AuthUser } from './auth.types.js';
+import { ACCESS_COLUMNS, ACCESS_JOINS, toAccess, type Access, type AccessRow } from './access.js';
+import type { TokenPrincipal } from './auth.types.js';
 import { SessionEvents } from './session-events.js';
 import { TokenService } from './token.service.js';
 
@@ -14,7 +15,7 @@ export const REVOKED_KEY_PREFIX = 'ssrs:v1:auth:revoked:';
 export const SESSION_ENDED_CHANNEL = 'ssrs:v1:auth:session-ended';
 
 export interface IssuedSession {
-  principal: AuthUser;
+  principal: TokenPrincipal;
   accessToken: string;
   refreshToken: string;
   csrfToken: string;
@@ -24,7 +25,8 @@ export interface IssuedSession {
 /** Why a session check failed: a revoke reason, or a state that needs no revocation. */
 export type SessionEndReason = SessionRevokeReason | 'MISSING' | 'EXPIRED' | 'NOT_ACTIVE';
 
-export type SessionCheck = { ok: true; userId: string } | { ok: false; reason: SessionEndReason };
+export type SessionCheck =
+  { ok: true; userId: string; access: Access } | { ok: false; reason: SessionEndReason };
 
 /** The 401 code for a failed session check (guard, refresh, heartbeat, live). */
 export type SessionRejectCode = 'SESSION_REPLACED' | 'SESSION_IDLE' | 'SESSION_REVOKED';
@@ -80,6 +82,8 @@ interface LockedSession {
   last_activity_at: Date;
 }
 
+type CheckedSession = Omit<LockedSession, 'id'> & AccessRow & { status: UserStatus };
+
 @Injectable()
 export class SessionService {
   private readonly logger = new Logger(SessionService.name);
@@ -106,19 +110,18 @@ export class SessionService {
   }
 
   private principalFor(
-    user: Pick<User, 'id' | 'role' | 'mustChangePassword'>,
+    user: Pick<User, 'id' | 'mustChangePassword'>,
     sessionId: string,
-  ): AuthUser {
+  ): TokenPrincipal {
     return {
       userId: user.id,
-      role: user.role,
       sessionId,
       mustChangePassword: user.mustChangePassword,
     };
   }
 
   async createSession(
-    user: Pick<User, 'id' | 'role' | 'mustChangePassword'>,
+    user: Pick<User, 'id' | 'mustChangePassword'>,
     meta: RequestMeta,
     tx: Tx,
   ): Promise<IssuedSession> {
@@ -203,7 +206,7 @@ export class SessionService {
       }
       const user = await tx.user.findUnique({
         where: { id: session.user_id },
-        select: { id: true, role: true, mustChangePassword: true, status: true },
+        select: { id: true, mustChangePassword: true, status: true },
       });
       if (!user || user.status !== 'ACTIVE') {
         const revoked = await this.revokeInTx(tx, [sessionId], 'ACCOUNT_DISABLED', now);
@@ -270,7 +273,8 @@ export class SessionService {
    * The one session check (guard, refresh, heartbeat, live). PostgreSQL decides; a denylist
    * entry in Redis only rejects faster. A session found idle is revoked here (`IDLE_TIMEOUT`).
    * `userId` is the token's subject: a session of another user is treated as missing (and never
-   * revoked or touched on that token's behalf).
+   * revoked or touched on that token's behalf). The same query reads what the account may do now,
+   * so a role change counts from the next request; when it fails, the request fails.
    */
   async checkSession(sessionId: string, userId: string): Promise<SessionCheck> {
     try {
@@ -280,28 +284,25 @@ export class SessionService {
       // Redis down: PostgreSQL answers.
     }
     const now = new Date();
-    const session = await this.prisma.client.authSession.findUnique({
-      where: { id: sessionId },
-      select: {
-        userId: true,
-        revokedAt: true,
-        revokeReason: true,
-        expiresAt: true,
-        lastActivityAt: true,
-        user: { select: { status: true } },
-      },
-    });
-    if (!session || session.userId !== userId) return { ok: false, reason: 'MISSING' };
-    if (session.revokedAt) return { ok: false, reason: session.revokeReason ?? 'ADMIN' };
-    if (session.expiresAt <= now) return { ok: false, reason: 'EXPIRED' };
-    if (session.user.status !== 'ACTIVE') return { ok: false, reason: 'NOT_ACTIVE' };
-    if (this.isIdle(session.lastActivityAt, now)) {
+    const rows = await this.prisma.client.$queryRaw<CheckedSession[]>`
+      SELECT s.user_id, s.revoked_at, s.revoke_reason, s.expires_at, s.last_activity_at,
+             u.status, ${ACCESS_COLUMNS}
+        FROM auth_sessions s
+        JOIN users u ON u.id = s.user_id
+        ${ACCESS_JOINS}
+       WHERE s.id = ${sessionId}::uuid`;
+    const session = rows[0];
+    if (!session || session.user_id !== userId) return { ok: false, reason: 'MISSING' };
+    if (session.revoked_at) return { ok: false, reason: session.revoke_reason ?? 'ADMIN' };
+    if (session.expires_at <= now) return { ok: false, reason: 'EXPIRED' };
+    if (session.status !== 'ACTIVE') return { ok: false, reason: 'NOT_ACTIVE' };
+    if (this.isIdle(session.last_activity_at, now)) {
       const revoked = await this.revokeSession(sessionId, 'IDLE_TIMEOUT');
       // Revoked just now by another request: report its reason.
       if (revoked.sessionIds.length === 0) return this.checkSession(sessionId, userId);
       return { ok: false, reason: 'IDLE_TIMEOUT' };
     }
-    return { ok: true, userId: session.userId };
+    return { ok: true, userId: session.user_id, access: toAccess(session) };
   }
 
   /**

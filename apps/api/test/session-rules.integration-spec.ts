@@ -6,6 +6,7 @@ import { LiveSlots } from '../src/auth/live-slots.js';
 import { JWT_AUDIENCE, JWT_ISSUER } from '../src/auth/token.service.js';
 import { RedisService } from '../src/infra/redis.service.js';
 import {
+  accountAdmin,
   api,
   clearRateLimits,
   createTestApp,
@@ -618,7 +619,7 @@ describe('Session rules: one session per user, inactivity logout (integration)',
       await live1.waitFor('{"reason":"REVOKED"}');
       expect((await refresh(second)).status).toBe(401);
 
-      const admin = api(await login(ctx, ADMIN.username, ADMIN.password));
+      const admin = await accountAdmin(ctx);
       const student = await ctx.prisma.student.findUniqueOrThrow({
         where: { studentCode: OTHER.username },
       });

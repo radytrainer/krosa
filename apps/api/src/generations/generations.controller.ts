@@ -15,7 +15,7 @@ import {
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
   CodeChangeQueryDto,
@@ -32,7 +32,7 @@ import { GenerationsService } from './generations.service.js';
 
 @ApiTags('admin: generations')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('generations.read')
 @Controller('admin')
 export class GenerationsController {
   constructor(
@@ -46,6 +46,7 @@ export class GenerationsController {
   }
 
   @Post('generations')
+  @RequirePermission('generations.manage')
   create(@Body() dto: CreateGenerationDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
     return this.generations.create(dto, user, requestMeta(req));
   }
@@ -56,6 +57,7 @@ export class GenerationsController {
   }
 
   @Patch('generations/:id')
+  @RequirePermission('generations.manage')
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateGenerationDto,
@@ -67,6 +69,7 @@ export class GenerationsController {
 
   /** What changing the code would do to the connected sheets (Active only). */
   @Get('generations/:id/code-change')
+  @RequirePermission('generations.manage')
   codeChange(
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: CodeChangeQueryDto,
@@ -76,6 +79,7 @@ export class GenerationsController {
   }
 
   @Patch('generations/:id/code')
+  @RequirePermission('generations.manage')
   updateCode(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateGenerationCodeDto,
@@ -86,12 +90,14 @@ export class GenerationsController {
   }
 
   @Get('generations/:id/deletion-preview')
+  @RequirePermission('generations.delete')
   deletionPreview(@Param('id', ParseUUIDPipe) id: string) {
     return this.deletion.preview(id);
   }
 
   /** Deletes an archived generation for good. Body: { confirmCode, password }. */
   @Delete('generations/:id')
+  @RequirePermission('generations.delete')
   @HttpCode(HttpStatus.OK)
   delete(
     @Param('id', ParseUUIDPipe) id: string,
@@ -103,6 +109,7 @@ export class GenerationsController {
   }
 
   @Post('generations/:id/archive')
+  @RequirePermission('generations.manage')
   @HttpCode(HttpStatus.OK)
   archive(
     @Param('id', ParseUUIDPipe) id: string,
@@ -113,6 +120,7 @@ export class GenerationsController {
   }
 
   @Post('generations/:id/activate')
+  @RequirePermission('generations.manage')
   @HttpCode(HttpStatus.OK)
   activate(
     @Param('id', ParseUUIDPipe) id: string,
@@ -129,6 +137,7 @@ export class GenerationsController {
 
   /** Shows (`visible: true`) or hides every subject of the term to students. */
   @Post('terms/:id/release')
+  @RequirePermission('scores.release')
   @HttpCode(HttpStatus.OK)
   release(
     @Param('id', ParseUUIDPipe) id: string,
@@ -146,6 +155,7 @@ export class GenerationsController {
   }
 
   @Patch('terms/:id')
+  @RequirePermission('generations.manage')
   updateTerm(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTermDto,

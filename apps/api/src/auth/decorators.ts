@@ -4,12 +4,12 @@ import {
   UnauthorizedException,
   type ExecutionContext,
 } from '@nestjs/common';
-import type { UserRole } from '@ssrs/database';
+import type { Permission } from '@ssrs/shared';
 import type { Request } from 'express';
 import type { AuthUser } from './auth.types.js';
 
 export const IS_PUBLIC = 'ssrs:isPublic';
-export const ROLES = 'ssrs:roles';
+export const REQUIRED_PERMISSIONS = 'ssrs:requiredPermissions';
 export const ANY_AUTHENTICATED = 'ssrs:anyAuthenticated';
 export const ALLOW_PASSWORD_CHANGE_REQUIRED = 'ssrs:allowPasswordChangeRequired';
 export const SKIP_CSRF_TOKEN = 'ssrs:skipCsrfToken';
@@ -17,10 +17,14 @@ export const SKIP_CSRF_TOKEN = 'ssrs:skipCsrfToken';
 /** No authentication required. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
-/** Restricts the route to the given roles. Every non-public route needs this or @Authenticated. */
-export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES, roles);
+/**
+ * Restricts the route to accounts that hold at least one of the given permissions. On a method it
+ * replaces the one of the class. Every non-public route needs this or @Authenticated.
+ */
+export const RequirePermission = (permission: Permission, ...more: Permission[]) =>
+  SetMetadata(REQUIRED_PERMISSIONS, [permission, ...more]);
 
-/** Any authenticated user, regardless of role. */
+/** Any authenticated user, whatever their role (also without one). */
 export const Authenticated = () => SetMetadata(ANY_AUTHENTICATED, true);
 
 /** Reachable while the user still has to change their initial/temporary password. */

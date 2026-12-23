@@ -7,6 +7,7 @@ import {
 import { runSourceSync } from '@ssrs/sync';
 import { confirmAllTabs } from '@ssrs/sync/testing';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -241,7 +242,11 @@ describe('Subjects removed from a term sheet (integration)', () => {
     const row = await ctx.prisma.student.findUniqueOrThrow({
       where: { studentCode: 'PNC2027-001' },
     });
-    const issued = await admin.post(`${V1}/students/${row.id}/reset-password`).expect(200);
+    const issued = await (
+      await accountAdmin(ctx)
+    )
+      .post(`${V1}/students/${row.id}/reset-password`)
+      .expect(200);
     student = api(await login(ctx, 'PNC2027-001', issued.body.temporaryPassword));
     await student
       .post('/api/v1/auth/change-password', {

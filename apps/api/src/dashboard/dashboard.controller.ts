@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../auth/decorators.js';
+import { RequirePermission } from '../auth/decorators.js';
 import { ListSyncJobsQueryDto } from '../sync/sync.dto.js';
 import { SyncService, type SyncJobView } from '../sync/sync.service.js';
 import { PrismaService } from '../infra/prisma.service.js';
@@ -21,7 +21,7 @@ export interface DashboardView {
 
 @ApiTags('admin: dashboard')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('generations.read')
 @Controller('admin/dashboard')
 export class DashboardController {
   constructor(

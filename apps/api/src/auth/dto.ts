@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import type { MeRole, Permission } from '@ssrs/shared';
 import { IsString, Length, MaxLength, MinLength } from 'class-validator';
 
 export class LoginDto {
@@ -28,7 +29,10 @@ export class ChangePasswordDto {
 
 export interface MeResponse {
   id: string;
-  role: 'ADMIN' | 'STUDENT';
+  /** Null when a staff account has no role yet. */
+  role: MeRole | null;
+  /** Sorted. */
+  permissions: Permission[];
   username: string;
   displayName: string | null;
   mustChangePassword: boolean;

@@ -13,6 +13,7 @@ import {
   releaseDetectLock,
 } from '../src/sheet-mappings/detect-lock.js';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -793,7 +794,11 @@ describe('Term workbooks (integration)', () => {
       const student = await ctx.prisma.student.findUniqueOrThrow({
         where: { studentCode: 'PNC2027-001' },
       });
-      const issued = await admin.post(`${V1}/students/${student.id}/reset-password`).expect(200);
+      const issued = await (
+        await accountAdmin(ctx)
+      )
+        .post(`${V1}/students/${student.id}/reset-password`)
+        .expect(200);
       const session = api(await login(ctx, 'pnc2027-001', issued.body.temporaryPassword));
       await session
         .post('/api/v1/auth/change-password', {

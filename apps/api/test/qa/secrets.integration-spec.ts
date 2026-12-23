@@ -3,7 +3,7 @@ import { LOGIC_COMMENT } from '@ssrs/sheets/testing';
 import request from 'supertest';
 import { loadApiEnv } from '../../src/config/env.js';
 import { generateApiKey, hashApiKey } from '../../src/integration/integration-key.js';
-import { api, login, WEB_ORIGIN, type TestContext } from '../support/test-app.js';
+import { accountAdmin, api, login, WEB_ORIGIN, type TestContext } from '../support/test-app.js';
 import {
   ADMIN,
   ADMIN_V1,
@@ -86,6 +86,7 @@ describe('QA A-25: no hash or token in any response', () => {
         .replace('terms/:id', `terms/${term.id}`)
         .replace('courses/:offeringId', `courses/${offering.id}`);
 
+    const accounts = await accountAdmin(ctx);
     let checked = 0;
     const tokens = [
       h.session.cookies.get('ssrs_at')!.value,
@@ -113,7 +114,10 @@ describe('QA A-25: no hash or token in any response', () => {
       const agent = route.path.startsWith('/api/v1/student')
         ? studentSession.agent
         : h.session.agent;
-      const res = await call(agent, 'get', path);
+      // The account pages belong to the Admin, the rest to the Manager.
+      const res = await (/^\/api\/v1\/admin\/(users|student-accounts)/.test(route.path)
+        ? accounts.get(path)
+        : call(agent, 'get', path));
       if (absent.has(route.path)) expect(res.status, path).toBe(404);
       else expect(res.status, path).toBeLessThan(400);
       expect(res.text, path).not.toMatch(SECRET);

@@ -14,7 +14,7 @@ import {
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
   AssignStudentTermDto,
@@ -25,7 +25,7 @@ import { ProgramsService } from './programs.service.js';
 
 @ApiTags('admin: programs and term enrollments')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('generations.read')
 @Controller('admin')
 export class ProgramsController {
   constructor(private readonly programs: ProgramsService) {}
@@ -43,6 +43,7 @@ export class ProgramsController {
 
   /** Replaces the term's programs and classes. A class with students cannot be removed. */
   @Put('terms/:id/classes')
+  @RequirePermission('generations.manage')
   setClasses(
     @Param('id', ParseUUIDPipe) termId: string,
     @Body() dto: SetTermClassesDto,
@@ -54,11 +55,13 @@ export class ProgramsController {
 
   /** Students the sync could not enroll, and program switches waiting for a decision. */
   @Get('terms/:id/student-issues')
+  @RequirePermission('students.read')
   issues(@Param('id', ParseUUIDPipe) termId: string, @Query() query: ListStudentIssuesQueryDto) {
     return this.programs.issues(termId, query);
   }
 
   @Post('student-issues/:id/approve')
+  @RequirePermission('students.manage')
   @HttpCode(HttpStatus.OK)
   approve(
     @Param('id', ParseUUIDPipe) issueId: string,
@@ -69,6 +72,7 @@ export class ProgramsController {
   }
 
   @Post('student-issues/:id/reverse')
+  @RequirePermission('students.manage')
   @HttpCode(HttpStatus.OK)
   reverse(
     @Param('id', ParseUUIDPipe) issueId: string,
@@ -80,6 +84,7 @@ export class ProgramsController {
 
   /** An admin sets the student's program and class for one term. */
   @Put('students/:id/terms/:termId')
+  @RequirePermission('students.manage')
   assign(
     @Param('id', ParseUUIDPipe) studentId: string,
     @Param('termId', ParseUUIDPipe) termId: string,
