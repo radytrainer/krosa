@@ -505,6 +505,8 @@ shapes, error codes and limits are fixed by the contract:
 | GET    | /integration/generations/:generationCode/students/sync?cursor=&limit= | API key | A5       |
 | GET    | /integration/students/:studentId/sync                                 | API key | A6       |
 
+- **A4 is off by default.** It is the only route here with marks: 404 `NOT_FOUND` unless
+  `INTEGRATION_STUDENT_RESULTS_ENABLED=true` (decisions.md FU15).
 - **Auth.** One shared API key (`integration:new-key`, runbook "Follow-up API key") sent as
   `Authorization: Bearer <key>`. The server holds only SHA-256 hashes in
   `INTEGRATION_API_KEY_HASHES` (at most 2, for rotation); blank: every route here answers 404.

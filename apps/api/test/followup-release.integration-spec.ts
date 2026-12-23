@@ -23,6 +23,7 @@ import {
 const ADMIN = { username: 'admin', password: testAdminPassword() };
 const V1 = '/api/v1/admin';
 const ON = {
+  FOLLOWUP_POSTS_ENABLED: 'true',
   FOLLOWUP_BASE_URL: 'http://127.0.0.1:9',
   FOLLOWUP_USERNAME: 'ssrs-test',
   FOLLOWUP_PASSWORD: 'fu-TEST-not-a-real-password-7731',

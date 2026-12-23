@@ -85,6 +85,9 @@ Errors: `400 VALIDATION_FAILED` (`q` shorter than 2, `limit` out of range), `401
 
 ### A4. Get one student with released marks
 
+> **Off by default** since 2026-12-23. Unless SSRS switches it on
+> (`INTEGRATION_STUDENT_RESULTS_ENABLED`), this route answers `404 NOT_FOUND`, whoever the student is.
+
 ```
 GET /api/v1/integration/students/{studentId}
 ```
@@ -210,13 +213,13 @@ Every error uses the SSRS envelope:
 { "error": { "code": "STUDENT_NOT_FOUND", "message": "Student not found.", "requestId": "4f1c…" } }
 ```
 
-| Status | Codes                                                    | What to do                                                                                              |
-| ------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 400    | `VALIDATION_FAILED`                                      | Fix the request (restart paging without a cursor)                                                       |
-| 401    | `UNAUTHENTICATED`                                        | The key is missing, wrong or removed: alert                                                             |
-| 404    | `GENERATION_NOT_FOUND`, `STUDENT_NOT_FOUND`, `NOT_FOUND` | Not there (or not ACTIVE, for A3/A4). `NOT_FOUND` on every route: the integration is turned off in SSRS |
-| 429    | `RATE_LIMITED`                                           | Wait `Retry-After` seconds                                                                              |
-| 5xx    | —                                                        | Retry later with backoff                                                                                |
+| Status | Codes                                                    | What to do                                                                                                                             |
+| ------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `VALIDATION_FAILED`                                      | Fix the request (restart paging without a cursor)                                                                                      |
+| 401    | `UNAUTHENTICATED`                                        | The key is missing, wrong or removed: alert                                                                                            |
+| 404    | `GENERATION_NOT_FOUND`, `STUDENT_NOT_FOUND`, `NOT_FOUND` | Not there (or not ACTIVE, for A3/A4). `NOT_FOUND` on A4 only: that route is off; on every route: the integration is turned off in SSRS |
+| 429    | `RATE_LIMITED`                                           | Wait `Retry-After` seconds                                                                                                             |
+| 5xx    | —                                                        | Retry later with backoff                                                                                                               |
 
 Quote `requestId` when reporting a problem.
 
@@ -231,6 +234,8 @@ Quote `requestId` when reporting a problem.
 ---
 
 ## Part B — what the Follow-up system must provide
+
+> **Off by default** since 2026-12-23. SSRS sends nothing unless `FOLLOWUP_POSTS_ENABLED` is on.
 
 SSRS's worker (never a browser) calls two endpoints on the Follow-up system. SSRS is configured
 with `FOLLOWUP_BASE_URL` (HTTPS), `FOLLOWUP_USERNAME` and `FOLLOWUP_PASSWORD`; the Follow-up team

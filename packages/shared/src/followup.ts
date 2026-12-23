@@ -84,7 +84,7 @@ export interface FollowupReleaseJobData {
   trigger: FollowupTrigger;
 }
 
-/** `followup.send`: one failing student of a release. Ids only, never a name. */
+/** `followup.send`: one failing student of a release. Never a name; scores are recomputed at send. */
 export interface FollowupSendJobData {
   releaseKey: string;
   termId: string;
@@ -153,6 +153,8 @@ export function followupBackoffMs(attempt: number, retryAfterMs?: number | null)
 
 export interface FollowupConfigInput {
   NODE_ENV?: string | undefined;
+  /** The Part B switch (envFields.optInFlag). Off unless it is true. */
+  FOLLOWUP_POSTS_ENABLED?: boolean | undefined;
   FOLLOWUP_BASE_URL?: string | undefined;
   FOLLOWUP_USERNAME?: string | undefined;
   FOLLOWUP_PASSWORD?: string | undefined;
@@ -167,10 +169,13 @@ export interface FollowupConfigStatus {
 const blank = (v: string | undefined) => v === undefined || v.trim() === '';
 
 /**
- * The feature is on only when all three variables are set and the URL is https (http is allowed
+ * The feature is on only when FOLLOWUP_POSTS_ENABLED is true, all three variables are set and the URL is https (http is allowed
  * in development and test only). Reasons never contain a value.
  */
 export function followupConfigStatus(env: FollowupConfigInput): FollowupConfigStatus {
+  if (env.FOLLOWUP_POSTS_ENABLED !== true) {
+    return { enabled: false, reason: 'FOLLOWUP_POSTS_ENABLED is not true' };
+  }
   const missing = (['FOLLOWUP_BASE_URL', 'FOLLOWUP_USERNAME', 'FOLLOWUP_PASSWORD'] as const).filter(
     (name) => blank(env[name]),
   );

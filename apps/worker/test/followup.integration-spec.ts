@@ -52,6 +52,7 @@ function baseEnv(): Record<string, string | undefined> {
     REDIS_URL: redis,
     TELEGRAM_BOT_TOKEN: undefined,
     TELEGRAM_BOT_USERNAME: undefined,
+    FOLLOWUP_POSTS_ENABLED: undefined,
     FOLLOWUP_BASE_URL: undefined,
     FOLLOWUP_USERNAME: undefined,
     FOLLOWUP_PASSWORD: undefined,
@@ -76,6 +77,7 @@ describe('Follow-up worker (integration)', () => {
   const followupEnv = (overrides: Record<string, string | undefined> = {}): WorkerEnv =>
     loadWorkerEnv({
       ...baseEnv(),
+      FOLLOWUP_POSTS_ENABLED: 'true',
       FOLLOWUP_BASE_URL: fu.baseUrl,
       FOLLOWUP_USERNAME: USERNAME,
       FOLLOWUP_PASSWORD: PASSWORD,
@@ -506,12 +508,18 @@ describe('Follow-up worker (integration)', () => {
     expect(fu.posts).toHaveLength(4);
   });
 
-  it('is off when a variable is missing, or the URL is http in production', async () => {
+  it('is off by default, when a variable is missing, or the URL is http in production', async () => {
     const missing = followupEnv({ FOLLOWUP_PASSWORD: '' });
     expect(missing.followup).toEqual({ enabled: false, reason: 'FOLLOWUP_PASSWORD not set' });
+    const notSwitchedOn = followupEnv({ FOLLOWUP_POSTS_ENABLED: '' });
+    expect(notSwitchedOn.followup).toEqual({
+      enabled: false,
+      reason: 'FOLLOWUP_POSTS_ENABLED is not true',
+    });
     const prod = loadWorkerEnv({
       ...baseEnv(),
       NODE_ENV: 'production',
+      FOLLOWUP_POSTS_ENABLED: 'true',
       FOLLOWUP_BASE_URL: 'http://followup.example.org',
       FOLLOWUP_USERNAME: USERNAME,
       FOLLOWUP_PASSWORD: PASSWORD,

@@ -7,7 +7,7 @@ export class ResendRefused extends Error {}
 export interface ResendInput {
   generationCode: string;
   termNumber: number;
-  /** Whether the Follow-up variables are set (followupConfigStatus). */
+  /** Whether Follow-up posts are switched on and configured (followupConfigStatus). */
   enabled: boolean;
   /** Why it is off, variables only. */
   reason: string | null;

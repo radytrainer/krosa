@@ -19,7 +19,10 @@ import {
 const V1 = '/api/v1/integration';
 const KEY = generateApiKey();
 const NEXT_KEY = generateApiKey();
-const KEY_ENV = { INTEGRATION_API_KEY_HASHES: `${hashApiKey(KEY)},${hashApiKey(NEXT_KEY)}` };
+const KEY_ENV = {
+  INTEGRATION_API_KEY_HASHES: `${hashApiKey(KEY)},${hashApiKey(NEXT_KEY)}`,
+  INTEGRATION_STUDENT_RESULTS_ENABLED: 'true',
+};
 const ADMIN = { username: 'admin', password: testAdminPassword() };
 
 const A3_KEYS = [
@@ -239,6 +242,32 @@ describe('Follow-up integration: students', () => {
       expect(limitedAudits[0]!.metadata).toMatchObject({ status: 429, reason: 'AUTH_FAILURES' });
       // The right key still works.
       await get(`${V1}/students/TEST27-001`).expect(200);
+    });
+
+    it('404 on get-one unless its switch is on; search and both syncs still work', async () => {
+      for (const value of ['', 'false']) {
+        const off = await createTestApp({
+          env: { ...KEY_ENV, INTEGRATION_STUDENT_RESULTS_ENABLED: value },
+        });
+        try {
+          const call = (path: string, key?: string) => {
+            const req = request(off.app.getHttpServer()).get(path);
+            return key ? req.set('Authorization', `Bearer ${key}`) : req;
+          };
+          const known = await call(`${V1}/students/TEST27-001`, KEY);
+          const unknown = await call(`${V1}/students/NOBODY-1`, KEY);
+          for (const res of [known, unknown]) {
+            expect(res.status).toBe(404);
+            expect(res.body.error).toMatchObject({ code: 'NOT_FOUND', message: 'Not found' });
+          }
+          expect((await call(`${V1}/students/TEST27-001`)).status).toBe(401);
+          await call(`${V1}/students/TEST27-001/sync`, KEY).expect(200);
+          await call(syncUrl(), KEY).expect(200);
+          await call(`${V1}/generations/GEN2027/students?q=TEST27`, KEY).expect(200);
+        } finally {
+          await off.close();
+        }
+      }
     });
 
     it('404 NOT_FOUND on every integration route when no key is configured', async () => {

@@ -30,6 +30,8 @@ export class SearchStudentsQueryDto {
 
 export class SyncStudentsQueryDto {
   @ApiPropertyOptional({ description: 'nextCursor of the previous page' })
+  /** `?cursor=` (blank, as in the contract example) is the first page. */
+  @Transform(({ value }: { value: unknown }) => (value === '' ? undefined : value))
   @IsOptional()
   @IsString()
   @MaxLength(CURSOR_MAX_LENGTH)

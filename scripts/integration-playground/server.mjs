@@ -8,11 +8,14 @@
  * It does three things on one port:
  *   1. Serves the demo page (index.html, app.js).
  *   2. Forwards /api/v1/integration/* to the SSRS API (API_URL, default http://localhost:4000), so
- *      the page calls the bot routes from its own origin (no CORS needed). Never forwards cookies.
+ *      the page calls the integration routes from its own origin (no CORS needed). Never forwards cookies.
  *   3. Plays the Follow-up system for Part B: POST /api/ssrs/auth/login and
  *      POST /api/ssrs/failing-students. Point SSRS at it with FOLLOWUP_BASE_URL=http://localhost:4100
- *      and the same FOLLOWUP_USERNAME / FOLLOWUP_PASSWORD (read from the repo's .env).
+ *      FOLLOWUP_POSTS_ENABLED=true and the same FOLLOWUP_USERNAME / FOLLOWUP_PASSWORD (read from the repo's .env).
  *      Received posts are kept in memory only.
+ *
+ * Both features are off by default: set FOLLOWUP_POSTS_ENABLED=true for the posts, and
+ * INTEGRATION_STUDENT_RESULTS_ENABLED=true for "get one student with marks" (else 404).
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -107,8 +110,25 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
 };
 
+/**
+ * Only this computer's own page may talk to us. Checking the Host header stops a web page that
+ * points its own name at 127.0.0.1 (DNS rebinding) from reading the posts, which carry names.
+ */
+const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+function isLocal(req) {
+  const origin = req.headers.origin;
+  return (
+    HOSTS.has(req.headers.host ?? '') &&
+    (origin === undefined || HOSTS.has(origin.replace(/^http:\/\//, '')))
+  );
+}
+
 // ---- Server ---------------------------------------------------------------------------------
 const server = createServer(async (req, res) => {
+  if (!isLocal(req)) {
+    send(res, 403, { error: 'only from this computer' });
+    return;
+  }
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);
   const path = url.pathname;
 
@@ -121,7 +141,7 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // 2. Forward the SSRS bot routes (only these; never cookies)
+    // 2. Forward the SSRS integration routes (only these; never cookies)
     if (path.startsWith('/api/v1/integration/')) {
       const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
       const headers = { Accept: 'application/json' };
@@ -162,7 +182,10 @@ const server = createServer(async (req, res) => {
         sameText(body.username ?? '', MOCK_USER) &&
         sameText(body.password ?? '', MOCK_PASS);
       if (!ok) {
-        note('SSRS sign-in refused', { status: 401, reason: loginMode === 'reject' ? 'forced' : 'wrong credentials' });
+        note('SSRS sign-in refused', {
+          status: 401,
+          reason: loginMode === 'reject' ? 'forced' : 'wrong credentials',
+        });
         send(res, 401, { error: 'invalid credentials' });
         return;
       }
@@ -182,7 +205,10 @@ const server = createServer(async (req, res) => {
       const exp = tokens.get(token);
       if (mode === 'fail401' || !exp || exp < Date.now()) {
         tokens.delete(token);
-        note('Post refused', { status: 401, reason: mode === 'fail401' ? 'forced' : 'token not valid' });
+        note('Post refused', {
+          status: 401,
+          reason: mode === 'fail401' ? 'forced' : 'token not valid',
+        });
         send(res, 401, { error: 'token not valid' });
         return;
       }
@@ -258,7 +284,10 @@ const server = createServer(async (req, res) => {
 
     send(res, 404, { error: 'not found' });
   } catch (err) {
-    send(res, 502, { error: 'playground error', detail: err instanceof Error ? err.message : String(err) });
+    send(res, 502, {
+      error: 'playground error',
+      detail: err instanceof Error ? err.message : String(err),
+    });
   }
 });
 

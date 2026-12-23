@@ -30,7 +30,10 @@ describe('QA A-25: no hash or token in any response', () => {
 
   beforeAll(async () => {
     h = await createHarness({
-      env: { INTEGRATION_API_KEY_HASHES: hashApiKey(INTEGRATION_KEY) },
+      env: {
+        INTEGRATION_API_KEY_HASHES: hashApiKey(INTEGRATION_KEY),
+        INTEGRATION_STUDENT_RESULTS_ENABLED: 'true',
+      },
     });
     ctx = h.ctx;
     await h.reset();

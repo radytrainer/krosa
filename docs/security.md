@@ -213,6 +213,9 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
   parameter and the `Authorization` and `Cookie` request headers. Successful calls are logged
   (route, status, result count, key id). Refusals are audited (`integration.auth.failed`,
   `integration.rate_limited`; status and ids only).
+- **Off by default (FU15).** The get-one route, the only one with marks, answers 404 unless
+  `INTEGRATION_STUDENT_RESULTS_ENABLED=true`. Release posts (Part B) leave SSRS only when
+  `FOLLOWUP_POSTS_ENABLED=true` and their three settings are valid.
 - **Part B.** The worker signs in to the Follow-up system with `FOLLOWUP_USERNAME` /
   `FOLLOWUP_PASSWORD` (environment only, https only outside development and test) and keeps their
   token in Redis until shortly before it expires. Queue jobs carry student IDs and scores, never

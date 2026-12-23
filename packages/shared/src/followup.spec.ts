@@ -12,6 +12,7 @@ import {
 } from './followup.js';
 
 const full = {
+  FOLLOWUP_POSTS_ENABLED: true,
   FOLLOWUP_BASE_URL: 'https://followup.example.org',
   FOLLOWUP_USERNAME: 'ssrs',
   FOLLOWUP_PASSWORD: 'secret-value-123',
@@ -24,12 +25,20 @@ describe('followupConfigStatus', () => {
     }
   });
 
+  it('is off by default, even fully configured', () => {
+    for (const FOLLOWUP_POSTS_ENABLED of [undefined, false]) {
+      expect(
+        followupConfigStatus({ ...full, NODE_ENV: 'production', FOLLOWUP_POSTS_ENABLED }),
+      ).toEqual({ enabled: false, reason: 'FOLLOWUP_POSTS_ENABLED is not true' });
+    }
+  });
+
   it('is off when any variable is missing or blank, naming it but never a value', () => {
     const r = followupConfigStatus({ ...full, NODE_ENV: 'production', FOLLOWUP_PASSWORD: '  ' });
     expect(r).toEqual({ enabled: false, reason: 'FOLLOWUP_PASSWORD not set' });
-    expect(followupConfigStatus({ NODE_ENV: 'production' }).reason).toBe(
-      'FOLLOWUP_BASE_URL, FOLLOWUP_USERNAME, FOLLOWUP_PASSWORD not set',
-    );
+    expect(
+      followupConfigStatus({ NODE_ENV: 'production', FOLLOWUP_POSTS_ENABLED: true }).reason,
+    ).toBe('FOLLOWUP_BASE_URL, FOLLOWUP_USERNAME, FOLLOWUP_PASSWORD not set');
   });
 
   it('refuses http outside development and test', () => {

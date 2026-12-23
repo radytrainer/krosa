@@ -46,11 +46,13 @@ async function main(): Promise<void> {
       NODE_ENV: envFields.nodeEnv,
       DATABASE_URL: envFields.postgresUrl,
       REDIS_URL: envFields.redisUrl,
+      FOLLOWUP_POSTS_ENABLED: envFields.optInFlag,
     }),
     process.env,
   );
   const status = followupConfigStatus({
     NODE_ENV: env.NODE_ENV,
+    FOLLOWUP_POSTS_ENABLED: env.FOLLOWUP_POSTS_ENABLED,
     FOLLOWUP_BASE_URL: process.env['FOLLOWUP_BASE_URL'],
     FOLLOWUP_USERNAME: process.env['FOLLOWUP_USERNAME'],
     FOLLOWUP_PASSWORD: process.env['FOLLOWUP_PASSWORD'],

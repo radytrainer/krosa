@@ -370,6 +370,8 @@ Part A, docs/security.md "Follow-up integration"). The server keeps only the key
   team. When they confirm they switched, remove the old hash and restart again.
 - **Revoke it** (the key leaked): remove its hash and restart `ssrs-api`. Calls with it get `401`
   at once. Then create a new key as above.
+- **The route with marks** (`GET /integration/students/{studentId}`) is off by default and answers
+  404 to a valid key. To turn it on: `INTEGRATION_STUDENT_RESULTS_ENABLED=true`, restart `ssrs-api`.
 - **Turn Part A off:** blank `INTEGRATION_API_KEY_HASHES` and restart `ssrs-api`; every
   integration route answers 404.
 - Refused calls are audited (`integration.auth.failed`, `integration.rate_limited`); successful
@@ -379,13 +381,15 @@ Part A, docs/security.md "Follow-up integration"). The server keeps only the key
 
 When an admin releases a term, the worker posts each ACTIVE student who failed a subject to the
 Follow-up system (docs/integration/follow-up-api.md Part B, decisions.md FU11–FU14). Settings in
-`/etc/ssrs/app.env`: `FOLLOWUP_BASE_URL` (https), `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`. Nothing
+`/etc/ssrs/app.env`: `FOLLOWUP_POSTS_ENABLED` (**off unless `true`**, FU15), `FOLLOWUP_BASE_URL` (https), `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`. Nothing
 is stored in the database; posts are jobs in Redis (queue `followup`).
 
-- **Turn off:** blank one of them (for example `FOLLOWUP_PASSWORD=`), then
+- **Turn off:** set `FOLLOWUP_POSTS_ENABLED=false` (or remove it), then
   `sudo systemctl restart ssrs-api ssrs-worker`. Each logs one line, for example "Follow-up posts
-  are off: FOLLOWUP_PASSWORD not set". Releases work as before and queue nothing.
-- **Turn on:** set all three (https URL), then `sudo systemctl restart ssrs-api ssrs-worker`.
+  are off: FOLLOWUP_POSTS_ENABLED is not true". Releases work as before and queue nothing.
+- **Queued posts stay.** Posts waiting or being retried when it is turned off are kept in Redis and
+  sent when it is turned on again (still-failing students only, with the scores of that moment).
+- **Turn on:** set `FOLLOWUP_POSTS_ENABLED=true` and the other three (https URL), then `sudo systemctl restart ssrs-api ssrs-worker`.
   Releases made while it was off are not sent; resend them if needed (below).
 - **Resend a term** (it was released while Part B was off, a release could not be queued, or posts
   failed): `pnpm --filter @ssrs/api followup:resend -- --generation GEN2027 --term 2`. It

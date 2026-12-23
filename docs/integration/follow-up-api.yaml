@@ -53,7 +53,7 @@ paths:
   /students/{studentId}:
     get:
       tags: [students]
-      summary: One ACTIVE student with marks of released subjects only (no comments)
+      summary: One ACTIVE student with marks of released subjects only (no comments). Off by default in SSRS, answers 404
       parameters:
         - $ref: '#/components/parameters/StudentId'
       responses:
@@ -140,7 +140,7 @@ webhooks:
 
   followupFailingStudent:
     post:
-      summary: 'Part B, served by Follow-up: POST {FOLLOWUP_BASE_URL}/api/ssrs/failing-students'
+      summary: 'Part B, served by Follow-up (off by default in SSRS): POST {FOLLOWUP_BASE_URL}/api/ssrs/failing-students'
       description: |
         One post per ACTIVE student who failed at least one released subject of the released term.
         Repeats are the Follow-up side's to handle (a new release posts again with a new key).

@@ -23,6 +23,34 @@ describe('loadApiEnv', () => {
     expect(() => loadApiEnv({ ...base, SENTRY_DSN: 'not a url' })).toThrow(EnvValidationError);
   });
 
+  it('keeps the integration switches off unless they are true', () => {
+    const configured = {
+      ...base,
+      FOLLOWUP_BASE_URL: 'https://followup.example.org',
+      FOLLOWUP_USERNAME: 'ssrs',
+      FOLLOWUP_PASSWORD: 'not-a-real-password',
+    };
+    for (const value of [undefined, '', ' ', 'false', '0']) {
+      const env = loadApiEnv({
+        ...configured,
+        FOLLOWUP_POSTS_ENABLED: value,
+        INTEGRATION_STUDENT_RESULTS_ENABLED: value,
+      });
+      expect(env.followup.enabled).toBe(false);
+      expect(env.INTEGRATION_STUDENT_RESULTS_ENABLED).toBe(false);
+    }
+    const on = loadApiEnv({
+      ...configured,
+      FOLLOWUP_POSTS_ENABLED: 'true',
+      INTEGRATION_STUDENT_RESULTS_ENABLED: 'true',
+    });
+    expect(on.followup.enabled).toBe(true);
+    expect(on.INTEGRATION_STUDENT_RESULTS_ENABLED).toBe(true);
+    expect(() => loadApiEnv({ ...base, FOLLOWUP_POSTS_ENABLED: 'maybe' })).toThrow(
+      /FOLLOWUP_POSTS_ENABLED/,
+    );
+  });
+
   it('rejects short JWT secrets', () => {
     expect(() => loadApiEnv({ ...base, JWT_ACCESS_SECRET: 'short' })).toThrow(EnvValidationError);
   });

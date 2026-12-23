@@ -1,5 +1,15 @@
-import { Controller, Get, Param, Query, UseGuards, UseInterceptors } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  NotFoundException,
+  Param,
+  Query,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { API_ENV, type ApiEnv } from '../config/env.js';
 import { IntegrationLogInterceptor, KeyThrottleGuard } from './integration-request.js';
 import { IntegrationStudentsService } from './integration-students.service.js';
 import { Integration } from './integration.decorators.js';
@@ -23,7 +33,10 @@ import {
 @UseGuards(KeyThrottleGuard)
 @UseInterceptors(IntegrationLogInterceptor)
 export class IntegrationStudentsController {
-  constructor(private readonly students: IntegrationStudentsService) {}
+  constructor(
+    private readonly students: IntegrationStudentsService,
+    @Inject(API_ENV) private readonly env: ApiEnv,
+  ) {}
 
   @Get('generations/:generationCode/students')
   @ApiOkResponse({ description: 'ACTIVE students matching q (at most 20)' })
@@ -43,9 +56,13 @@ export class IntegrationStudentsController {
     return this.students.sync(generationCode, query);
   }
 
+  /** The only integration route with marks: 404 unless INTEGRATION_STUDENT_RESULTS_ENABLED. */
   @Get('students/:studentId')
-  @ApiOkResponse({ description: 'An ACTIVE student with released marks' })
-  student(@Param('studentId') studentId: string): Promise<IntegrationStudentWithMarks> {
+  @ApiOkResponse({ description: 'An ACTIVE student with released marks (off by default)' })
+  async student(@Param('studentId') studentId: string): Promise<IntegrationStudentWithMarks> {
+    if (!this.env.INTEGRATION_STUDENT_RESULTS_ENABLED) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found' });
+    }
     return this.students.student(studentId);
   }
 

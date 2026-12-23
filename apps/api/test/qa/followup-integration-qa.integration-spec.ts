@@ -51,6 +51,7 @@ const OTHER_GEN = 'GENQAOTHER';
 const KHMER_NAME = 'ក្វែលីន សាកល្បង';
 const COMMENT = 'QA-COMMENT-TOKEN <b>never shown</b>';
 const FOLLOWUP_ON = {
+  FOLLOWUP_POSTS_ENABLED: 'true',
   FOLLOWUP_BASE_URL: 'http://127.0.0.1:9',
   FOLLOWUP_USERNAME: 'ssrs-qa',
   FOLLOWUP_PASSWORD: 'fu-QA-not-a-real-password-5519',
@@ -108,6 +109,7 @@ describe('QA Follow-up integration (no database change)', () => {
       env: {
         LOG_LEVEL: 'info',
         INTEGRATION_API_KEY_HASHES: `${hashApiKey(KEY)}, ${hashApiKey(KEY2)}`,
+        INTEGRATION_STUDENT_RESULTS_ENABLED: 'true',
         ...FOLLOWUP_ON,
       },
     });
@@ -317,11 +319,7 @@ describe('QA Follow-up integration (no database change)', () => {
       for (const url of routes()) {
         for (const method of ['post', 'put', 'patch', 'delete'] as const) {
           const res = await http()[method](url).set('Authorization', `Bearer ${KEY}`).send({});
-          expect([method, url, res.status >= 400 && res.status < 500]).toEqual([
-            method,
-            url,
-            true,
-          ]);
+          expect([method, url, res.status >= 400 && res.status < 500]).toEqual([method, url, true]);
         }
       }
       // The removed bot sign-in route is gone.
@@ -386,9 +384,9 @@ describe('QA Follow-up integration (no database change)', () => {
         expect(message).not.toContain(KEY.slice(6, 20));
       }
       // Blank and spaced lists are accepted.
-      expect(loadApiEnv({ ...base, INTEGRATION_API_KEY_HASHES: '' }).INTEGRATION_API_KEY_HASHES).toEqual(
-        [],
-      );
+      expect(
+        loadApiEnv({ ...base, INTEGRATION_API_KEY_HASHES: '' }).INTEGRATION_API_KEY_HASHES,
+      ).toEqual([]);
       expect(
         loadApiEnv({ ...base, INTEGRATION_API_KEY_HASHES: ` ${good} , ${hashApiKey(KEY2)} ` })
           .INTEGRATION_API_KEY_HASHES,
@@ -747,9 +745,8 @@ describe('QA Follow-up integration (no database change)', () => {
     });
 
     it('bad cursors and limits: 400 VALIDATION_FAILED; unknown or renamed generation 404', async () => {
-      const valid = (
-        await get(`${INT}/generations/${GEN}/students/sync?limit=2`).expect(200)
-      ).body.nextCursor as string;
+      const valid = (await get(`${INT}/generations/${GEN}/students/sync?limit=2`).expect(200)).body
+        .nextCursor as string;
       expect(typeof valid).toBe('string');
       for (const cursor of [
         'not base64!',
@@ -787,7 +784,9 @@ describe('QA Follow-up integration (no database change)', () => {
       const renamed = await get(`${INT}/generations/GENFU2/students/sync`).expect(200);
       expect(renamed.body.students).toHaveLength(12);
       expect(
-        renamed.body.students.every((x: { generationCode: string }) => x.generationCode === 'GENFU2'),
+        renamed.body.students.every(
+          (x: { generationCode: string }) => x.generationCode === 'GENFU2',
+        ),
       ).toBe(true);
     });
 
@@ -921,9 +920,9 @@ describe('QA Follow-up integration (no database change)', () => {
       }
       expect(jobs[0]!.id).not.toBe(jobs[1]!.id);
       // No send job is added by the API (the worker fans out).
-      expect((await queue.getJobs(['waiting', 'delayed'])).every((j) => j.name !== 'followup.send')).toBe(
-        true,
-      );
+      expect(
+        (await queue.getJobs(['waiting', 'delayed'])).every((j) => j.name !== 'followup.send'),
+      ).toBe(true);
       // Database: only the release itself (offerings, the generation's cacheVersion, audit). No
       // Follow-up row and no Follow-up audit entry on success.
       const changed = changedTables(before, await fingerprint());
@@ -984,11 +983,16 @@ describe('QA Follow-up integration (no database change)', () => {
     }, 20_000);
 
     it('feature off: a release queues nothing and opens no Follow-up queue', async () => {
-      const off = await createTestApp({ env: { FOLLOWUP_BASE_URL: '' } });
+      const off = await createTestApp({
+        // Fully configured, but the switch is left at its default.
+        env: { ...FOLLOWUP_ON, FOLLOWUP_POSTS_ENABLED: '' },
+      });
       try {
         expect(off.app.get(FollowupService).enabled).toBe(false);
         const session = api(await login(off, ADMIN.username, ADMIN.password));
-        await session.post(`${V1}/admin/terms/${s.fx.termId}/release`, { visible: true }).expect(200);
+        await session
+          .post(`${V1}/admin/terms/${s.fx.termId}/release`, { visible: true })
+          .expect(200);
         expect(await releaseJobs()).toHaveLength(0);
         expect(
           await ctx.prisma.auditLog.count({ where: { action: { startsWith: 'followup.' } } }),

@@ -85,17 +85,20 @@ API's readiness check (PostgreSQL and Redis), with no other detail, for an exter
 
 The Student Follow-up system reads students through the integration API (Part A) and receives a
 post for each failing ACTIVE student when a term is released (Part B)
-([follow-up-api.md](integration/follow-up-api.md), decisions.md FU1–FU14). It adds nothing to the
-database. Four variables in `/etc/ssrs/app.env`:
+([follow-up-api.md](integration/follow-up-api.md), decisions.md FU1–FU15). It adds nothing to the
+database. Six variables in `/etc/ssrs/app.env`; the two
+switches are off unless `true` (FU15):
 
-| Variable                     | What                                                                                                                       |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `INTEGRATION_API_KEY_HASHES` | Part A: SHA-256 of the API key Follow-up uses, up to 2 comma-separated (runbook). Blank: the integration routes answer 404 |
-| `FOLLOWUP_BASE_URL`          | Part B: their base URL, https (http is refused outside development and test)                                               |
-| `FOLLOWUP_USERNAME`          | Part B: the account the Follow-up team created for SSRS                                                                    |
-| `FOLLOWUP_PASSWORD`          | Part B: its password. Secret: only the worker uses it; never logged                                                        |
+| Variable                              | What                                                                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `INTEGRATION_API_KEY_HASHES`          | Part A: SHA-256 of the API key Follow-up uses, up to 2 comma-separated (runbook). Blank: the integration routes answer 404 |
+| `INTEGRATION_STUDENT_RESULTS_ENABLED` | Part A: `true` turns on the get-one route with marks. Default off: it answers 404                                          |
+| `FOLLOWUP_POSTS_ENABLED`              | Part B: `true` turns on the release posts. Default off                                                                     |
+| `FOLLOWUP_BASE_URL`                   | Part B: their base URL, https (http is refused outside development and test)                                               |
+| `FOLLOWUP_USERNAME`                   | Part B: the account the Follow-up team created for SSRS                                                                    |
+| `FOLLOWUP_PASSWORD`                   | Part B: its password. Secret: only the worker uses it; never logged                                                        |
 
-Any Part B variable empty, or an http URL in production: Part B is off, nothing is queued, and the
+Part B not switched on, any of its variables empty, or an http URL in production: Part B is off, nothing is queued, and the
 api and worker each log one line at start saying why (names only, never values). The server needs
 **outbound HTTPS (443) to the Follow-up host**; the security group allows all outbound traffic by
 default, so check it only if it was narrowed. Posts are Redis jobs (queue `followup`): retried 8

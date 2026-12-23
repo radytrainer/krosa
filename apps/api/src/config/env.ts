@@ -93,10 +93,12 @@ export const apiEnvSchema = z
         .optional(),
     ),
     /**
-     * Follow-up integration, Part B (decisions.md FU14). The API only checks that the three are
-     * set (and the URL is https outside development and test) to decide whether a release queues
-     * posts; the worker sends them. The password is dropped right after the check below.
+     * Follow-up integration, Part B (decisions.md FU14). Off unless FOLLOWUP_POSTS_ENABLED
+     * is true (FU15). The API only checks the switch and that the three are set (and the URL is
+     * https outside development and test) to decide whether a release queues posts; the worker
+     * sends them. The password is dropped right after the check below.
      */
+    FOLLOWUP_POSTS_ENABLED: envFields.optInFlag,
     FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
     FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
     FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
@@ -126,6 +128,8 @@ export const apiEnvSchema = z
         }
         return hashes;
       }),
+    /** GET /integration/students/:studentId (marks). Off by default: it answers 404 (FU15). */
+    INTEGRATION_STUDENT_RESULTS_ENABLED: envFields.optInFlag,
   })
   .superRefine((env, ctx) => {
     if (env.SESSION_HEARTBEAT_INTERVAL_SECONDS * 3 > env.SESSION_IDLE_TIMEOUT_SECONDS) {
