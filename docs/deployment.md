@@ -81,24 +81,27 @@ session events reach the browser at once. A proxy added in front later must not 
 `text/event-stream` and must allow 25 s idle between pings. `/health` answers `OK` or 503 from the
 API's readiness check (PostgreSQL and Redis), with no other detail, for an external uptime monitor.
 
-### Follow-up posts (Part B)
+### Follow-up integration
 
-When an admin releases a term, the worker posts each failing ACTIVE student to the Student
-Follow-up system ([follow-up-api.md](integration/follow-up-api.md) Part B, decisions.md
-FU15–FU20). Three variables in `/etc/ssrs/app.env`, read by the api and the worker:
+The Student Follow-up system reads students through the integration API (Part A) and receives a
+post for each failing ACTIVE student when a term is released (Part B)
+([follow-up-api.md](integration/follow-up-api.md), decisions.md FU1–FU14). It adds nothing to the
+database. Four variables in `/etc/ssrs/app.env`:
 
-| Variable            | What                                                                 |
-| ------------------- | -------------------------------------------------------------------- |
-| `FOLLOWUP_BASE_URL` | Their base URL, https (http is refused outside development and test) |
-| `FOLLOWUP_USERNAME` | The account the Follow-up team created for SSRS                      |
-| `FOLLOWUP_PASSWORD` | Its password. Secret: only the worker uses it; never logged          |
+| Variable                     | What                                                                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `INTEGRATION_API_KEY_HASHES` | Part A: SHA-256 of the API key Follow-up uses, up to 2 comma-separated (runbook). Blank: the integration routes answer 404 |
+| `FOLLOWUP_BASE_URL`          | Part B: their base URL, https (http is refused outside development and test)                                               |
+| `FOLLOWUP_USERNAME`          | Part B: the account the Follow-up team created for SSRS                                                                    |
+| `FOLLOWUP_PASSWORD`          | Part B: its password. Secret: only the worker uses it; never logged                                                        |
 
-Any of them empty, or an http URL in production: the feature is off, nothing is queued, and the
+Any Part B variable empty, or an http URL in production: Part B is off, nothing is queued, and the
 api and worker each log one line at start saying why (names only, never values). The server needs
 **outbound HTTPS (443) to the Follow-up host**; the security group allows all outbound traffic by
-default, so check it only if it was narrowed. Their token is kept in Redis
-(`ssrs:v1:followup:token`) until 60 s before it expires. Posts wait in `followup_posts` while their
-system is down (8 attempts over about 4 hours, then `DEAD`); a release never fails because of them.
+default, so check it only if it was narrowed. Posts are Redis jobs (queue `followup`): retried 8
+times over about 4 hours while their system is down, then dropped with an audit entry; finished
+jobs leave Redis after a day, failed ones after a week. Their token is kept in Redis
+(`ssrs:v1:followup:token`) until 60 s before it expires. A release never fails because of them.
 
 ### Transcript PDFs (LibreOffice)
 

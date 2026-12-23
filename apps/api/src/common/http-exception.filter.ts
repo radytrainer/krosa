@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { reportError } from '@ssrs/shared/node';
-import { TemporarilyUnavailableException } from './rate-limited.exception.js';
 
 /** pino-http's request-scoped child logger (attached to the request as `req.log`). */
 interface PinoRequestLogger {
@@ -207,7 +206,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const requestId = typeof req.id === 'string' ? req.id : undefined;
 
     const { status, body } = toErrorEnvelope(exception, requestId);
-    if (status >= 500 && !(exception instanceof TemporarilyUnavailableException)) {
+    if (status >= 500) {
       const error =
         exception instanceof Error
           ? {
@@ -228,7 +227,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
     if (res.headersSent) return;
     const retryAfter = body.error['retryAfterSeconds'];
-    if ((status === 429 || status === 503) && typeof retryAfter === 'number') {
+    if (status === 429 && typeof retryAfter === 'number') {
       res.setHeader('Retry-After', String(Math.ceil(retryAfter)));
     }
     res.status(status).json(body);

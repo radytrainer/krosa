@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { BotThrottleGuard, IntegrationAuditInterceptor } from './integration-request.js';
+import { IntegrationLogInterceptor, KeyThrottleGuard } from './integration-request.js';
 import { IntegrationStudentsService } from './integration-students.service.js';
 import { Integration } from './integration.decorators.js';
 import {
@@ -13,15 +13,15 @@ import {
 } from './integration.dto.js';
 
 /**
- * Contract A4–A7 (docs/integration/follow-up-api.md). Bot bearer token only; every call is
- * rate-limited per bot and audited.
+ * Contract A3–A6 (docs/integration/follow-up-api.md). Shared API key only; every call is
+ * rate-limited per key and logged (one line, no database row).
  */
 @ApiTags('integration')
 @ApiBearerAuth()
 @Controller('integration')
 @Integration()
-@UseGuards(BotThrottleGuard)
-@UseInterceptors(IntegrationAuditInterceptor)
+@UseGuards(KeyThrottleGuard)
+@UseInterceptors(IntegrationLogInterceptor)
 export class IntegrationStudentsController {
   constructor(private readonly students: IntegrationStudentsService) {}
 

@@ -15,7 +15,7 @@ import { PasswordService } from './password.service.js';
 import { SessionEvents } from './session-events.js';
 import { SessionService } from './session.service.js';
 import { TokenService } from './token.service.js';
-import { IntegrationTokenService } from '../integration/integration-token.service.js';
+import { IntegrationAuth } from '../integration/integration-auth.js';
 
 /**
  * Global guards run in registration order:
@@ -33,7 +33,7 @@ import { IntegrationTokenService } from '../integration/integration-token.servic
     LiveSlots,
     LiveService,
     TokenService,
-    IntegrationTokenService,
+    IntegrationAuth,
     RateLimiter,
     LoginLockout,
     { provide: APP_GUARD, useClass: IpThrottleGuard },
@@ -48,7 +48,7 @@ import { IntegrationTokenService } from '../integration/integration-token.servic
     PasswordService,
     SessionService,
     TokenService,
-    IntegrationTokenService,
+    IntegrationAuth,
     RateLimiter,
     LoginLockout,
   ],

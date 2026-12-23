@@ -74,7 +74,7 @@ export const workerEnvSchema = z
     /** getUpdates long-poll timeout, seconds. 0 = short polling (tests). */
     TELEGRAM_POLL_TIMEOUT_S: z.coerce.number().int().min(0).max(50).default(30),
 
-    // Follow-up integration, Part B (docs/integration/follow-up-api.md B1–B5, decisions.md FU20).
+    // Follow-up integration, Part B (docs/integration/follow-up-api.md B1–B5, decisions.md FU14).
     // Any unset, or a non-https URL outside development and test: the feature is off (one log
     // line at start, naming the reason, never a value). The password and their token are secrets:
     // never logged, and validation messages never echo them.

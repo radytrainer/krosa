@@ -1,7 +1,7 @@
 import { applyGradeDefaults, type PrismaClient } from '@ssrs/database';
 
 /**
- * A made-up term for the Follow-up tests and the measurement: `students` ACTIVE students, each
+ * A made-up term for the Follow-up tests: `students` ACTIVE students, each
  * ENROLLED in `subjects` subjects with a PUBLISHED two-item scheme (QUIZ 40, FINAL 60, both out
  * of 100) and every mark entered. Student i fails subject j when `fails(i, j)`. Invented IDs
  * only (FUP-0001…), no real names.
@@ -126,7 +126,6 @@ export async function buildFollowupFixture(
       fullName: `Learner ${i + 1}`,
       firstName: 'Learner',
       lastName: String(i + 1),
-      latestTermNumber: 1,
     })),
   });
   const students = await prisma.student.findMany({

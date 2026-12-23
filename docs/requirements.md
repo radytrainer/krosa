@@ -32,9 +32,9 @@ differ, they win. Rows changed by a decision say so.
 
 ## 1. Scope
 
-A web application with three roles: ADMIN and STUDENT use the website; BOT is an integration
-account (the Follow-up system) that only calls the integration API (decisions.md FU1–FU6). Staff
-enter marks in Google Sheets;
+A web application with exactly two roles (Admin, Student). The Student Follow-up system reads
+students through a read-only integration API with an API key and receives failing students when a
+term is released (decisions.md FU1–FU14). Staff enter marks in Google Sheets;
 a background worker synchronizes them into PostgreSQL; students read their own results from a
 REST API backed by PostgreSQL (never from Google Sheets at request time).
 

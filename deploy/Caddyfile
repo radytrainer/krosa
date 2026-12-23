@@ -55,7 +55,7 @@
 	}
 
 	# Access log: JSON, without the Follow-up search text (`q` can be part of a student's name) and
-	# without credentials (bot bearer tokens, session cookies). docs/security.md "Follow-up bot".
+	# without credentials (the Follow-up API key, session cookies). docs/security.md §8b.
 	log {
 		output stdout
 		format filter {

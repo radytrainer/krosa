@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Krosa (SSRS) ↔ Student Follow-up integration
-  version: 1.0.0-draft
+  version: 1.1.0-draft
   description: |
     Contract between SSRS and the Student Follow-up system. Prose and rules:
     follow-up-api.md (same folder). All example data is invented.
@@ -14,46 +14,11 @@ servers:
       ssrsDomain:
         default: ssrs.example.org
 security:
-  - botBearer: []
+  - apiKey: []
 tags:
-  - name: auth
   - name: students
 
 paths:
-  /auth/login:
-    post:
-      tags: [auth]
-      summary: Bot sign-in; returns a 90-day bearer token (at most 2 valid per bot)
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [username, password]
-              additionalProperties: false
-              properties:
-                username: { type: string, minLength: 1, maxLength: 64 }
-                password: { type: string, minLength: 1, maxLength: 256 }
-      responses:
-        '200':
-          description: Signed in
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/BotToken' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-        '503':
-          description: SERVICE_UNAVAILABLE — sign-in limits cannot be checked; wait Retry-After seconds
-          headers:
-            Retry-After:
-              schema: { type: integer }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
   /generations/{generationCode}/students:
     get:
       tags: [students]
@@ -104,20 +69,16 @@ paths:
   /generations/{generationCode}/students/sync:
     get:
       tags: [students]
-      summary: Basic information of a generation's students (all statuses), paged, incremental
+      summary: Every student of a generation (all statuses), ordered by studentId, paged
       description: |
-        Upsert by studentId, never insert: the same student can be returned more than once
-        (incremental syncs overlap; a student changed while paging appears again later).
-        `deleted` is filled on the first page only. Store `syncedAt` after the last page and send
-        it as `updatedSince` next time.
+        Full snapshot only (no "changed since" option). Page with nextCursor until it is null.
+        What to do with the snapshot (new, known or missing students) is the Follow-up side's
+        decision. An old or deleted generation code returns 404.
       parameters:
         - $ref: '#/components/parameters/GenerationCode'
-        - name: updatedSince
-          in: query
-          schema: { type: string, format: date-time }
         - name: cursor
           in: query
-          schema: { type: string, maxLength: 1024 }
+          schema: { type: string, maxLength: 256 }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 200 }
@@ -130,11 +91,6 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '410':
-          description: The generation was deleted (within the last year)
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/GenerationDeletedError' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /students/{studentId}/sync:
@@ -151,11 +107,6 @@ paths:
               schema: { $ref: '#/components/schemas/SyncStudent' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '410':
-          description: The student's account was deleted (within the last year)
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/StudentDeletedError' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
 webhooks:
@@ -185,15 +136,15 @@ webhooks:
                   token: { type: string }
                   expiresAt: { type: string, format: date-time }
         '401':
-          description: Wrong credentials; SSRS fails the post and retries later
+          description: Wrong credentials; SSRS retries the post later
 
   followupFailingStudent:
     post:
       summary: 'Part B, served by Follow-up: POST {FOLLOWUP_BASE_URL}/api/ssrs/failing-students'
       description: |
         One post per ACTIVE student who failed at least one released subject of the released term.
-        Success: any 2xx, or 409 (key already received). 401: SSRS signs in again once and retries
-        once. 408, 425, 429, 5xx, timeout (10 s) or connection error: retried with backoff (8 attempts,
+        Repeats are the Follow-up side's to handle (a new release posts again with a new key).
+        Success: any 2xx, or 409. 401: SSRS signs in again once and retries. 408, 425, 429, 5xx, timeout (10 s) or connection error: retried with backoff (8 attempts,
         about 4 hours; Retry-After honoured up to 1 hour). Any other 4xx: permanent failure.
         Redirects are not followed.
       parameters:
@@ -216,10 +167,13 @@ webhooks:
 
 components:
   securitySchemes:
-    botBearer:
+    apiKey:
       type: http
       scheme: bearer
-      description: Opaque token from /auth/login, valid 90 days. Cookies are never accepted.
+      description: |
+        API key generated by an SSRS administrator (integration:new-key), sent as
+        Authorization: Bearer <key>. SSRS stores only its SHA-256 hash and can accept two keys
+        during a rotation. Cookies are never accepted.
 
   parameters:
     GenerationCode:
@@ -234,14 +188,6 @@ components:
       schema: { type: string, example: PNC2027-014 }
 
   schemas:
-    BotToken:
-      type: object
-      required: [token, tokenType, expiresAt]
-      properties:
-        token: { type: string, example: ssrsb_3q2-7wEXAMPLEonlyNOTarealTOKEN0123456789ab }
-        tokenType: { type: string, const: Bearer }
-        expiresAt: { type: string, format: date-time, example: '2027-06-01T08:15:30.123Z' }
-
     Student:
       type: object
       required:
@@ -321,29 +267,19 @@ components:
       allOf:
         - $ref: '#/components/schemas/Student'
         - type: object
-          required: [studyStatus, updatedAt]
+          required: [studyStatus]
           properties:
             studyStatus: { type: string, enum: [ACTIVE, WITHDRAWN, DROPPED_OUT] }
-            updatedAt: { type: string, format: date-time }
 
     SyncPage:
       type: object
-      required: [students, deleted, nextCursor, syncedAt]
+      required: [students, nextCursor]
       properties:
         students:
           type: array
           maxItems: 200
           items: { $ref: '#/components/schemas/SyncStudent' }
-        deleted:
-          type: array
-          items:
-            type: object
-            required: [studentId, deletedAt]
-            properties:
-              studentId: { type: string, example: PNC2027-099 }
-              deletedAt: { type: string, format: date-time }
         nextCursor: { type: [string, 'null'] }
-        syncedAt: { type: string, format: date-time }
 
     FailingStudentPost:
       type: object
@@ -362,7 +298,7 @@ components:
         idempotencyKey:
           type: string
           maxLength: 128
-          description: Unique per (release action, student); identical on every retry. Equal to the header.
+          description: Different for each release action and student; identical on every retry of one post. Equal to the header. Optional to use.
           example: 0193f6c2-7d4e-7b1a-9c3e-1f2a3b4c5d6e.PNC2027-014
         event: { type: string, const: term.released.failures }
         releasedAt: { type: string, format: date-time }
@@ -403,47 +339,19 @@ components:
                   field: { type: string }
                   message: { type: string }
 
-    GenerationDeletedError:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: object
-          required: [code, message, generationCode, deletedAt]
-          properties:
-            code: { type: string, const: GENERATION_DELETED }
-            message: { type: string }
-            generationCode: { type: string, example: GEN2024 }
-            deletedAt: { type: string, format: date-time }
-            requestId: { type: string }
-
-    StudentDeletedError:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: object
-          required: [code, message, studentId, deletedAt]
-          properties:
-            code: { type: string, const: STUDENT_DELETED }
-            message: { type: string }
-            studentId: { type: string, example: PNC2027-099 }
-            deletedAt: { type: string, format: date-time }
-            requestId: { type: string }
-
   responses:
     BadRequest:
-      description: VALIDATION_FAILED or INVALID_CURSOR
+      description: VALIDATION_FAILED (including an invalid cursor)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
-      description: UNAUTHENTICATED, TOKEN_EXPIRED or INVALID_CREDENTIALS. Sign in again once, retry once.
+      description: UNAUTHENTICATED — the API key is missing, wrong or removed.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
-      description: GENERATION_NOT_FOUND or STUDENT_NOT_FOUND
+      description: GENERATION_NOT_FOUND, STUDENT_NOT_FOUND, or NOT_FOUND when the integration is turned off
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

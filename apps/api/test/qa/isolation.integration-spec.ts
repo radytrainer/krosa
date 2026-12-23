@@ -2,7 +2,13 @@
 import { gen2028WorkbookFixture, termWorkbookFixture } from '@ssrs/sheets/testing';
 import { confirmAllTabs } from '@ssrs/sync/testing';
 import request from 'supertest';
-import { api, login, WEB_ORIGIN, type TestContext } from '../support/test-app.js';
+import {
+  api,
+  clearRateLimits,
+  login,
+  WEB_ORIGIN,
+  type TestContext,
+} from '../support/test-app.js';
 import {
   ADMIN_V1,
   call,
@@ -16,6 +22,7 @@ import {
   type Harness,
 } from './support.js';
 import { testPassword } from '../support/credentials.js';
+import { generateApiKey, hashApiKey } from '../../src/integration/integration-key.js';
 
 /** QA suite, area B. Routes come from the running app, so a new route is covered by itself. */
 
@@ -23,6 +30,8 @@ const ZERO = '00000000-0000-7000-8000-000000000000';
 const CODE_A = 'PNC2027-001';
 const CODE_B = 'PNC2027-002';
 const CODE_C = 'PNC2027-003';
+/** The Follow-up integration is on in this suite, so its routes are really guarded (not 404). */
+const INTEGRATION_KEY = generateApiKey();
 
 interface Results {
   student: { studentCode: string; id: string };
@@ -36,7 +45,9 @@ describe('QA B: authorization and data isolation', () => {
   let b: Api;
 
   beforeAll(async () => {
-    h = await createHarness();
+    h = await createHarness({
+      env: { INTEGRATION_API_KEY_HASHES: hashApiKey(INTEGRATION_KEY) },
+    });
     ctx = h.ctx;
     await h.reset();
     await h.importSheet();
@@ -59,20 +70,27 @@ describe('QA B: authorization and data isolation', () => {
     // check/export 2, generation check/export 2, export view/download 2) = 79 admin, 93 in all.
     // Generation lifecycle 6 since 2026-12-07 (code-change, PATCH code, deletion-preview, DELETE
     // generation, student deletion-check, DELETE student) = 85 admin, 99 in all. Student sync 2
-    // since 2026-12-08 (sync-preview, sync) = 87 admin, 101 in all. Follow-up integration 5 since
-    // 2026-12-10 (bot login, search, get one, sync generation, sync one) = 106 in all.
+    // since 2026-12-08 (sync-preview, sync) = 87 admin, 101 in all. Follow-up integration 4 since
+    // 2026-12-11 (search, get one, sync generation, sync one; all GET, API key only, none public;
+    // the bot login of the first design is gone) = 105 in all.
     const MONITORING_ROUTES = [
       '/api/v1/admin/monitoring/generations',
       '/api/v1/admin/monitoring/terms/:generationId/:termNumber/subjects',
       '/api/v1/admin/monitoring/subjects/summary',
       '/api/v1/admin/monitoring/subjects/students',
     ];
-    it('sanity: the live route list matches the documented 106 routes', () => {
+    it('sanity: the live route list matches the documented 105 routes', () => {
       const routes = liveRoutes(ctx);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(87);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/integration'))).toHaveLength(5);
-      expect(routes).toHaveLength(106);
+      const integration = routes.filter((r) => r.path.startsWith('/api/v1/integration'));
+      expect(integration.map((r) => `${r.method} ${r.path}`).toSorted()).toEqual([
+        'get /api/v1/integration/generations/:generationCode/students',
+        'get /api/v1/integration/generations/:generationCode/students/sync',
+        'get /api/v1/integration/students/:studentId',
+        'get /api/v1/integration/students/:studentId/sync',
+      ]);
+      expect(routes).toHaveLength(105);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);
@@ -114,13 +132,7 @@ describe('QA B: authorization and data isolation', () => {
     });
 
     it('B-02 no token, garbage token: 401 on every non-public route', async () => {
-      // The bot sign-in is public too (decisions.md FU3); with an empty body it answers 400.
-      const open = new Set([
-        '/api/v1/auth/login',
-        '/api/v1/auth/refresh',
-        '/api/v1/auth/logout',
-        '/api/v1/integration/auth/login',
-      ]);
+      const open = new Set(['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout']);
       for (const route of liveRoutes(ctx)) {
         if (open.has(route.path) || route.path.startsWith('/api/v1/health')) continue;
         const path = fillPath(route.path);
@@ -132,6 +144,44 @@ describe('QA B: authorization and data isolation', () => {
           const res = route.method === 'get' ? await req : await req.send({});
           expect(res.status, `${route.method} ${route.path} ${cookie}`).toBe(401);
         }
+      }
+    });
+
+    it('B-02i the integration API key is refused (401) on every non-integration route', async () => {
+      // decisions.md FU4: the key works only on the four integration routes.
+      for (const route of liveRoutes(ctx)) {
+        if (route.path.startsWith('/api/v1/integration')) continue;
+        if (route.path.startsWith('/api/v1/health')) continue;
+        if (['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout'].includes(route.path))
+          continue;
+        const req = call(request(ctx.app.getHttpServer()), route.method, fillPath(route.path))
+          .set('Origin', WEB_ORIGIN)
+          .set('X-CSRF-Token', 'x')
+          .set('Authorization', `Bearer ${INTEGRATION_KEY}`);
+        const res = route.method === 'get' ? await req : await req.send({});
+        expect(res.status, `${route.method} ${route.path}`).toBe(401);
+      }
+      // And the same key really is valid on the integration routes.
+      const ok = await request(ctx.app.getHttpServer())
+        .get(`${V1}/integration/students/${CODE_A}/sync`)
+        .set('Authorization', `Bearer ${INTEGRATION_KEY}`);
+      expect(ok.status).toBe(200);
+    });
+
+    it('B-02s student and admin sessions are refused (401) on every integration route', async () => {
+      for (const route of liveRoutes(ctx).filter((r) => r.path.startsWith('/api/v1/integration'))) {
+        const path = route.path
+          .replace(':generationCode', 'GEN2027')
+          .replace(':studentId', CODE_A);
+        // Each refusal counts toward the per-address limit (10 a minute; B-02 used it up).
+        await clearRateLimits(ctx);
+        const asStudent = await aAgent().get(`${path}?q=PNC2027`).set('Origin', WEB_ORIGIN);
+        expect(asStudent.status, `student ${path}`).toBe(401);
+        const asAdmin = await h.admin.get(`${path}?q=PNC2027`);
+        expect(asAdmin.status, `admin ${path}`).toBe(401);
+        expect(JSON.stringify(asStudent.body) + JSON.stringify(asAdmin.body)).not.toMatch(
+          /PNC2027|fullName/,
+        );
       }
     });
 

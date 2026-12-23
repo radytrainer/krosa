@@ -100,9 +100,6 @@ export async function sourceReleaseViews(
  * Hide and Release from the Sync Center's per-source list. A source is one term's workbook, so
  * each action acts on the whole term, exactly like the term button (setTermVisibility).
  */
-/** A release (and its Follow-up queuing) may take longer than Prisma's 5 s default. */
-const RELEASE_TX = { maxWait: 10_000, timeout: 30_000 } as const;
-
 @Injectable()
 export class SourceReleaseService {
   constructor(
@@ -147,7 +144,6 @@ export class SourceReleaseService {
     }
 
     const notificationIds: (string | null)[] = [];
-    const followups: Awaited<ReturnType<FollowupService['queueInRelease']>>[] = [];
     const released = await this.prisma.client.$transaction(async (tx) => {
       // Every term's notice lock first, in one order, so concurrent multi-source releases (and
       // the notice route) cannot deadlock.
@@ -187,17 +183,6 @@ export class SourceReleaseService {
               ? null
               : outcome.notice;
           notificationIds.push(outcome.notificationId);
-          // Follow-up posts once per term on every release action (FU15); never on hide.
-          if (visible) {
-            followups.push(
-              await this.followup.queueInRelease(tx, {
-                termId: source.term.id,
-                trigger: 'SOURCE',
-                actorUserId: actor.userId,
-                auditMetadata: { sourceId: source.id },
-              }),
-            );
-          }
           if (outcome.notice) {
             noticeMeta = {
               notice: outcome.notice,
@@ -240,9 +225,23 @@ export class SourceReleaseService {
         );
       }
       return results;
-    }, RELEASE_TX);
+    });
     await this.groupChat.enqueueAfterCommit(notificationIds);
-    await this.followup.enqueueAfterCommit(followups);
+    // Follow-up posts once per term after every release action; never on hide.
+    if (visible) {
+      const firstSource = new Map<string, string>();
+      for (const r of released) {
+        if (!firstSource.has(r.termId)) firstSource.set(r.termId, r.sourceId);
+      }
+      for (const [termId, sourceId] of firstSource) {
+        await this.followup.enqueueRelease({
+          termId,
+          trigger: 'SOURCE',
+          actorUserId: actor.userId,
+          auditMetadata: { sourceId },
+        });
+      }
+    }
     return released;
   }
 }

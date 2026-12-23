@@ -93,13 +93,39 @@ export const apiEnvSchema = z
         .optional(),
     ),
     /**
-     * Follow-up integration, Part B (decisions.md FU20). The API only checks that the three are
+     * Follow-up integration, Part B (decisions.md FU14). The API only checks that the three are
      * set (and the URL is https outside development and test) to decide whether a release queues
      * posts; the worker sends them. The password is dropped right after the check below.
      */
     FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
     FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
     FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
+    /**
+     * Follow-up integration, Part A: lowercase hex SHA-256 of the shared API key(s), comma
+     * separated, at most 2 (current + next, for rotation). Blank: the integration routes answer
+     * 404. Never logged; a bad value is reported by name only.
+     */
+    INTEGRATION_API_KEY_HASHES: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const hashes = (v ?? '')
+          .split(',')
+          .map((h) => h.trim())
+          .filter((h) => h.length > 0);
+        const valid =
+          hashes.length <= 2 &&
+          hashes.every((h) => /^[0-9a-f]{64}$/.test(h)) &&
+          new Set(hashes).size === hashes.length;
+        if (!valid) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'must be at most 2 distinct lowercase hex SHA-256 hashes, comma separated',
+          });
+          return z.NEVER;
+        }
+        return hashes;
+      }),
   })
   .superRefine((env, ctx) => {
     if (env.SESSION_HEARTBEAT_INTERVAL_SECONDS * 3 > env.SESSION_IDLE_TIMEOUT_SECONDS) {

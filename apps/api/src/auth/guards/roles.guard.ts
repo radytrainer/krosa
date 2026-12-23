@@ -26,13 +26,15 @@ export class RolesGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 
     const req = context.switchToHttp().getRequest<Request>();
-    // Integration routes: a bot principal only, never a website session (FU1).
+    // Integration routes: the API key only, never a website session.
     if (this.reflector.getAllAndOverride<boolean>(INTEGRATION, targets)) {
-      if (req.bot && !req.user) return true;
+      if (req.integration && !req.user) return true;
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
     }
-    // Defence in depth: a bot principal never reaches any other route.
-    if (req.bot) throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
+    // Defence in depth: an integration principal never reaches any other route.
+    if (req.integration) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
+    }
     const user = req.user;
     if (!user) throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
 

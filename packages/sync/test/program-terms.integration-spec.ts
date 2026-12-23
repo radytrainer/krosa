@@ -139,21 +139,17 @@ const term1Snapshot = async () => ({
   }),
 });
 
-/**
- * students.class_name, program_id and latest_term_number equal the enrollment of the highest term,
- * for everyone.
- */
+/** students.class_name and program_id equal the enrollment of the highest term, for everyone. */
 async function expectLatestInStep() {
   const students = await prisma.student.findMany({
     include: { terms: { include: { term: true, class: true } } },
   });
   for (const s of students) {
     const latest = s.terms.toSorted((a, b) => b.term.number - a.term.number)[0];
-    expect([s.studentCode, s.className, s.programId, s.latestTermNumber]).toEqual([
+    expect([s.studentCode, s.className, s.programId]).toEqual([
       s.studentCode,
       latest?.class.name ?? null,
       latest?.programId ?? null,
-      latest?.term.number ?? null,
     ]);
   }
 }
@@ -586,31 +582,7 @@ describe('refreshLatestTerm', () => {
       await tx.studentTerm.deleteMany({ where: { studentId: s.id } });
       await refreshLatestTerm(tx, [s.id]);
     });
-    expect(await student(WEP_STUDENT)).toMatchObject({
-      className: null,
-      programId: null,
-      latestTermNumber: null,
-    });
-  });
-
-  it('sets latest_term_number even when only it differs, and the profile timestamp moves', async () => {
-    await sync(sources.t1);
-    const s = await student(WEP_STUDENT);
-    expect(s.latestTermNumber).toBe(1);
-    // As before this migration: class and program in step, no term number.
-    await prisma.student.update({ where: { id: s.id }, data: { latestTermNumber: null } });
-    const before = (await student(WEP_STUDENT)).profileUpdatedAt;
-    await prisma.$transaction((tx) => refreshLatestTerm(tx, [s.id]));
-    const after = await student(WEP_STUDENT);
-    expect(after).toMatchObject({
-      className: s.className,
-      programId: s.programId,
-      latestTermNumber: 1,
-    });
-    expect(after.profileUpdatedAt.getTime()).toBeGreaterThan(before.getTime());
-    // Nothing differs: no write, the timestamp stays.
-    await prisma.$transaction((tx) => refreshLatestTerm(tx, [s.id]));
-    expect((await student(WEP_STUDENT)).profileUpdatedAt).toEqual(after.profileUpdatedAt);
+    expect(await student(WEP_STUDENT)).toMatchObject({ className: null, programId: null });
   });
 });
 

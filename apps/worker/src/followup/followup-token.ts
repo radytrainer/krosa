@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { FOLLOWUP_FALLBACK_TOKEN_TTL_MS, FOLLOWUP_TOKEN_SKEW_MS } from '@ssrs/shared';
+import {
+  FOLLOWUP_FALLBACK_TOKEN_TTL_MS,
+  FOLLOWUP_TOKEN_MAX_TTL_MS,
+  FOLLOWUP_TOKEN_SKEW_MS,
+} from '@ssrs/shared';
 import type { Redis } from 'ioredis';
 import type { FollowupClient, SignInResult } from './followup.client.js';
 
 /**
- * Their token in Redis (decisions.md FU19): kept until 60 s before `expiresAt` (10 min without
- * one), deleted on a 401. A short lock makes concurrent jobs (and workers) sign in once: the
+ * Their token in Redis (decisions.md FU13): kept until 60 s before `expiresAt` (10 min without
+ * one, never more than 24 h), deleted on a 401. A short lock makes concurrent jobs (and workers) sign in once: the
  * others wait for the token the winner stores. The token is never logged.
  */
 export const FOLLOWUP_TOKEN_KEY = 'ssrs:v1:followup:token';
@@ -18,11 +22,14 @@ type TokenRedis = Pick<Redis, 'get' | 'set' | 'del' | 'eval'>;
 
 export type TokenResult = { kind: 'OK'; token: string } | Exclude<SignInResult, { kind: 'OK' }>;
 
-/** TTL for a token: until `skew` before expiry, or the fallback; null when already too late. */
+/**
+ * TTL for a token: until `skew` before expiry (at most 24 h), or the fallback; null when already
+ * too late.
+ */
 export function tokenTtlMs(expiresAt: number | null, now = Date.now()): number | null {
   if (expiresAt === null) return FOLLOWUP_FALLBACK_TOKEN_TTL_MS;
   const ttl = expiresAt - FOLLOWUP_TOKEN_SKEW_MS - now;
-  return ttl > 0 ? ttl : null;
+  return ttl > 0 ? Math.min(ttl, FOLLOWUP_TOKEN_MAX_TTL_MS) : null;
 }
 
 const RELEASE_LOCK = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;

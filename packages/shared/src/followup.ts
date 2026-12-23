@@ -1,12 +1,17 @@
 /**
- * Follow-up integration, Part B (docs/integration/follow-up-api.md B1–B5, decisions.md
- * FU15–FU20): constants shared by the API (producer, in the release transaction) and the worker
- * (sender). The database rows (`followup_releases`, `followup_posts`) are the authority; a queue
- * job only carries a post id. Browser-safe: no node imports.
+ * Follow-up integration, Part B (docs/integration/follow-up-api.md B1–B5): constants shared by
+ * the API and the worker. Nothing is stored in the database: after a release commits, the
+ * producer adds one `followup.release` job; the worker computes the failing students and fans
+ * out one `followup.send` job per student. Jobs expire from Redis (see the job options).
+ * Browser-safe: no node imports.
  */
 export const FOLLOWUP_QUEUE = 'followup';
+export const FOLLOWUP_RELEASE_JOB = 'followup.release';
 export const FOLLOWUP_SEND_JOB = 'followup.send';
-/** Attempts per post (B4), counted in `followup_posts.attempts`. After the last: DEAD. */
+/** Attempts of a release job (compute + fan-out), short exponential backoff. */
+export const FOLLOWUP_RELEASE_ATTEMPTS = 3;
+export const FOLLOWUP_RELEASE_BACKOFF_MS = 10_000;
+/** Attempts per post (B4). After the last one the post fails for good (audited). */
 export const FOLLOWUP_MAX_ATTEMPTS = 8;
 /** Wait after attempt n (1-based) before attempt n + 1: about 1, 2, 5, 15, 30 min, 1 h, 2 h. */
 export const FOLLOWUP_BACKOFF_MS: readonly number[] = [
@@ -18,10 +23,14 @@ export const FOLLOWUP_BACKOFF_MS: readonly number[] = [
   60 * 60_000,
   2 * 60 * 60_000,
 ];
+/** The custom BullMQ backoff type of send jobs (the worker registers the strategy). */
+export const FOLLOWUP_BACKOFF_TYPE = 'followup';
 /** One request (sign-in or post) is abandoned after this long and counted as retryable. */
 export const FOLLOWUP_TIMEOUT_MS = 10_000;
-/** Their token is kept until this long before its `expiresAt` (FU19). */
+/** Their token is kept until this long before its `expiresAt` (FU13). */
 export const FOLLOWUP_TOKEN_SKEW_MS = 60_000;
+/** Their token is never cached longer than this, whatever its `expiresAt`. */
+export const FOLLOWUP_TOKEN_MAX_TTL_MS = 24 * 60 * 60_000;
 /** Their token is kept this long when the sign-in answer has no `expiresAt`. */
 export const FOLLOWUP_FALLBACK_TOKEN_TTL_MS = 10 * 60_000;
 /** A `Retry-After` longer than this is capped (B3). */
@@ -33,14 +42,31 @@ export const FOLLOWUP_POST_PATH = '/api/ssrs/failing-students';
 /** Upper bound of the idempotency key (B2). */
 export const FOLLOWUP_KEY_MAX_LENGTH = 128;
 
-/** Which release action queued the posts (`followup_releases.trigger`). */
-export type FollowupTrigger = 'TERM' | 'SOURCE' | 'AFTER_SYNC';
+/** The after-commit enqueue of a release job gives up after this long (counted as not queued). */
+export const FOLLOWUP_ENQUEUE_TIMEOUT_MS = 3_000;
 
-export interface FollowupSendJobData {
-  postId: string;
+/** Thrown by `withTimeout` when the promise did not settle in time. */
+export class FollowupTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`Timed out after ${ms} ms`);
+    this.name = 'FollowupTimeoutError';
+  }
 }
 
-/** One failed subject, as snapshotted at release and sent in B2 `failedSubjects`. */
+/** `promise`, or a FollowupTimeoutError after `ms`. The timer never keeps the process alive. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new FollowupTimeoutError(ms)), ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Which action queued the release job. */
+export type FollowupTrigger = 'TERM' | 'SOURCE' | 'AFTER_SYNC' | 'RESEND';
+
+/** One failed subject, as computed when the release job runs and sent in B2 `failedSubjects`. */
 export interface FollowupFailedSubject {
   subjectCode: string;
   subjectName: string;
@@ -49,24 +75,69 @@ export interface FollowupFailedSubject {
   grade: string;
 }
 
-/** `<releaseId>.<studentCode>`: unique per release action and student, reused on every retry. */
-export function followupIdempotencyKey(releaseId: string, studentCode: string): string {
-  return `${releaseId}.${studentCode}`;
+/** `followup.release`: one per release action of a term. `releaseKey` is also the job id. */
+export interface FollowupReleaseJobData {
+  releaseKey: string;
+  termId: string;
+  /** ISO time of the release action. */
+  releasedAt: string;
+  trigger: FollowupTrigger;
 }
 
-/**
- * Queue options for a post (shape of BullMQ JobsOptions, kept dependency-free). The job id is the
- * post id, so a post is never queued twice while it is pending. One BullMQ attempt: retries are
- * scheduled by the worker (delayed job) so `Retry-After` and the B4 schedule are honoured, and
- * counted in the database row.
- */
-export function followupJobOptions(postId: string, delayMs = 0) {
+/** `followup.send`: one failing student of a release. Ids only, never a name. */
+export interface FollowupSendJobData {
+  releaseKey: string;
+  termId: string;
+  releasedAt: string;
+  studentCode: string;
+  failedSubjects: FollowupFailedSubject[];
+}
+
+/** What a release action hands to the producer after commit. */
+export interface FollowupReleaseInput {
+  termId: string;
+  trigger: FollowupTrigger;
+}
+
+/** `<releaseKey>.<studentCode>`: unique per release action and student, stable across retries. */
+export function followupIdempotencyKey(releaseKey: string, studentCode: string): string {
+  return `${releaseKey}.${studentCode}`;
+}
+
+/** Completed jobs kept 1 day, failed ones 7 days (at most 1000 each), then Redis drops them. */
+const RETENTION = {
+  removeOnComplete: { age: 86_400, count: 1_000 },
+  removeOnFail: { age: 7 * 86_400, count: 1_000 },
+};
+
+/** The release job's data (new key, now) and options (shape of BullMQ JobsOptions). */
+export function followupReleaseJob(
+  input: FollowupReleaseInput,
+  releaseKey: string,
+  releasedAt: Date = new Date(),
+) {
+  const data: FollowupReleaseJobData = {
+    releaseKey,
+    termId: input.termId,
+    releasedAt: releasedAt.toISOString(),
+    trigger: input.trigger,
+  };
+  const opts = {
+    jobId: releaseKey,
+    attempts: FOLLOWUP_RELEASE_ATTEMPTS,
+    backoff: { type: 'exponential', delay: FOLLOWUP_RELEASE_BACKOFF_MS },
+    ...RETENTION,
+  };
+  return { name: FOLLOWUP_RELEASE_JOB, data, opts };
+}
+
+/** Options of one send job: id = idempotency key, 8 attempts on the B4 schedule. */
+export function followupSendJobOptions(releaseKey: string, studentCode: string) {
   return {
-    jobId: postId,
-    attempts: 1,
-    ...(delayMs > 0 ? { delay: delayMs } : {}),
-    removeOnComplete: { age: 7 * 24 * 3600, count: 5_000 },
-    removeOnFail: { age: 30 * 24 * 3600 },
+    jobId: followupIdempotencyKey(releaseKey, studentCode),
+    attempts: FOLLOWUP_MAX_ATTEMPTS,
+    backoff: { type: FOLLOWUP_BACKOFF_TYPE },
+    ...RETENTION,
   };
 }
 

@@ -5,34 +5,39 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import type { Prisma } from '@ssrs/database';
+import { randomUUID } from 'node:crypto';
 import {
+  FOLLOWUP_ENQUEUE_TIMEOUT_MS,
   FOLLOWUP_QUEUE,
-  FOLLOWUP_SEND_JOB,
   QUEUE_PREFIX,
-  followupJobOptions,
-  type FollowupSendJobData,
-  type FollowupTrigger,
+  followupReleaseJob,
+  withTimeout,
+  type FollowupReleaseInput,
+  type FollowupReleaseJobData,
 } from '@ssrs/shared';
-import { queueFollowupSafely, type QueueFollowupResult } from '@ssrs/sync';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
+import { AuditService } from '../audit/audit.service.js';
 import { API_ENV, type ApiEnv } from '../config/env.js';
 
 /**
- * Follow-up Part B producer (decisions.md FU15–FU17). In a release transaction, after a non-null
- * setTermVisibility(…, true), `queueInRelease` writes the outbox rows under a savepoint (an error
- * never fails the release); after commit `enqueueAfterCommit` hands the post ids to the worker.
- * When the feature is off nothing is written and no Redis connection is opened.
+ * Follow-up Part B producer. After a release commits (never inside its transaction), the term
+ * button and the Sync Center call `enqueueRelease`: one `followup.release` job per released term,
+ * on every release action. Nothing is stored in the database. When the feature is off nothing
+ * happens and no Redis connection is opened. A failure is logged (ids only) and audited as
+ * `followup.release.not_queued`; it never fails the release.
  */
 @Injectable()
 export class FollowupService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FollowupService.name);
   private connection: Redis | undefined;
-  private queue: Queue<FollowupSendJobData, string, string> | undefined;
+  private queue: Queue<FollowupReleaseJobData, string, string> | undefined;
   readonly enabled: boolean;
 
-  constructor(@Inject(API_ENV) private readonly env: ApiEnv) {
+  constructor(
+    @Inject(API_ENV) private readonly env: ApiEnv,
+    private readonly audit: AuditService,
+  ) {
     this.enabled = env.followup.enabled;
   }
 
@@ -51,42 +56,34 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
     this.queue = new Queue(FOLLOWUP_QUEUE, { connection, prefix: QUEUE_PREFIX });
   }
 
-  /** Inside the release transaction. Null when off or when queuing failed (logged, ids only). */
-  queueInRelease(
-    tx: Prisma.TransactionClient,
-    input: {
-      termId: string;
-      trigger: FollowupTrigger;
-      actorUserId: string;
+  /** After commit, once per released term. Never throws. */
+  async enqueueRelease(
+    input: FollowupReleaseInput & {
+      actorUserId: string | null;
       auditMetadata?: Record<string, string | number | null>;
     },
-  ): Promise<QueueFollowupResult | null> {
-    return queueFollowupSafely(
-      tx,
-      { ...input, enabled: this.enabled },
-      {
-        error: (message, meta) => this.logger.error({ msg: message, ...meta }),
-      },
-    );
-  }
-
-  /**
-   * After commit. A failure is logged (counts only) and left to the worker's sweep, which
-   * re-enqueues PENDING posts without a job: it never fails the release.
-   */
-  async enqueueAfterCommit(results: readonly (QueueFollowupResult | null)[]): Promise<void> {
+  ): Promise<void> {
     const queue = this.queue;
-    if (!queue) return;
-    let failed = 0;
-    for (const id of results.flatMap((r) => r?.postIds ?? [])) {
-      try {
-        await queue.add(FOLLOWUP_SEND_JOB, { postId: id }, followupJobOptions(id));
-      } catch {
-        failed++;
-      }
-    }
-    if (failed > 0) {
-      this.logger.warn(`${failed} Follow-up post(s) not enqueued; the worker sweep will retry`);
+    if (!this.enabled || !queue) return;
+    try {
+      const job = followupReleaseJob(input, randomUUID());
+      // A Redis that hangs must not hold the admin's answer: after 3 s it counts as not queued.
+      await withTimeout(queue.add(job.name, job.data, job.opts), FOLLOWUP_ENQUEUE_TIMEOUT_MS);
+    } catch (err) {
+      this.logger.error({
+        msg: 'Follow-up release job not queued',
+        termId: input.termId,
+        trigger: input.trigger,
+        error: err instanceof Error ? err.name : 'unknown',
+      });
+      // AuditService never throws.
+      await this.audit.record({
+        action: 'followup.release.not_queued',
+        actorUserId: input.actorUserId,
+        entityType: 'term',
+        entityId: input.termId,
+        metadata: { ...input.auditMetadata, termId: input.termId, trigger: input.trigger },
+      });
     }
   }
 

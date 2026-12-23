@@ -5,7 +5,10 @@ import {
   followupBackoffMs,
   followupConfigStatus,
   followupIdempotencyKey,
-  followupJobOptions,
+  followupReleaseJob,
+  followupSendJobOptions,
+  FollowupTimeoutError,
+  withTimeout,
 } from './followup.js';
 
 const full = {
@@ -72,8 +75,44 @@ describe('backoff and keys', () => {
   });
 
   it('builds the key and the job options', () => {
-    expect(followupIdempotencyKey('rel-1', 'PNC2027-014')).toBe('rel-1.PNC2027-014');
-    expect(followupJobOptions('p1')).toMatchObject({ jobId: 'p1', attempts: 1 });
-    expect(followupJobOptions('p1', 500)).toMatchObject({ delay: 500 });
+    expect(followupIdempotencyKey('rel-1', 'TEST-0014')).toBe('rel-1.TEST-0014');
+    const release = followupReleaseJob(
+      { termId: 't1', trigger: 'TERM' },
+      'rel-1',
+      new Date('2027-01-02T03:04:05.000Z'),
+    );
+    expect(release).toEqual({
+      name: 'followup.release',
+      data: {
+        releaseKey: 'rel-1',
+        termId: 't1',
+        releasedAt: '2027-01-02T03:04:05.000Z',
+        trigger: 'TERM',
+      },
+      opts: {
+        jobId: 'rel-1',
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 10_000 },
+        removeOnComplete: { age: 86_400, count: 1_000 },
+        removeOnFail: { age: 7 * 86_400, count: 1_000 },
+      },
+    });
+    expect(followupSendJobOptions('rel-1', 'TEST-0014')).toEqual({
+      jobId: 'rel-1.TEST-0014',
+      attempts: 8,
+      backoff: { type: 'followup' },
+      removeOnComplete: { age: 86_400, count: 1_000 },
+      removeOnFail: { age: 7 * 86_400, count: 1_000 },
+    });
+  });
+});
+
+describe('withTimeout', () => {
+  it('passes a settled promise through and rejects one that never settles', async () => {
+    await expect(withTimeout(Promise.resolve(7), 50)).resolves.toBe(7);
+    await expect(withTimeout(Promise.reject(new Error('boom')), 50)).rejects.toThrow('boom');
+    await expect(withTimeout(new Promise(() => undefined), 20)).rejects.toBeInstanceOf(
+      FollowupTimeoutError,
+    );
   });
 });

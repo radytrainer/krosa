@@ -147,9 +147,6 @@ function assertDateRange(start: Date | null, end: Date | null): void {
   }
 }
 
-/** A release (and its Follow-up queuing) may take longer than Prisma's 5 s default. */
-const RELEASE_TX = { maxWait: 10_000, timeout: 30_000 } as const;
-
 @Injectable()
 export class GenerationsService {
   constructor(
@@ -270,9 +267,6 @@ export class GenerationsService {
       await this.prisma.client.$transaction(async (tx) => {
         await this.guard.assertGenerationEditable(id, tx);
         await tx.generation.update({ where: { id }, data: { code } });
-        // The integration's student object carries the generation code: every student of the
-        // generation changed for an incremental sync (S2). Not a returned column, so by hand.
-        await tx.$executeRaw`UPDATE students SET profile_updated_at = clock_timestamp() WHERE generation_id = ${id}::uuid`;
         await this.guard.bumpCacheVersion(id, tx);
         await this.audit.record(
           {
@@ -394,7 +388,7 @@ export class GenerationsService {
     await this.guard.assertGenerationEditable(term.generationId);
 
     // Same logic as Hide / Release on the Sync Center's per-source list (setTermVisibility).
-    const { subjects, outcome, followup } = await this.prisma.client.$transaction(async (tx) => {
+    const { subjects, outcome } = await this.prisma.client.$transaction(async (tx) => {
       // The notice lock before any row lock, in the same order as the notice route.
       if (notifyGroup) await lockTermNotices(tx, termId);
       const change = await setTermVisibility(tx, termId, visible);
@@ -438,18 +432,13 @@ export class GenerationsService {
         },
         tx,
       );
-      // Follow-up posts on every release action, even of a released term (FU15); never on hide.
-      const queued = visible
-        ? await this.followup.queueInRelease(tx, {
-            termId,
-            trigger: 'TERM',
-            actorUserId: actor.userId,
-          })
-        : null;
-      return { subjects: change.subjects, outcome: notice, followup: queued };
-    }, RELEASE_TX);
+      return { subjects: change.subjects, outcome: notice };
+    });
     await this.groupChat.enqueueAfterCommit([outcome.notificationId]);
-    await this.followup.enqueueAfterCommit([followup]);
+    // Follow-up posts after every release action, even of a released term; never on hide.
+    if (visible) {
+      await this.followup.enqueueRelease({ termId, trigger: 'TERM', actorUserId: actor.userId });
+    }
     return { termId, visible, subjects, notice: outcome.notice };
   }
 

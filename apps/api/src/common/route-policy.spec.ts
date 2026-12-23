@@ -4,7 +4,7 @@ import { METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/
 import { AppModule } from '../app.module.js';
 import { ANY_AUTHENTICATED, IS_PUBLIC, ROLES } from '../auth/decorators.js';
 import { loadApiEnv } from '../config/env.js';
-import { INTEGRATION, SKIP_ORIGIN_CHECK } from '../integration/integration.decorators.js';
+import { INTEGRATION } from '../integration/integration.decorators.js';
 
 /**
  * Deny-by-default is enforced at runtime by RolesGuard; this test fails CI earlier, when a route
@@ -38,7 +38,6 @@ interface Route {
   roles: string[] | undefined;
   anyAuthenticated: boolean;
   integration: boolean;
-  skipOrigin: boolean;
 }
 
 function routesOf(controller: Type<unknown>): Route[] {
@@ -61,7 +60,6 @@ function routesOf(controller: Type<unknown>): Route[] {
         roles: meta<string[]>(ROLES),
         anyAuthenticated: meta<boolean>(ANY_AUTHENTICATED) ?? false,
         integration: meta<boolean>(INTEGRATION) ?? false,
-        skipOrigin: meta<boolean>(SKIP_ORIGIN_CHECK) ?? false,
       },
     ];
   });
@@ -116,12 +114,11 @@ describe('route access policies', () => {
         'POST /auth/login',
         'POST /auth/logout',
         'POST /auth/refresh',
-        'POST /integration/auth/login',
       ].toSorted(),
     );
   });
 
-  it('keeps the bot (bearer) surface to the four Follow-up GET routes', () => {
+  it('keeps the API-key surface to the four Follow-up GET routes', () => {
     const integration = routes
       .filter((r) => r.integration)
       .map(label)
@@ -134,16 +131,10 @@ describe('route access policies', () => {
         'GET /integration/students/:studentId/sync',
       ].toSorted(),
     );
-    // Nothing else lives under /integration but the bot sign-in.
+    // Nothing else lives under /integration; every integration route is a GET (no Origin check).
     const other = routes
       .filter((r) => r.path.startsWith('/integration') && !r.integration)
       .map(label);
-    expect(other).toEqual(['POST /integration/auth/login']);
-  });
-
-  it('exempts only the bot sign-in from the Origin check', () => {
-    expect(routes.filter((r) => r.skipOrigin).map(label)).toEqual([
-      'POST /integration/auth/login',
-    ]);
+    expect(other).toEqual([]);
   });
 });

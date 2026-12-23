@@ -37,12 +37,18 @@ describe('parseRetryAfter', () => {
   });
 });
 
-describe('tokenTtlMs (FU19)', () => {
+describe('tokenTtlMs (FU13)', () => {
   const now = 1_000_000;
   it('keeps a token until 60 s before expiry, 10 minutes without one', () => {
     expect(tokenTtlMs(now + 3_600_000, now)).toBe(3_540_000);
     expect(tokenTtlMs(null, now)).toBe(600_000);
     expect(tokenTtlMs(now + 30_000, now)).toBeNull();
+  });
+
+  it('never caches longer than 24 hours, whatever expiresAt says', () => {
+    expect(tokenTtlMs(now + 30 * 86_400_000, now)).toBe(86_400_000);
+    expect(tokenTtlMs(now + 86_400_000 + 60_000, now)).toBe(86_400_000);
+    expect(tokenTtlMs(now + 86_400_000, now)).toBe(86_400_000 - 60_000);
   });
 });
 

@@ -8,10 +8,11 @@ export interface AuthUser {
   mustChangePassword: boolean;
 }
 
-/** The Follow-up bot, derived only from a verified integration bearer token (FU1). */
-export interface BotPrincipal {
-  userId: string;
-  tokenId: string;
+/** The Follow-up integration, set only on @Integration() routes from the shared API key. */
+export interface IntegrationPrincipal {
+  client: 'followup';
+  /** First 8 hex of the matching key hash: which key (current or next) was used. */
+  keyId: string;
 }
 
 declare global {
@@ -20,7 +21,7 @@ declare global {
     interface Request {
       user?: AuthUser;
       /** Set only on @Integration() routes; never together with `user`. */
-      bot?: BotPrincipal;
+      integration?: IntegrationPrincipal;
     }
   }
 }

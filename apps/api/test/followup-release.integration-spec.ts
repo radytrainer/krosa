@@ -1,6 +1,8 @@
 import { FOLLOWUP_QUEUE, QUEUE_PREFIX } from '@ssrs/shared';
 import { buildFollowupFixture, type FollowupFixture } from '@ssrs/sync/testing';
 import { Queue } from 'bullmq';
+import { vi } from 'vitest';
+import { FollowupService } from '../src/followup/followup.service.js';
 import { Redis } from 'ioredis';
 import { testAdminPassword } from './support/credentials.js';
 import {
@@ -13,10 +15,10 @@ import {
 } from './support/test-app.js';
 
 /**
- * Follow-up Part B in the API's release paths (decisions.md FU15–FU17): the term button and the
- * per-sheet release queue posts in the release transaction and enqueue them after commit; a hide
- * queues nothing; with the feature off nothing is written. The API never calls Follow-up itself,
- * so the URL below is never contacted.
+ * Follow-up Part B in the API's release paths: after the release commits, the term button and the
+ * per-sheet release add one `followup.release` job per term; a hide adds nothing; an enqueue
+ * failure never fails the release; with the feature off nothing happens. Nothing is stored in
+ * the database. The API never calls Follow-up itself, so the URL below is never contacted.
  */
 const ADMIN = { username: 'admin', password: testAdminPassword() };
 const V1 = '/api/v1/admin';
@@ -60,28 +62,51 @@ describe('Follow-up posts on release (feature on)', () => {
     await queue.obliterate({ force: true });
   });
 
-  it('the term button queues the failing students on every release, never on hide', async () => {
-    await admin.post(`${V1}/terms/${fx.termId}/release`, { visible: true }).expect(200);
-    const first = await ctx.prisma.followupRelease.findFirstOrThrow({ include: { posts: true } });
-    expect(first).toMatchObject({ trigger: 'TERM', requestedById: adminId, queuedCount: 3 });
-    expect(first.posts).toHaveLength(3);
-    // Enqueued after commit: one job per post, the job id is the post id.
-    for (const p of first.posts) expect(await queue.getJob(p.id)).toBeTruthy();
-    const audit = await ctx.prisma.auditLog.findFirstOrThrow({
-      where: { action: 'followup.release.queued' },
-    });
-    expect(audit).toMatchObject({ actorUserId: adminId, entityId: fx.termId });
-    expect(audit.metadata).toMatchObject({ trigger: 'TERM', queued: 3, termNumber: 1 });
+  const releaseJobs = async () =>
+    (await queue.getJobs(['waiting', 'delayed', 'active', 'completed', 'failed'])).filter(
+      (j) => j.name === 'followup.release',
+    );
 
-    // Already released: posts again (FU15).
+  it('the term button enqueues after commit on every release, never on hide', async () => {
+    const service = ctx.app.get(FollowupService);
+    const internal = service as unknown as { queue: Queue };
+    const visibleAtAdd: number[] = [];
+    const add = vi.spyOn(internal.queue, 'add');
+    add.mockImplementation(async function (this: Queue, ...args) {
+      // Another connection: the release must already be committed.
+      visibleAtAdd.push(
+        await ctx.prisma.courseOffering.count({
+          where: { termId: fx.termId, visibility: 'VISIBLE' },
+        }),
+      );
+      add.mockRestore();
+      return internal.queue.add(...args);
+    });
+    await admin.post(`${V1}/terms/${fx.termId}/release`, { visible: true }).expect(200);
+    expect(visibleAtAdd).toEqual([3]);
+    const [first] = await releaseJobs();
+    expect(first!.data).toEqual({
+      releaseKey: first!.id,
+      termId: fx.termId,
+      releasedAt: expect.any(String),
+      trigger: 'TERM',
+    });
+    expect(first!.opts).toMatchObject({ attempts: 3 });
+
+    // Already released: queued again with a new key.
     await admin.post(`${V1}/terms/${fx.termId}/release`, { visible: true }).expect(200);
     // Hide: nothing.
     await admin.post(`${V1}/terms/${fx.termId}/release`, { visible: false }).expect(200);
-    expect(await ctx.prisma.followupRelease.count()).toBe(2);
-    expect(await ctx.prisma.followupPost.count()).toBe(6);
+    const jobs = await releaseJobs();
+    expect(jobs).toHaveLength(2);
+    expect(new Set(jobs.map((j) => j.id)).size).toBe(2);
+    // Nothing stored for Follow-up.
+    expect(
+      await ctx.prisma.auditLog.count({ where: { action: { startsWith: 'followup.' } } }),
+    ).toBe(0);
   });
 
-  it('the per-sheet release queues once per term, with the source in the audit', async () => {
+  it('the per-sheet release enqueues once per term', async () => {
     const source = await ctx.prisma.googleSheetSource.create({
       data: {
         generationId: fx.generationId,
@@ -92,26 +117,36 @@ describe('Follow-up posts on release (feature on)', () => {
         status: 'ACTIVE',
       },
     });
-    await admin.post(`${V1}/sources/release`, { sourceIds: [source.id], visible: true }).expect(200);
-    const rel = await ctx.prisma.followupRelease.findFirstOrThrow();
-    expect(rel).toMatchObject({ trigger: 'SOURCE', queuedCount: 3 });
-    const audit = await ctx.prisma.auditLog.findFirstOrThrow({
-      where: { action: 'followup.release.queued' },
-    });
-    expect(audit.metadata).toMatchObject({ trigger: 'SOURCE', sourceId: source.id });
-    await admin.post(`${V1}/sources/release`, { sourceIds: [source.id], visible: false }).expect(200);
-    expect(await ctx.prisma.followupRelease.count()).toBe(1);
+    await admin
+      .post(`${V1}/sources/release`, { sourceIds: [source.id], visible: true })
+      .expect(200);
+    const jobs = await releaseJobs();
+    expect(jobs.map((j) => [j.data.termId, j.data.trigger])).toEqual([[fx.termId, 'SOURCE']]);
+    await admin
+      .post(`${V1}/sources/release`, { sourceIds: [source.id], visible: false })
+      .expect(200);
+    expect(await releaseJobs()).toHaveLength(1);
   });
 
-  it('a generation code change moves every student of it for incremental syncs (S2)', async () => {
-    const before = new Date((await ctx.prisma.$queryRaw<{ now: Date }[]>`SELECT now() AS now`)[0]!.now);
-    const old = await ctx.prisma.student.findMany({ select: { profileUpdatedAt: true } });
-    expect(old.every((s) => s.profileUpdatedAt < before)).toBe(true);
-    await admin.patch(`${V1}/generations/${fx.generationId}/code`, { code: 'GENFU2' }).expect(200);
-    const moved = await ctx.prisma.student.findMany({
-      where: { generationId: fx.generationId, profileUpdatedAt: { gt: before } },
+  it('an enqueue failure never fails the release; one not_queued audit entry', async () => {
+    const internal = ctx.app.get(FollowupService) as unknown as { queue: Queue };
+    const add = vi.spyOn(internal.queue, 'add').mockRejectedValueOnce(new Error('redis down'));
+    try {
+      await admin.post(`${V1}/terms/${fx.termId}/release`, { visible: true }).expect(200);
+    } finally {
+      add.mockRestore();
+    }
+    expect(
+      await ctx.prisma.courseOffering.count({
+        where: { termId: fx.termId, visibility: 'VISIBLE' },
+      }),
+    ).toBe(3);
+    const audit = await ctx.prisma.auditLog.findFirstOrThrow({
+      where: { action: 'followup.release.not_queued' },
     });
-    expect(moved).toHaveLength(10);
+    expect(audit).toMatchObject({ actorUserId: adminId, entityId: fx.termId });
+    expect(audit.metadata).toEqual({ termId: fx.termId, trigger: 'TERM' });
+    expect(await releaseJobs()).toHaveLength(0);
   });
 });
 
@@ -125,15 +160,14 @@ describe('Follow-up posts on release (feature off)', () => {
     await ctx.close();
   });
 
-  it('a release writes nothing and still succeeds', async () => {
+  it('a release enqueues nothing, writes nothing and still succeeds', async () => {
     expect(ctx.env.followup).toEqual({ enabled: false, reason: 'FOLLOWUP_PASSWORD not set' });
     expect(JSON.stringify(ctx.env)).not.toContain(ON.FOLLOWUP_PASSWORD);
     const { admin, fx } = await seed(ctx);
     await admin.post(`${V1}/terms/${fx.termId}/release`, { visible: true }).expect(200);
-    expect(await ctx.prisma.followupRelease.count()).toBe(0);
-    expect(await ctx.prisma.auditLog.count({ where: { action: { startsWith: 'followup.' } } })).toBe(
-      0,
-    );
+    expect(
+      await ctx.prisma.auditLog.count({ where: { action: { startsWith: 'followup.' } } }),
+    ).toBe(0);
   });
 
   it('the API env never keeps the password, even when on', async () => {

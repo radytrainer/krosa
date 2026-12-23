@@ -12,13 +12,7 @@ export const LOGIN_LIMITS = {
   perIdentifier: { limit: 5, windowSeconds: 60 },
 } satisfies Record<string, RateLimitRule>;
 
-/**
- * `unavailable`: Redis could not answer and the request was let through (fail open). Callers that
- * must fail closed instead (the bot sign-in) check it; every other caller ignores it.
- */
-export type RateLimitDecision =
-  | { allowed: true; unavailable?: true }
-  | { allowed: false; retryAfterSeconds: number };
+export type RateLimitDecision = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 const KEY_PREFIX = 'ssrs:v1:rl:';
 
@@ -53,7 +47,7 @@ export class RateLimiter {
       this.logger.warn(
         `Rate limiter unavailable (${bucket}): ${err instanceof Error ? err.message : String(err)}`,
       );
-      return { allowed: true, unavailable: true };
+      return { allowed: true };
     }
   }
 }

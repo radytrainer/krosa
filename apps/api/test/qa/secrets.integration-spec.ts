@@ -1,6 +1,8 @@
 /* eslint-disable -- QA suite: uses expect messages, console evidence and supertest .expect() */
+import { LOGIC_COMMENT } from '@ssrs/sheets/testing';
 import request from 'supertest';
 import { loadApiEnv } from '../../src/config/env.js';
+import { generateApiKey, hashApiKey } from '../../src/integration/integration-key.js';
 import { api, login, WEB_ORIGIN, type TestContext } from '../support/test-app.js';
 import {
   ADMIN,
@@ -19,13 +21,17 @@ import {
 
 const SECRET =
   /\$argon2|passwordHash|password_hash|tokenHash|token_hash|!locked:|leaseToken|privateKey/;
+/** The Follow-up integration API key of this suite (only its hash is configured). */
+const INTEGRATION_KEY = generateApiKey();
 
 describe('QA A-25: no hash or token in any response', () => {
   let h: Harness;
   let ctx: TestContext;
 
   beforeAll(async () => {
-    h = await createHarness();
+    h = await createHarness({
+      env: { INTEGRATION_API_KEY_HASHES: hashApiKey(INTEGRATION_KEY) },
+    });
     ctx = h.ctx;
     await h.reset();
     await h.importSheet();
@@ -87,8 +93,8 @@ describe('QA A-25: no hash or token in any response', () => {
     // GET /auth/live is an endless event stream (and needs X-CSRF-Token); its events are checked
     // for ids in session-rules.integration-spec.ts.
     // The transcript export routes need an export row; transcripts.integration-spec.ts covers them.
-    // The Follow-up integration routes refuse website sessions (bearer only); their responses are
-    // checked for secrets with a bot token in followup-integration-qa.integration-spec.ts.
+    // The Follow-up integration routes refuse website sessions (API key only); they are checked
+    // with the key in the next test.
     const gets = liveRoutes(ctx).filter(
       (r) =>
         r.method === 'get' &&
@@ -113,6 +119,37 @@ describe('QA A-25: no hash or token in any response', () => {
     }
     expect(checked).toBeGreaterThanOrEqual(24);
     await studentSession.agent.get(`${V1}/auth/me`).expect(200);
+  });
+
+  it('every integration GET route, with the API key: no secret, no key, no teacher comment', async () => {
+    // The imported and released sheet gives PNC2027-001 a teacher comment in Logic.
+    const enrolment = await ctx.prisma.enrollment.findFirstOrThrow({
+      where: { student: { studentCode: 'PNC2027-001' }, offering: { title: 'Logic' } },
+    });
+    expect(enrolment.teacherComment).toBe(LOGIC_COMMENT);
+    const integration = liveRoutes(ctx).filter((r) => r.path.startsWith('/api/v1/integration/'));
+    expect(integration).toHaveLength(4);
+    for (const route of integration) {
+      expect(route.method).toBe('get');
+      const path =
+        route.path.replace(':generationCode', 'GEN2027').replace(':studentId', 'PNC2027-001') +
+        (route.path.endsWith('/students') ? '?q=PNC2027' : '');
+      const res = await request(ctx.app.getHttpServer())
+        .get(path)
+        .set('Authorization', `Bearer ${INTEGRATION_KEY}`);
+      expect(res.status, path).toBe(200);
+      expect(res.text, path).not.toMatch(SECRET);
+      expect(res.text, path).not.toContain(INTEGRATION_KEY);
+      expect(res.text, path).not.toContain(hashApiKey(INTEGRATION_KEY));
+      expect(res.text, path).not.toContain(LOGIC_COMMENT.slice(0, 8));
+      expect(res.text, path).not.toMatch(/comment|userId|"id"/i);
+    }
+    // Get-one really lists the released Logic marks (so the comment check is meaningful).
+    const one = await request(ctx.app.getHttpServer())
+      .get(`${V1}/integration/students/PNC2027-001`)
+      .set('Authorization', `Bearer ${INTEGRATION_KEY}`)
+      .expect(200);
+    expect(JSON.stringify(one.body.terms)).toContain('Logic');
   });
 
   it('login, refresh and change-password bodies carry no token or hash', async () => {

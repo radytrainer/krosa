@@ -1,22 +1,26 @@
 /* oxlint-disable unicorn/consistent-function-scoping -- the suites' helpers use their test app */
-import { applyGradeDefaults, type PrismaClient } from '@ssrs/database';
-import { createOwnerTestClient } from '@ssrs/database/testing';
+import { applyGradeDefaults } from '@ssrs/database';
 import request from 'supertest';
-import { testPassword } from './support/credentials.js';
+import { generateApiKey, hashApiKey } from '../src/integration/integration-key.js';
+import { testAdminPassword } from './support/credentials.js';
 import {
   clearRateLimits,
   createTestApp,
+  login,
   resetState,
   seedUser,
   type TestContext,
 } from './support/test-app.js';
 
 /**
- * Follow-up integration read routes (contract A3–A7, decisions.md FU5–FU13). Invented students
- * only (Latin and Khmer names are made up).
+ * Follow-up integration read routes (contract A2–A6) behind the shared API key. Invented
+ * students only (made-up Latin and Khmer names). No database row is written for a read.
  */
 const V1 = '/api/v1/integration';
-const BOT = { username: 'followup', password: testPassword('followup-bot') };
+const KEY = generateApiKey();
+const NEXT_KEY = generateApiKey();
+const KEY_ENV = { INTEGRATION_API_KEY_HASHES: `${hashApiKey(KEY)},${hashApiKey(NEXT_KEY)}` };
+const ADMIN = { username: 'admin', password: testAdminPassword() };
 
 const A3_KEYS = [
   'class',
@@ -29,39 +33,28 @@ const A3_KEYS = [
   'program',
   'studentId',
 ].toSorted();
-const SYNC_KEYS = [...A3_KEYS, 'studyStatus', 'updatedAt'].toSorted();
-/** A generation row that no longer exists (student_deletions has no foreign key). */
-const GONE_GENERATION_ID = '0193f6c2-0000-7000-8000-00000000dead';
+const SYNC_KEYS = [...A3_KEYS, 'studyStatus'].toSorted();
 const syncUrl = (query = '') => `${V1}/generations/GEN2027/students/sync${query}`;
-const FORBIDDEN_FIELD =
-  /"(teacherComment|comment|comments|marks|scores?|finalScore|grade|criteria)"/;
 
 interface Seeded {
   generationId: string;
-  otherGenerationId: string;
-  programId: string;
+  terms: { id: string }[];
   ids: Record<string, string>;
 }
 
 describe('Follow-up integration: students', () => {
   let ctx: TestContext;
-  /** Owner connection: deletion history older than the test run is seeded directly (the app role
-   * cannot write student_deletions; the students trigger does). */
-  let owner: PrismaClient;
-  let token: string;
   let seeded: Seeded;
 
   beforeAll(async () => {
-    ctx = await createTestApp();
-    owner = createOwnerTestClient();
+    ctx = await createTestApp({ env: KEY_ENV });
   });
   afterAll(async () => {
-    await owner.$disconnect();
     await ctx.close();
   });
 
   const http = () => request(ctx.app.getHttpServer());
-  const get = (path: string) => http().get(path).set('Authorization', `Bearer ${token}`);
+  const get = (path: string, key = KEY) => http().get(path).set('Authorization', `Bearer ${key}`);
 
   async function student(
     generationId: string,
@@ -72,8 +65,6 @@ describe('Follow-up integration: students', () => {
       lastName?: string | null;
       gender?: 'FEMALE' | 'MALE' | 'OTHER' | 'UNSPECIFIED';
       className?: string | null;
-      programId?: string | null;
-      latestTermNumber?: number | null;
       status?: 'ACTIVE' | 'WITHDRAWN' | 'DROPPED_OUT';
     },
   ): Promise<{ id: string; userId: string }> {
@@ -91,8 +82,6 @@ describe('Follow-up integration: students', () => {
         lastName: data.lastName ?? null,
         gender: data.gender ?? 'UNSPECIFIED',
         className: data.className ?? null,
-        programId: data.programId ?? null,
-        latestTermNumber: data.latestTermNumber ?? null,
         studyStatus: status,
         ...(status === 'ACTIVE'
           ? {}
@@ -104,7 +93,6 @@ describe('Follow-up integration: students', () => {
 
   async function seed(): Promise<Seeded> {
     await resetState(ctx);
-    await seedUser(ctx, { ...BOT, role: 'BOT' });
     const generation = await ctx.prisma.generation.create({
       data: { code: 'GEN2027', name: 'Generation 2027', startDate: new Date('2027-01-01') },
     });
@@ -112,79 +100,202 @@ describe('Follow-up integration: students', () => {
     const other = await ctx.prisma.generation.create({
       data: { code: 'GEN2028', name: 'Generation 2028', startDate: new Date('2028-01-01') },
     });
-    const program = await ctx.prisma.program.create({
-      data: { code: 'WEB', name: 'Web Development' },
-    });
     const g = generation.id;
+    const terms = [];
+    for (const number of [1, 2]) {
+      terms.push(
+        await ctx.prisma.term.create({ data: { generationId: g, number, name: `Term ${number}` } }),
+      );
+    }
+    const web = await ctx.prisma.program.create({ data: { code: 'WEB', name: 'Web Development' } });
+    const net = await ctx.prisma.program.create({ data: { code: 'NET', name: 'Networking' } });
+    const classes: Record<string, { id: string; termId: string; programId: string }> = {};
+    for (const [t, programId, name] of [
+      [0, web.id, 'WEB 2027 A'],
+      [1, web.id, 'WEB 2027 B'],
+      [1, net.id, 'NET 2027 A'],
+    ] as const) {
+      const termId = terms[t]!.id;
+      await ctx.prisma.termProgram.upsert({
+        where: { termId_programId: { termId, programId } },
+        create: { termId, programId },
+        update: {},
+      });
+      classes[name] = await ctx.prisma.termClass.create({
+        data: { termId, programId, name },
+        select: { id: true, termId: true, programId: true },
+      });
+    }
     const ids: Record<string, string> = {};
     const add = async (code: string, data: Parameters<typeof student>[2], gen = g) => {
       ids[code] = (await student(gen, code, data)).id;
     };
-    await add('PNC2027-001', {
-      fullName: 'Dara Sok',
-      firstName: 'Dara',
-      lastName: 'Sok',
+    const enrol = (code: string, cls: string) =>
+      ctx.prisma.studentTerm.create({
+        data: {
+          studentId: ids[code]!,
+          generationId: g,
+          termId: classes[cls]!.termId,
+          programId: classes[cls]!.programId,
+          classId: classes[cls]!.id,
+        },
+      });
+    // The mirror column says something else: the integration reads student_terms only.
+    await add('TEST27-001', {
+      fullName: 'Alpha Testone',
+      firstName: 'Alpha',
+      lastName: 'Testone',
       gender: 'FEMALE',
-      className: 'WEB 2027 A',
-      programId: program.id,
-      latestTermNumber: 2,
+      className: 'MIRROR ONLY',
     });
-    await add('PNC2027-002', { fullName: 'សុខ ដារា', gender: 'MALE' });
-    await add('PNC2027-003', { fullName: 'Dara Withdrawn', status: 'WITHDRAWN' });
-    await add('PNC2027-004', { fullName: 'Vanna Left', status: 'DROPPED_OUT' });
+    await enrol('TEST27-001', 'WEB 2027 A');
+    await enrol('TEST27-001', 'WEB 2027 B');
+    await add('TEST27-002', { fullName: 'សិស្ស សាកល្បង', gender: 'MALE' });
+    await add('TEST27-003', { fullName: 'Alpha Withdrawn', status: 'WITHDRAWN' });
+    await enrol('TEST27-003', 'NET 2027 A');
+    await add('TEST27-004', { fullName: 'Beta Left', status: 'DROPPED_OUT' });
     await add('X10', { fullName: 'Exact Match' });
     await add('AX10', { fullName: 'Before Exact' });
-    await add('PNC2027-050', { fullName: 'Percent 50% Underscore_Name' });
+    await add('TEST27-050', { fullName: 'Percent 50% Underscore_Name' });
     for (let i = 0; i < 22; i++) {
-      await add(`PNC2027-${String(100 + i)}`, { fullName: `Bulk Student ${i}` });
+      await add(`TEST27-${String(100 + i)}`, { fullName: `Bulk Student ${i}` });
     }
-    await add('PNC2028-001', { fullName: 'Dara Elsewhere' }, other.id);
-    return { generationId: g, otherGenerationId: other.id, programId: program.id, ids };
-  }
-
-  async function botToken(): Promise<string> {
-    await clearRateLimits(ctx);
-    const res = await http().post(`${V1}/auth/login`).send(BOT).expect(200);
-    return (res.body as { token: string }).token;
+    await add('TEST28-001', { fullName: 'Alpha Elsewhere' }, other.id);
+    return { generationId: g, terms, ids };
   }
 
   beforeEach(async () => {
     seeded = await seed();
-    token = await botToken();
+    await clearRateLimits(ctx);
   });
 
-  describe('search (A4)', () => {
+  describe('API key', () => {
+    it('401 without a key or with a wrong one; audited without the key', async () => {
+      const none = await http().get(`${V1}/students/TEST27-001`);
+      expect(none.status).toBe(401);
+      expect(none.body.error.code).toBe('UNAUTHENTICATED');
+      const wrong = await get(`${V1}/students/TEST27-001`, generateApiKey());
+      expect(wrong.status).toBe(401);
+      const hash = await get(`${V1}/students/TEST27-001`, hashApiKey(KEY));
+      expect(hash.status).toBe(401);
+      const audits = await ctx.prisma.auditLog.findMany({
+        where: { action: 'integration.auth.failed' },
+      });
+      expect(audits).toHaveLength(3);
+      expect(audits[0]).toMatchObject({ actorType: 'SYSTEM', actorUserId: null });
+      expect(audits[0]!.metadata).toEqual({
+        status: 401,
+        route: 'GET /api/v1/integration/students/:studentId',
+      });
+      expect(JSON.stringify(audits)).not.toContain(KEY.slice(6));
+    });
+
+    it('accepts the current and the next key; a read writes no database row', async () => {
+      const before = await ctx.prisma.auditLog.count();
+      await get(`${V1}/students/TEST27-001`).expect(200);
+      await get(`${V1}/students/TEST27-001`, NEXT_KEY).expect(200);
+      expect(await ctx.prisma.auditLog.count()).toBe(before);
+    });
+
+    it('refuses a website session on integration routes', async () => {
+      await seedUser(ctx, { ...ADMIN, role: 'ADMIN' });
+      const session = await login(ctx, ADMIN.username, ADMIN.password);
+      const res = await session.agent.get(`${V1}/students/TEST27-001`);
+      expect(res.status).toBe(401);
+      // Both together: the key authenticates, the cookie is never read.
+      const both = await session.agent
+        .get(`${V1}/students/TEST27-001`)
+        .set('Authorization', `Bearer ${KEY}`);
+      expect(both.status).toBe(200);
+    });
+
+    it('refuses the key on every other route', async () => {
+      for (const path of [
+        '/api/v1/admin/students',
+        '/api/v1/admin/dashboard',
+        '/api/v1/auth/me',
+        '/api/v1/student/me/results',
+      ]) {
+        const res = await get(path);
+        expect(res.status).toBe(401);
+      }
+    });
+
+    it('answers 429 with Retry-After after 10 failures a minute from one IP, audited once', async () => {
+      for (let i = 0; i < 10; i++) {
+        expect((await get(`${V1}/students/TEST27-001`, generateApiKey())).status).toBe(401);
+      }
+      const limited = await get(`${V1}/students/TEST27-001`, generateApiKey());
+      expect(limited.status).toBe(429);
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+      expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+      expect((await get(`${V1}/students/TEST27-001`, generateApiKey())).status).toBe(429);
+      const audits = await ctx.prisma.auditLog.findMany({
+        where: { action: { startsWith: 'integration.' } },
+      });
+      expect(audits.filter((a) => a.action === 'integration.auth.failed')).toHaveLength(10);
+      const limitedAudits = audits.filter((a) => a.action === 'integration.rate_limited');
+      expect(limitedAudits).toHaveLength(1);
+      expect(limitedAudits[0]!.metadata).toMatchObject({ status: 429, reason: 'AUTH_FAILURES' });
+      // The right key still works.
+      await get(`${V1}/students/TEST27-001`).expect(200);
+    });
+
+    it('404 NOT_FOUND on every integration route when no key is configured', async () => {
+      const off = await createTestApp({ env: { INTEGRATION_API_KEY_HASHES: '' } });
+      try {
+        for (const path of [
+          `${V1}/students/TEST27-001`,
+          `${V1}/students/TEST27-001/sync`,
+          `${V1}/generations/GEN2027/students?q=alpha`,
+          `${V1}/generations/GEN2027/students/sync`,
+        ]) {
+          const res = await request(off.app.getHttpServer())
+            .get(path)
+            .set('Authorization', `Bearer ${KEY}`);
+          expect(res.status).toBe(404);
+          expect(res.body.error.code).toBe('NOT_FOUND');
+        }
+      } finally {
+        await off.close();
+      }
+    });
+  });
+
+  describe('search (A3)', () => {
     it('matches part of the ID or name, ACTIVE students of that generation only', async () => {
-      const res = await get(`${V1}/generations/GEN2027/students?q=dara`).expect(200);
+      const res = await get(`${V1}/generations/GEN2027/students?q=alpha`).expect(200);
       const students = (res.body as { students: Record<string, unknown>[] }).students;
       // Withdrawn and another generation's student are not listed.
-      expect(students.map((s) => s.studentId)).toEqual(['PNC2027-001']);
+      expect(students.map((s) => s.studentId)).toEqual(['TEST27-001']);
       expect(Object.keys(students[0]!).toSorted()).toEqual(A3_KEYS);
       expect(students[0]).toEqual({
-        studentId: 'PNC2027-001',
-        fullName: 'Dara Sok',
-        firstName: 'Dara',
-        lastName: 'Sok',
+        studentId: 'TEST27-001',
+        fullName: 'Alpha Testone',
+        firstName: 'Alpha',
+        lastName: 'Testone',
         gender: 'FEMALE',
         generationCode: 'GEN2027',
         currentTerm: { number: 2 },
-        class: 'WEB 2027 A',
+        class: 'WEB 2027 B',
         program: { code: 'WEB', name: 'Web Development' },
       });
-      const byId = await get(`${V1}/generations/gen2027/students?q=pnc2027-00`).expect(200);
+      const byId = await get(`${V1}/generations/gen2027/students?q=test27-00`).expect(200);
       expect(byId.body.students.map((s: { studentId: string }) => s.studentId)).toEqual([
-        'PNC2027-001',
-        'PNC2027-002',
+        'TEST27-001',
+        'TEST27-002',
       ]);
     });
 
     it('finds Khmer names, with nulls for missing term, class and program', async () => {
-      const res = await get(`${V1}/generations/GEN2027/students?q=${encodeURIComponent('ដារា')}`);
+      const res = await get(
+        `${V1}/generations/GEN2027/students?q=${encodeURIComponent('សាកល្បង')}`,
+      );
       expect(res.status).toBe(200);
       expect(res.body.students).toEqual([
         {
-          studentId: 'PNC2027-002',
-          fullName: 'សុខ ដារា',
+          studentId: 'TEST27-002',
+          fullName: 'សិស្ស សាកល្បង',
           firstName: null,
           lastName: null,
           gender: 'MALE',
@@ -207,11 +318,11 @@ describe('Follow-up integration: students', () => {
     it('treats % and _ literally', async () => {
       const pct = await get(`${V1}/generations/GEN2027/students?q=${encodeURIComponent('50%')}`);
       expect(pct.body.students.map((s: { studentId: string }) => s.studentId)).toEqual([
-        'PNC2027-050',
+        'TEST27-050',
       ]);
       const under = await get(`${V1}/generations/GEN2027/students?q=e_N`).expect(200);
       expect(under.body.students.map((s: { studentId: string }) => s.studentId)).toEqual([
-        'PNC2027-050',
+        'TEST27-050',
       ]);
     });
 
@@ -236,34 +347,17 @@ describe('Follow-up integration: students', () => {
       }
     });
 
-    it('404 GENERATION_NOT_FOUND for an unknown generation; audits without the search text', async () => {
-      const res = await get(`${V1}/generations/NOPE/students?q=dara`);
+    it('404 GENERATION_NOT_FOUND for an unknown generation', async () => {
+      const res = await get(`${V1}/generations/NOPE/students?q=alpha`);
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('GENERATION_NOT_FOUND');
-      await get(`${V1}/generations/GEN2027/students?q=dara`).expect(200);
-      const audits = await ctx.prisma.auditLog.findMany({
-        where: { action: 'integration.request' },
-      });
-      expect(audits).toHaveLength(2);
-      const text = JSON.stringify(audits);
-      expect(text).not.toMatch(/dara/i);
-      const ok = audits.find((a) => (a.metadata as { status: number }).status === 200)!;
-      expect(ok.metadata).toMatchObject({
-        route: 'GET /api/v1/integration/generations/:generationCode/students',
-        generationCode: 'GEN2027',
-        resultCount: 1,
-      });
     });
   });
 
-  describe('get one with released marks (A5)', () => {
+  describe('get one with released marks (A4)', () => {
     async function marks() {
       const g = seeded.generationId;
-      const terms = await Promise.all(
-        [1, 2].map((number) =>
-          ctx.prisma.term.create({ data: { generationId: g, number, name: `Term ${number}` } }),
-        ),
-      );
+      const terms = seeded.terms;
       async function offering(
         term: number,
         code: string,
@@ -315,7 +409,7 @@ describe('Follow-up integration: students', () => {
       ) {
         const e = await ctx.prisma.enrollment.create({
           data: {
-            studentId: seeded.ids['PNC2027-001']!,
+            studentId: seeded.ids['TEST27-001']!,
             offeringId: o.id,
             status,
             teacherComment: 'Invented private comment',
@@ -343,11 +437,12 @@ describe('Follow-up integration: students', () => {
 
     it('lists released subjects only, with status, final score and grade, and no comments', async () => {
       await marks();
-      const res = await get(`${V1}/students/pnc2027-001`).expect(200);
+      const res = await get(`${V1}/students/test27-001`).expect(200);
       const body = res.body as {
         terms: { termNumber: number; subjects: Record<string, unknown>[] }[];
       };
       expect(Object.keys(body).toSorted()).toEqual([...A3_KEYS, 'terms'].toSorted());
+      expect(body).toMatchObject({ currentTerm: { number: 2 }, class: 'WEB 2027 B' });
       expect(body.terms.map((t) => t.termNumber)).toEqual([1]);
       const subjects = Object.fromEntries(body.terms[0]!.subjects.map((s) => [s.subjectCode, s]));
       expect(Object.keys(subjects).toSorted()).toEqual(['ALG1', 'ENG1', 'PRJ1']);
@@ -374,307 +469,126 @@ describe('Follow-up integration: students', () => {
     });
 
     it('404 STUDENT_NOT_FOUND for non-ACTIVE, unknown and malformed IDs', async () => {
-      for (const id of ['PNC2027-003', 'PNC2027-004', 'PNC2027-999', 'bad%20id']) {
+      for (const id of ['TEST27-003', 'TEST27-004', 'TEST27-999', 'bad%20id']) {
         const res = await get(`${V1}/students/${id}`);
         expect(res.status).toBe(404);
         expect(res.body.error.code).toBe('STUDENT_NOT_FOUND');
       }
-      const active = await get(`${V1}/students/PNC2027-002`).expect(200);
+      const active = await get(`${V1}/students/TEST27-002`).expect(200);
       expect(active.body.terms).toEqual([]);
     });
   });
 
-  describe('sync a generation (A6)', () => {
-    type Page = {
-      students: Record<string, unknown>[];
-      deleted: { studentId: string; deletedAt: string }[];
-      nextCursor: string | null;
-      syncedAt: string;
-    };
+  describe('full sync of a generation (A5)', () => {
+    type Page = { students: Record<string, unknown>[]; nextCursor: string | null };
 
-    async function pageAll(updatedSince: string | null, limit: number): Promise<Page[]> {
+    async function pageAll(limit: number): Promise<Page[]> {
       const pages: Page[] = [];
       let cursor: string | null = null;
       do {
-        const params = new URLSearchParams({ limit: String(limit) });
-        if (updatedSince) params.set('updatedSince', updatedSince);
-        if (cursor) params.set('cursor', cursor);
-        const res = await get(syncUrl(`?${params.toString()}`)).expect(200);
+        const query: string = `?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`;
+        const res = await get(syncUrl(query)).expect(200);
         const page = res.body as Page;
+        expect(Object.keys(page).toSorted()).toEqual(['nextCursor', 'students']);
         pages.push(page);
         cursor = page.nextCursor;
-      } while (cursor && pages.length < 50);
+      } while (cursor);
       return pages;
     }
 
-    it('pages through the whole generation, every status, the same syncedAt on every page', async () => {
-      await owner.studentDeletion.create({
-        data: {
-          studentCode: 'PNC2027-099',
-          generationId: seeded.generationId,
-          generationCode: 'GEN2027',
-          deletedAt: new Date(Date.now() - 86_400_000),
-        },
-      });
-      const pages = await pageAll(null, 10);
-      expect(pages.length).toBe(3); // 29 students of GEN2027
+    it('pages through every student of the generation, any status, by student ID', async () => {
+      const pages = await pageAll(10);
       const all = pages.flatMap((p) => p.students);
-      const codes = all.map((s) => s.studentId);
-      expect(new Set(codes).size).toBe(codes.length);
+      const codes = all.map((s) => s.studentId as string);
       expect(codes).toHaveLength(29);
-      expect(codes).not.toContain('PNC2028-001');
-      expect(new Set(pages.map((p) => p.syncedAt)).size).toBe(1);
-      // syncedAt: 15 minutes before the read.
-      const lag = Date.now() - new Date(pages[0]!.syncedAt).getTime();
-      expect(lag).toBeGreaterThan(14 * 60_000);
-      expect(lag).toBeLessThan(16 * 60_000);
-      expect(pages[0]!.deleted.map((d) => d.studentId)).toEqual(['PNC2027-099']);
-      expect(pages.slice(1).every((p) => p.deleted.length === 0)).toBe(true);
+      expect(codes).toEqual(codes.toSorted());
+      expect(new Set(codes).size).toBe(codes.length);
+      expect(codes).not.toContain('TEST28-001');
+      expect(pages.map((p) => p.students.length)).toEqual([10, 10, 9]);
       expect(pages.at(-1)!.nextCursor).toBeNull();
       for (const s of all) expect(Object.keys(s).toSorted()).toEqual(SYNC_KEYS);
-      const statuses = Object.fromEntries(all.map((s) => [s.studentId, s.studyStatus]));
-      expect(statuses['PNC2027-003']).toBe('WITHDRAWN');
-      expect(statuses['PNC2027-004']).toBe('DROPPED_OUT');
-      expect(statuses['PNC2027-001']).toBe('ACTIVE');
-      // Ordered by updatedAt.
-      const times = all.map((s) => s.updatedAt as string);
-      expect(times).toEqual(times.toSorted());
-      // No score or comment field anywhere.
-      expect(JSON.stringify(pages)).not.toMatch(FORBIDDEN_FIELD);
+      const byId = Object.fromEntries(all.map((s) => [s.studentId, s]));
+      expect(byId['TEST27-001']).toMatchObject({
+        studyStatus: 'ACTIVE',
+        currentTerm: { number: 2 },
+        class: 'WEB 2027 B',
+        program: { code: 'WEB', name: 'Web Development' },
+      });
+      expect(byId['TEST27-003']).toMatchObject({
+        studyStatus: 'WITHDRAWN',
+        currentTerm: { number: 2 },
+        class: 'NET 2027 A',
+        program: { code: 'NET', name: 'Networking' },
+      });
+      expect(byId['TEST27-004']).toMatchObject({
+        studyStatus: 'DROPPED_OUT',
+        currentTerm: null,
+        class: null,
+        program: null,
+      });
+      // The default page holds everything here (limit 200).
+      const one = (await get(syncUrl()).expect(200)).body as Page;
+      expect(one.students).toHaveLength(29);
+      expect(one.nextCursor).toBeNull();
     });
 
-    it('incremental: only students whose returned fields changed after updatedSince', async () => {
-      // Age every profile, as if seeded a day ago.
-      await ctx.prisma
-        .$executeRaw`UPDATE students SET profile_updated_at = now() - interval '1 day'`;
-      const since = new Date(Date.now() - 3_600_000).toISOString();
-      const empty = await pageAll(since, 200);
-      expect(empty.flatMap((p) => p.students)).toEqual([]);
-
-      // "Last seen" style writes do not count; a name and a class change do.
-      await ctx.prisma.student.update({
-        where: { id: seeded.ids['PNC2027-002']! },
-        data: { lastSeenSyncJobId: null, updatedAt: new Date() },
-      });
-      await ctx.prisma.student.update({
-        where: { id: seeded.ids['PNC2027-001']! },
-        data: { fullName: 'Dara Sokha' },
-      });
-      await ctx.prisma.student.update({
-        where: { id: seeded.ids['PNC2027-004']! },
-        data: { className: 'WEB 2027 B' },
-      });
-      const changed = (await pageAll(since, 200)).flatMap((p) => p.students);
-      expect(changed.map((s) => s.studentId)).toEqual(['PNC2027-001', 'PNC2027-004']);
-      expect(changed[0]).toMatchObject({ fullName: 'Dara Sokha' });
-      expect(changed[1]).toMatchObject({ class: 'WEB 2027 B', studyStatus: 'DROPPED_OUT' });
-      expect(new Date(changed[0]!.updatedAt as string).getTime()).toBeGreaterThan(
-        new Date(since).getTime(),
-      );
-    });
-
-    it('a student withdrawn after the last sync comes with its new status', async () => {
-      await ctx.prisma
-        .$executeRaw`UPDATE students SET profile_updated_at = now() - interval '1 day'`;
-      const since = new Date(Date.now() - 3_600_000).toISOString();
-      await ctx.prisma.student.update({
-        where: { id: seeded.ids['PNC2027-002']! },
-        data: {
-          studyStatus: 'WITHDRAWN',
-          studyStatusDate: new Date('2027-03-01'),
-          studyStatusReason: 'Invented reason',
-        },
-      });
-      const page = (await pageAll(since, 200))[0]!;
-      expect(page.students).toEqual([
-        expect.objectContaining({ studentId: 'PNC2027-002', studyStatus: 'WITHDRAWN' }),
-      ]);
-    });
-
-    it('400 INVALID_CURSOR for a forged cursor or another updatedSince; 400 for a bad limit', async () => {
-      const first = (await get(syncUrl('?limit=2')).expect(200)).body as Page;
-      expect(first.nextCursor).not.toBeNull();
-      const cursor = encodeURIComponent(first.nextCursor!);
-      await get(syncUrl(`?limit=2&cursor=${cursor}`)).expect(200);
-      for (const query of [
-        `?limit=2&cursor=${cursor}&updatedSince=2027-01-01T00:00:00.000Z`,
-        `?limit=2&cursor=${cursor.slice(0, -3)}abc`,
-        '?cursor=nonsense',
+    it('400 VALIDATION_FAILED "Invalid cursor" for a forged cursor; 400 for a bad limit', async () => {
+      for (const cursor of [
+        '%%%',
+        'bm90IGFuIGlk',
+        Buffer.from('test27-001').toString('base64url'),
+        'A'.repeat(201),
       ]) {
-        const res = await get(syncUrl(query));
+        const res = await get(syncUrl(`?cursor=${cursor}`));
         expect(res.status).toBe(400);
-        expect(res.body.error.code).toBe('INVALID_CURSOR');
+        expect(res.body.error.code).toBe('VALIDATION_FAILED');
       }
-      // A cursor of GEN2027 is refused on another generation.
-      const other = await get(`${V1}/generations/GEN2028/students/sync?cursor=${cursor}`);
-      expect(other.body.error.code).toBe('INVALID_CURSOR');
-      for (const query of ['?limit=201', '?limit=0', '?updatedSince=yesterday']) {
-        expect((await get(syncUrl(query))).status).toBe(400);
+      const forged = await get(syncUrl('?cursor=bm90IGFuIGlk'));
+      expect(forged.body.error.message).toBe('Invalid cursor');
+      for (const limit of ['0', '201', 'x']) {
+        expect((await get(syncUrl(`?limit=${limit}`))).status).toBe(400);
       }
+      // A valid cursor of another student ID just continues after it.
+      const after = await get(
+        syncUrl(`?cursor=${Buffer.from('TEST27-121').toString('base64url')}`),
+      ).expect(200);
+      expect(after.body.students.map((s: { studentId: string }) => s.studentId)).toEqual(['X10']);
     });
 
-    it('410 GENERATION_DELETED within a year of its deletion, then 404', async () => {
-      await owner.studentDeletion.createMany({
-        data: [
-          {
-            studentCode: 'PNC2024-001',
-            generationId: GONE_GENERATION_ID,
-            generationCode: 'GEN2024',
-            deletedAt: new Date('2027-01-15T02:00:00.000Z'),
-          },
-          {
-            studentCode: 'PNC2024-002',
-            generationId: GONE_GENERATION_ID,
-            generationCode: 'GEN2024',
-            deletedAt: new Date(Date.now() - 86_400_000),
-          },
-          {
-            studentCode: 'PNC2020-001',
-            generationId: GONE_GENERATION_ID,
-            generationCode: 'GEN2020',
-            deletedAt: new Date(Date.now() - 400 * 86_400_000),
-          },
-        ],
-      });
-      const gone = await get(`${V1}/generations/gen2024/students/sync`);
-      expect(gone.status).toBe(410);
-      expect(gone.body.error).toMatchObject({
-        code: 'GENERATION_DELETED',
-        message: 'This generation was deleted.',
-        generationCode: 'GEN2024',
-      });
-      expect(new Date(gone.body.error.deletedAt).getTime()).toBeGreaterThan(
-        Date.now() - 2 * 86_400_000,
-      );
-      for (const code of ['GEN2020', 'GEN1999']) {
-        const res = await get(`${V1}/generations/${code}/students/sync`);
-        expect(res.status).toBe(404);
-        expect(res.body.error.code).toBe('GENERATION_NOT_FOUND');
-      }
-    });
-  });
-
-  describe('sync review fixes', () => {
-    it('a real deletion is recorded by the trigger and reported; a re-created ID is not', async () => {
-      // Deleted by the application role, as a sheet replacement does: the trigger records it.
-      const gone = await ctx.prisma.student.findUniqueOrThrow({
-        where: { studentCode: 'PNC2027-121' },
-      });
-      await ctx.prisma.student.delete({ where: { id: gone.id } });
-      await ctx.prisma.user.delete({ where: { id: gone.userId } });
-      // A deletion record for an ID that has a live account again.
-      await owner.studentDeletion.create({
-        data: {
-          studentCode: 'PNC2027-001',
-          generationId: seeded.generationId,
-          generationCode: 'GEN2027',
-        },
-      });
-      const page = (await get(`${V1}/generations/GEN2027/students/sync`).expect(200)).body as {
-        deleted: { studentId: string }[];
-      };
-      expect(page.deleted.map((d) => d.studentId)).toEqual(['PNC2027-121']);
-      const one = await get(`${V1}/students/PNC2027-121/sync`);
-      expect(one.status).toBe(410);
-    });
-
-    it('a renamed generation code answers 404 under the old code, never 410', async () => {
-      const gone = await ctx.prisma.student.findUniqueOrThrow({
-        where: { studentCode: 'PNC2027-121' },
-      });
-      await ctx.prisma.student.delete({ where: { id: gone.id } });
+    it('404 GENERATION_NOT_FOUND for an unknown code, also after a code change', async () => {
+      expect((await get(`${V1}/generations/NOPE/students/sync`)).status).toBe(404);
       await ctx.prisma.generation.update({
         where: { id: seeded.generationId },
         data: { code: 'GEN2027X' },
       });
-      const old = await get(`${V1}/generations/GEN2027/students/sync`);
-      expect(old.status).toBe(404);
-      expect(old.body.error.code).toBe('GENERATION_NOT_FOUND');
-      // The history follows the generation, not the code.
-      const renamed = await get(`${V1}/generations/GEN2027X/students/sync`).expect(200);
-      expect(renamed.body.deleted.map((d: { studentId: string }) => d.studentId)).toEqual([
-        'PNC2027-121',
-      ]);
-    });
-
-    it('updatedSince needs Z or an offset (400 otherwise)', async () => {
-      for (const since of ['2027-01-01T00:00:00', '2027-01-01']) {
-        const res = await get(
-          `${V1}/generations/GEN2027/students/sync?updatedSince=${encodeURIComponent(since)}`,
-        );
-        expect(res.status).toBe(400);
-        expect(res.body.error.code).toBe('VALIDATION_FAILED');
-      }
-      for (const since of ['2027-01-01T00:00:00Z', '2027-01-01T07:00:00+07:00']) {
-        await get(
-          `${V1}/generations/GEN2027/students/sync?updatedSince=${encodeURIComponent(since)}`,
-        ).expect(200);
-      }
+      const res = await get(syncUrl());
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('GENERATION_NOT_FOUND');
+      await get(`${V1}/generations/GEN2027X/students/sync`).expect(200);
     });
   });
 
-  describe('sync one (A7)', () => {
+  describe('sync one (A6)', () => {
     it('returns any study status, with exactly the sync fields', async () => {
       for (const [id, status] of [
-        ['PNC2027-001', 'ACTIVE'],
-        ['PNC2027-003', 'WITHDRAWN'],
-        ['pnc2027-004', 'DROPPED_OUT'],
-      ] as const) {
+        ['TEST27-001', 'ACTIVE'],
+        ['test27-003', 'WITHDRAWN'],
+        ['TEST27-004', 'DROPPED_OUT'],
+      ]) {
         const res = await get(`${V1}/students/${id}/sync`).expect(200);
         expect(Object.keys(res.body).toSorted()).toEqual(SYNC_KEYS);
         expect(res.body.studyStatus).toBe(status);
-        expect(res.body.studentId).toBe(id.toUpperCase());
-        expect(JSON.stringify(res.body)).not.toMatch(FORBIDDEN_FIELD);
       }
+      const one = await get(`${V1}/students/TEST27-001/sync`).expect(200);
+      expect(one.body).toMatchObject({ currentTerm: { number: 2 }, class: 'WEB 2027 B' });
     });
 
-    it('410 STUDENT_DELETED within a year; 404 for unknown or older deletions', async () => {
-      await owner.studentDeletion.createMany({
-        data: [
-          {
-            studentCode: 'PNC2027-099',
-            generationId: seeded.generationId,
-            generationCode: 'GEN2027',
-            deletedAt: new Date('2027-02-20T03:00:00.000Z'),
-          },
-          {
-            studentCode: 'PNC2027-099',
-            generationId: seeded.generationId,
-            generationCode: 'GEN2027',
-            deletedAt: new Date(Date.now() - 3_600_000),
-          },
-          {
-            studentCode: 'PNC2027-098',
-            generationId: seeded.generationId,
-            generationCode: 'GEN2027',
-            deletedAt: new Date(Date.now() - 400 * 86_400_000),
-          },
-        ],
-      });
-      const gone = await get(`${V1}/students/PNC2027-099/sync`);
-      expect(gone.status).toBe(410);
-      expect(gone.body.error).toMatchObject({
-        code: 'STUDENT_DELETED',
-        message: 'This student was deleted.',
-        studentId: 'PNC2027-099',
-      });
-      expect(new Date(gone.body.error.deletedAt).getTime()).toBeGreaterThan(
-        Date.now() - 2 * 3_600_000,
-      );
-      for (const id of ['PNC2027-098', 'PNC2027-777']) {
+    it('404 STUDENT_NOT_FOUND for unknown or malformed IDs', async () => {
+      for (const id of ['TEST27-999', 'bad%20id']) {
         const res = await get(`${V1}/students/${id}/sync`);
         expect(res.status).toBe(404);
         expect(res.body.error.code).toBe('STUDENT_NOT_FOUND');
       }
-      // A live student with a deletion record (re-created account) wins.
-      await owner.studentDeletion.create({
-        data: {
-          studentCode: 'PNC2027-001',
-          generationId: seeded.generationId,
-          generationCode: 'GEN2027',
-        },
-      });
-      await get(`${V1}/students/PNC2027-001/sync`).expect(200);
     });
   });
 });

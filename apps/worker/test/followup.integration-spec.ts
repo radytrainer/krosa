@@ -1,18 +1,24 @@
 import 'reflect-metadata';
 import type { LoggerService } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { FollowupPostStatus, PrismaClient } from '@ssrs/database';
+import type { PrismaClient } from '@ssrs/database';
 import { assertTestAppDatabaseUrl, truncateAllTables } from '@ssrs/database/testing';
 import { InMemorySheetsReader } from '@ssrs/sheets/testing';
-import { FOLLOWUP_QUEUE, QUEUE_PREFIX } from '@ssrs/shared';
+import {
+  FOLLOWUP_QUEUE,
+  FOLLOWUP_RELEASE_JOB,
+  FOLLOWUP_SEND_JOB,
+  QUEUE_PREFIX,
+  followupSendJobOptions,
+  type FollowupSendJobData,
+} from '@ssrs/shared';
 import { loadRootEnv } from '@ssrs/shared/node';
-import { queueFollowupFailures, setTermVisibility } from '@ssrs/sync';
-import { Queue } from 'bullmq';
+import { computeTermFailures, setTermVisibility } from '@ssrs/sync';
+import { Queue, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { buildFollowupFixture, fixtureCode, type FollowupFixture } from '@ssrs/sync/testing';
 import { loadWorkerEnv, type WorkerEnv } from '../src/config/env.js';
 import { FollowupQueue } from '../src/followup/followup-queue.js';
-import { FollowupProcessor } from '../src/followup/followup.processor.js';
 import { PrismaService } from '../src/infra/prisma.service.js';
 import { SHEETS_READER } from '../src/sync/sync.processor.js';
 import { WorkerModule } from '../src/worker.module.js';
@@ -100,49 +106,52 @@ describe('Follow-up worker (integration)', () => {
       where: { id: fx.studentIds[5]! },
       data: { studyStatus: 'DROPPED_OUT', ...status },
     });
+    await prisma.$transaction((tx) => setTermVisibility(tx, fx.termId, true));
   }
 
-  /** The term button's transaction, then the enqueue after commit. */
-  async function release(m: TestingModule) {
-    const result = await prisma.$transaction(async (tx) => {
-      await setTermVisibility(tx, fx.termId, true);
-      return queueFollowupFailures(tx, {
-        termId: fx.termId,
-        trigger: 'TERM',
-        actorUserId: fx.adminId,
-        enabled: true,
+  /** The release action's after-commit producer. */
+  async function release(m: TestingModule): Promise<string> {
+    const key = await m.get(FollowupQueue).enqueueRelease({ termId: fx.termId, trigger: 'TERM' });
+    if (!key) throw new Error('Follow-up is off');
+    return key;
+  }
+
+  /** One send job for student `i`, as the release job would add it. */
+  async function sendJob(m: TestingModule, i: number, releaseKey = 'rel-test', attempts?: number) {
+    const failures = await computeTermFailures(prisma, fx.termId);
+    const data: FollowupSendJobData = {
+      releaseKey,
+      termId: fx.termId,
+      releasedAt: new Date().toISOString(),
+      studentCode: fixtureCode(i),
+      failedSubjects:
+        failures.students.find((s) => s.studentCode === fixtureCode(i))?.failedSubjects ?? [],
+    };
+    if (attempts === undefined) {
+      await m.get(FollowupQueue).enqueueSends([data]);
+    } else {
+      await queue.add(FOLLOWUP_SEND_JOB, data, {
+        ...followupSendJobOptions(releaseKey, data.studentCode),
+        attempts,
       });
-    });
-    await m.get(FollowupQueue).enqueue(result!.postIds);
-    return result!;
+    }
+    return `${releaseKey}.${fixtureCode(i)}`;
   }
 
-  async function waitForPosts(
-    releaseId: string,
-    statuses: FollowupPostStatus[],
-    timeoutMs = 15_000,
-  ) {
+  async function waitForJob(id: string, states: string[], timeoutMs = 15_000): Promise<Job> {
     const end = Date.now() + timeoutMs;
     for (;;) {
-      const rows = await prisma.followupPost.findMany({
-        where: { releaseId },
-        orderBy: { studentCode: 'asc' },
-      });
-      if (rows.length > 0 && rows.every((r) => statuses.includes(r.status))) return rows;
-      if (Date.now() > end) throw new Error(`posts still ${rows.map((r) => r.status).join(',')}`);
+      const job = await queue.getJob(id);
+      const state = job ? await job.getState() : 'missing';
+      // Read again after the state: the first read may predate the result.
+      if (job && states.includes(state)) return (await queue.getJob(id)) ?? job;
+      if (Date.now() > end) throw new Error(`job ${id} still ${state}`);
       await new Promise((r) => setTimeout(r, 50));
     }
   }
 
-  async function waitForRelease(releaseId: string, timeoutMs = 15_000) {
-    const end = Date.now() + timeoutMs;
-    for (;;) {
-      const rel = await prisma.followupRelease.findUniqueOrThrow({ where: { id: releaseId } });
-      if (rel.completedAt) return rel;
-      if (Date.now() > end) throw new Error('release not completed');
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
+  const failedAudits = () =>
+    prisma.auditLog.findMany({ where: { action: 'followup.post.failed' }, orderBy: { id: 'asc' } });
 
   beforeAll(async () => {
     fu = await FakeFollowup.start({ username: USERNAME, password: PASSWORD });
@@ -165,34 +174,31 @@ describe('Follow-up worker (integration)', () => {
     await fu.close();
   });
 
-  it('a release posts exactly the failing ACTIVE students with all their failed subjects', async () => {
+  it('a release fans out one post per failing ACTIVE student, with all their failed subjects', async () => {
     const m = await startWorker();
     await seed();
-    const r = await release(m);
-    expect(r.queued).toBe(4);
-    const rows = await waitForPosts(r.releaseId, ['SENT']);
-    expect(rows.map((p) => p.studentCode)).toEqual([0, 1, 2, 3].map(fixtureCode));
-    expect(rows.every((p) => p.attempts === 1 && p.lastHttpStatus === 200 && p.sentAt)).toBe(true);
-
+    const key = await release(m);
+    const rel = await waitForJob(key, ['completed']);
+    expect(rel.returnvalue).toBe('QUEUED_4');
+    for (const i of [0, 1, 2, 3]) {
+      const job = await waitForJob(`${key}.${fixtureCode(i)}`, ['completed']);
+      expect(job.returnvalue).toBe('SENT');
+      // Ids only in Redis: never a name.
+      expect(JSON.stringify(job.data)).not.toMatch(/Learner/);
+    }
+    expect(fu.posts.map((p) => p.status)).toEqual([200, 200, 200, 200]);
     expect(fu.logins).toEqual([{ ok: true, status: 200 }]); // one sign-in, token reused
-    const bodies = fu.posts
-      .map((p) => p.body)
-      .toSorted((a, b) =>
-        String((a['student'] as { studentId: string }).studentId).localeCompare(
-          String((b['student'] as { studentId: string }).studentId),
-        ),
-      );
-    expect(bodies.map((b) => (b['student'] as { studentId: string }).studentId)).toEqual(
-      [0, 1, 2, 3].map(fixtureCode),
-    );
+
     const first = fu.posts.find(
       (p) => (p.body['student'] as { studentId: string }).studentId === fixtureCode(0),
     )!;
-    expect(first.key).toBe(`${r.releaseId}.${fixtureCode(0)}`);
+    expect(first.key).toBe(`${key}.${fixtureCode(0)}`);
     expect(first.auth).toMatch(/^Bearer fu-/);
-    expect(first.body).toMatchObject({
+    expect(first.body).toEqual({
       idempotencyKey: first.key,
       event: 'term.released.failures',
+      releasedAt: rel.data.releasedAt,
+      sentAt: expect.any(String),
       generationCode: 'GENFU',
       termNumber: 1,
       student: {
@@ -202,7 +208,8 @@ describe('Follow-up worker (integration)', () => {
         lastName: '1',
         gender: 'UNSPECIFIED',
         generationCode: 'GENFU',
-        currentTerm: { number: 1 },
+        // The fixture has no student_terms rows.
+        currentTerm: null,
         class: null,
         program: null,
       },
@@ -211,54 +218,35 @@ describe('Follow-up worker (integration)', () => {
         { subjectCode: 'FU03', subjectName: 'Subject 3', finalScore: '36.00', grade: 'E' },
       ],
     });
-    expect(typeof first.body['releasedAt']).toBe('string');
-    expect(typeof first.body['sentAt']).toBe('string');
-
-    const rel = await waitForRelease(r.releaseId);
-    expect(rel).toMatchObject({ sentCount: 4, failedCount: 0, deadCount: 0, skippedCount: 0 });
-    expect(rel.completedAt).not.toBeNull();
-    const audit = await prisma.auditLog.findFirstOrThrow({
-      where: { action: 'followup.release.delivered' },
-    });
-    expect(audit.metadata).toEqual({
-      releaseId: r.releaseId,
-      termId: fx.termId,
-      sent: 4,
-      failed: 0,
-      dead: 0,
-      skipped: 0,
-    });
+    // Nothing stored in the database for a delivered release.
+    expect(await prisma.auditLog.count({ where: { action: { startsWith: 'followup.' } } })).toBe(0);
   });
 
-  it('retries after their 500, with the same idempotency key', async () => {
+  it('a release with nobody failing adds no post', async () => {
+    const m = await startWorker();
+    await seed();
+    await prisma.$transaction((tx) => setTermVisibility(tx, fx.termId, false));
+    const key = await release(m);
+    expect((await waitForJob(key, ['completed'])).returnvalue).toBe('QUEUED_0');
+    expect(fu.posts).toEqual([]);
+  });
+
+  it('retries after their 500 on the B4 schedule, with the same idempotency key', async () => {
     const m = await startWorker();
     await seed();
     fu.script('post', [500]);
-    const r = await release(m);
-    // One post got 500: back to PENDING, attempt 1, delayed by the B4 schedule (1 minute).
-    await fu.waitFor(() => fu.posts.length >= 4);
-    const failed = fu.posts.find((p) => p.status === 500)!;
-    const postId = (
-      await prisma.followupPost.findUniqueOrThrow({ where: { idempotencyKey: failed.key! } })
-    ).id;
-    const end = Date.now() + 10_000;
-    let job = await queue.getJob(postId);
-    while ((await job?.getState()) !== 'delayed' && Date.now() < end) {
-      await new Promise((res) => setTimeout(res, 50));
-      job = await queue.getJob(postId);
-    }
-    expect(await job!.getState()).toBe('delayed');
-    expect(await prisma.followupPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
-      status: 'PENDING',
-      attempts: 1,
-      lastErrorCode: 'HTTP_500',
-      lastHttpStatus: 500,
-    });
-    await job!.promote();
-    const rows = await waitForPosts(r.releaseId, ['SENT']);
-    expect(rows.find((p) => p.id === postId)!.attempts).toBe(2);
-    expect(fu.posts.filter((p) => p.key === failed.key).map((p) => p.status)).toEqual([500, 200]);
-    await waitForRelease(r.releaseId);
+    const id = await sendJob(m, 0);
+    const job = await waitForJob(id, ['delayed']);
+    expect(job.attemptsMade).toBe(1);
+    // First wait of the B4 schedule: about 1 minute.
+    expect(job.delay).toBe(60_000);
+    await job.promote();
+    expect((await waitForJob(id, ['completed'])).returnvalue).toBe('SENT');
+    expect(fu.posts.map((p) => [p.key, p.status])).toEqual([
+      [id, 500],
+      [id, 200],
+    ]);
+    expect(await failedAudits()).toEqual([]);
   });
 
   it('honours a short Retry-After on 503', async () => {
@@ -266,42 +254,21 @@ describe('Follow-up worker (integration)', () => {
     await seed();
     fu.retryAfter = '0';
     fu.script('post', [503]);
-    const r = await release(m);
-    await waitForPosts(r.releaseId, ['SENT']);
-    expect(fu.posts.filter((p) => p.status === 503)).toHaveLength(1);
-    await waitForRelease(r.releaseId);
+    const id = await sendJob(m, 1);
+    await waitForJob(id, ['completed']);
+    expect(fu.posts.map((p) => p.status)).toEqual([503, 200]);
   });
 
   it('signs in again exactly once after their 401, then sends', async () => {
     const m = await startWorker();
     await seed();
-    // A token is cached, then they forget it.
-    const r1 = await release(m);
-    await waitForPosts(r1.releaseId, ['SENT']);
-    await waitForRelease(r1.releaseId);
+    await waitForJob(await sendJob(m, 0, 'rel-a'), ['completed']);
     fu.revokeTokens();
     fu.posts = [];
     fu.logins = [];
     const tokenBefore = await redis.get('ssrs:v1:followup:token');
     expect(tokenBefore).toBeTruthy();
-
-    // One post only, so exactly one 401 and one re-login.
-    const snapshot = (
-      await prisma.followupPost.findFirstOrThrow({ where: { studentCode: fixtureCode(0) } })
-    ).failedSubjects as object[];
-    await prisma.followupPost.deleteMany({});
-    const one = await prisma.$transaction(async (tx) =>
-      tx.followupPost.create({
-        data: {
-          releaseId: r1.releaseId,
-          studentCode: fixtureCode(0),
-          idempotencyKey: `${r1.releaseId}.${fixtureCode(0)}.again`,
-          failedSubjects: snapshot,
-        },
-      }),
-    );
-    await m.get(FollowupQueue).enqueue([one.id]);
-    await waitForPosts(r1.releaseId, ['SENT']);
+    await waitForJob(await sendJob(m, 0, 'rel-b'), ['completed']);
     expect(fu.logins).toEqual([{ ok: true, status: 200 }]);
     expect(fu.posts.map((p) => p.status)).toEqual([401, 200]);
     expect(await redis.get('ssrs:v1:followup:token')).not.toBe(tokenBefore);
@@ -310,161 +277,233 @@ describe('Follow-up worker (integration)', () => {
   it('treats 409 as sent', async () => {
     const m = await startWorker();
     await seed();
-    fu.script('post', [409, 409, 409, 409]);
-    const r = await release(m);
-    const rows = await waitForPosts(r.releaseId, ['SENT']);
-    expect(rows.every((p) => p.lastHttpStatus === 409)).toBe(true);
-    expect(await waitForRelease(r.releaseId)).toMatchObject({ sentCount: 4 });
+    fu.script('post', [409]);
+    const job = await waitForJob(await sendJob(m, 2), ['completed']);
+    expect(job.returnvalue).toBe('SENT');
+    expect(await failedAudits()).toEqual([]);
   });
 
-  it('422 is a permanent failure: FAILED, never retried', async () => {
+  it('422 is a permanent failure: failed at once, never retried, audited once', async () => {
     const m = await startWorker();
     await seed();
-    fu.script('post', [422, 422, 422, 422]);
-    const r = await release(m);
-    const rows = await waitForPosts(r.releaseId, ['FAILED']);
-    expect(rows.every((p) => p.lastErrorCode === 'HTTP_422' && p.attempts === 1)).toBe(true);
-    await new Promise((res) => setTimeout(res, 500));
-    expect(fu.posts).toHaveLength(4);
-    expect(await waitForRelease(r.releaseId)).toMatchObject({ sentCount: 0, failedCount: 4 });
+    fu.script('post', [422]);
+    const id = await sendJob(m, 3);
+    const job = await waitForJob(id, ['failed']);
+    expect(job.attemptsMade).toBe(1);
+    await new Promise((res) => setTimeout(res, 300));
+    expect(fu.posts).toHaveLength(1);
+    const audits = await failedAudits();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actorType: 'SYSTEM', entityId: fx.termId });
+    expect(audits[0]!.metadata).toEqual({
+      termId: fx.termId,
+      releaseKey: 'rel-test',
+      studentCode: fixtureCode(3),
+      code: 'HTTP_422',
+      httpStatus: 422,
+      attempts: 1,
+    });
   });
 
-  it('dead-letters a post after its 8th attempt', async () => {
+  it('after the last attempt a retryable failure fails for good and is audited', async () => {
     const m = await startWorker();
     await seed();
-    const r = await prisma.$transaction(async (tx) => {
-      await setTermVisibility(tx, fx.termId, true);
-      return queueFollowupFailures(tx, {
-        termId: fx.termId,
-        trigger: 'TERM',
-        actorUserId: fx.adminId,
-        enabled: true,
-      });
-    });
-    await prisma.followupPost.updateMany({
-      where: { releaseId: r!.releaseId },
-      data: { attempts: 7 },
-    });
-    fu.script('post', [500, 500, 500, 500]);
-    await m.get(FollowupQueue).enqueue(r!.postIds);
-    const rows = await waitForPosts(r!.releaseId, ['DEAD']);
-    expect(rows.every((p) => p.attempts === 8 && p.lastErrorCode === 'HTTP_500')).toBe(true);
-    expect(await waitForRelease(r!.releaseId)).toMatchObject({ deadCount: 4 });
+    fu.script('post', [500]);
+    // A job on its last attempt (attempts 1) behaves like the 8th attempt of a real one.
+    const id = await sendJob(m, 0, 'rel-last', 1);
+    await waitForJob(id, ['failed']);
+    const audits = await failedAudits();
+    expect(audits.map((a) => a.metadata)).toEqual([
+      expect.objectContaining({ code: 'HTTP_500', httpStatus: 500, attempts: 1 }),
+    ]);
   });
 
-  async function queueOnly() {
-    const r = await prisma.$transaction(async (tx) => {
-      await setTermVisibility(tx, fx.termId, true);
-      return queueFollowupFailures(tx, {
-        termId: fx.termId,
-        trigger: 'TERM',
-        actorUserId: fx.adminId,
-        enabled: true,
-      });
-    });
-    return r!;
-  }
-
-  it('re-checks at send time: a term hidden since the release is SKIPPED TERM_HIDDEN', async () => {
+  it('send jobs carry 8 attempts and the custom backoff', async () => {
     const m = await startWorker();
     await seed();
-    const r = await queueOnly();
-    await prisma.$transaction((tx) => setTermVisibility(tx, fx.termId, false));
-    await m.get(FollowupQueue).enqueue(r.postIds);
-    const rows = await waitForPosts(r.releaseId, ['SKIPPED']);
-    expect(rows.every((p) => p.lastErrorCode === 'TERM_HIDDEN')).toBe(true);
-    expect(fu.posts).toHaveLength(0);
-    await waitForRelease(r.releaseId);
+    fu.script('post', [500]);
+    const job = await waitForJob(await sendJob(m, 0), ['delayed']);
+    expect(job.opts).toMatchObject({ attempts: 8, backoff: { type: 'followup' } });
+  });
+
+  it('re-checks at send time: a term hidden since the release is skipped (TERM_HIDDEN)', async () => {
+    const m = await startWorker();
+    await seed();
+    // The job was computed while released; the term is hidden by the time it is sent.
+    const id = await (async () => {
+      const failed = await computeTermFailures(prisma, fx.termId);
+      await prisma.$transaction((tx) => setTermVisibility(tx, fx.termId, false));
+      await m.get(FollowupQueue).enqueueSends([
+        {
+          releaseKey: 'rel-hidden',
+          termId: fx.termId,
+          releasedAt: new Date().toISOString(),
+          studentCode: fixtureCode(0),
+          failedSubjects: failed.students[0]!.failedSubjects,
+        },
+      ]);
+      return `rel-hidden.${fixtureCode(0)}`;
+    })();
+    expect((await waitForJob(id, ['completed'])).returnvalue).toBe('SKIPPED_TERM_HIDDEN');
+    expect(fu.posts).toEqual([]);
   });
 
   it('re-checks at send time: one subject hidden since, only the other is sent', async () => {
     const m = await startWorker();
     await seed();
-    const r = await queueOnly();
-    // Student 0 failed subjects 1 and 3; subject 1 is hidden again.
+    const failed = await computeTermFailures(prisma, fx.termId);
     await prisma.courseOffering.update({
       where: { id: fx.offeringIds[0]! },
       data: { visibility: 'HIDDEN' },
     });
-    await m.get(FollowupQueue).enqueue(r.postIds);
-    await waitForPosts(r.releaseId, ['SENT', 'SKIPPED']);
-    const zero = fu.posts.find(
-      (p) => (p.body['student'] as { studentId: string }).studentId === fixtureCode(0),
-    )!;
-    expect((zero.body['failedSubjects'] as { subjectCode: string }[]).map((x) => x.subjectCode)).toEqual(['FU03']);
-    await waitForRelease(r.releaseId);
+    await m.get(FollowupQueue).enqueueSends([
+      {
+        releaseKey: 'rel-one',
+        termId: fx.termId,
+        releasedAt: new Date().toISOString(),
+        studentCode: fixtureCode(0),
+        failedSubjects: failed.students[0]!.failedSubjects,
+      },
+    ]);
+    await waitForJob(`rel-one.${fixtureCode(0)}`, ['completed']);
+    expect(
+      (fu.posts[0]!.body['failedSubjects'] as { subjectCode: string }[]).map((x) => x.subjectCode),
+    ).toEqual(['FU03']);
   });
 
-  it('re-checks at send time: a student withdrawn since is SKIPPED NOT_ACTIVE', async () => {
+  it('re-checks at send time: a student withdrawn since is skipped (NOT_ACTIVE)', async () => {
     const m = await startWorker();
     await seed();
-    const r = await queueOnly();
     await prisma.student.update({
-      where: { id: fx.studentIds[0]! },
+      where: { id: fx.studentIds[1]! },
       data: {
         studyStatus: 'WITHDRAWN',
         studyStatusDate: new Date('2026-12-02'),
         studyStatusReason: 'Test',
       },
     });
-    await m.get(FollowupQueue).enqueue(r.postIds);
-    await waitForPosts(r.releaseId, ['SENT', 'SKIPPED']);
-    const row = await prisma.followupPost.findFirstOrThrow({
-      where: { releaseId: r.releaseId, studentCode: fixtureCode(0) },
-    });
-    expect(row).toMatchObject({ status: 'SKIPPED', lastErrorCode: 'NOT_ACTIVE' });
-    expect(await waitForRelease(r.releaseId)).toMatchObject({ skippedCount: 1, sentCount: 3 });
+    const id = await sendJob(m, 1);
+    expect((await waitForJob(id, ['completed'])).returnvalue).toBe('SKIPPED_NOT_ACTIVE');
+    expect(fu.posts).toEqual([]);
   });
 
-  it('skips a post whose student no longer exists', async () => {
+  it('recomputes at send time: a corrected mark sends the fresh score, a passing one is dropped', async () => {
     const m = await startWorker();
     await seed();
-    const r = await prisma.$transaction(async (tx) => {
-      await setTermVisibility(tx, fx.termId, true);
-      return queueFollowupFailures(tx, {
-        termId: fx.termId,
-        trigger: 'TERM',
-        actorUserId: fx.adminId,
-        enabled: true,
+    // Computed at fan-out: student 0 fails FU01 and FU03 (36.00 each).
+    const id = await (async () => {
+      const failed = await computeTermFailures(prisma, fx.termId);
+      const subjects = failed.students.find((s) => s.studentCode === fixtureCode(0))!;
+      expect(subjects.failedSubjects.map((x) => x.finalScore)).toEqual(['36.00', '36.00']);
+      // Corrected before the send: FU01 now passes, FU03 is lower.
+      await prisma.assessmentScore.updateMany({
+        where: { enrollment: { studentId: fx.studentIds[0]!, offeringId: fx.offeringIds[0]! } },
+        data: { mark: 95 },
       });
-    });
-    await prisma.followupPost.updateMany({
-      where: { releaseId: r!.releaseId },
-      data: { studentCode: 'FUP-GONE' },
-    });
-    await m.get(FollowupQueue).enqueue(r!.postIds.slice(0, 1));
-    await prisma.followupPost.deleteMany({ where: { id: { in: r!.postIds.slice(1) } } });
-    const rows = await waitForPosts(r!.releaseId, ['SKIPPED']);
-    expect(rows[0]!.lastErrorCode).toBe('STUDENT_DELETED');
-    expect(fu.posts).toHaveLength(0);
-    expect(await waitForRelease(r!.releaseId)).toMatchObject({ skippedCount: 1 });
+      await prisma.assessmentScore.updateMany({
+        where: { enrollment: { studentId: fx.studentIds[0]!, offeringId: fx.offeringIds[2]! } },
+        data: { mark: 20 },
+      });
+      await m.get(FollowupQueue).enqueueSends([
+        {
+          releaseKey: 'rel-fresh',
+          termId: fx.termId,
+          releasedAt: new Date().toISOString(),
+          studentCode: fixtureCode(0),
+          failedSubjects: subjects.failedSubjects,
+        },
+      ]);
+      return `rel-fresh.${fixtureCode(0)}`;
+    })();
+    expect((await waitForJob(id, ['completed'])).returnvalue).toBe('SENT');
+    const sent = fu.posts[0]!.body['failedSubjects'] as {
+      subjectCode: string;
+      finalScore: string;
+    }[];
+    expect(sent.map((x) => [x.subjectCode, x.finalScore])).toEqual([['FU03', '20.00']]);
   });
 
-  it('the sweep resends a post left SENDING and re-queues an orphan PENDING one', async () => {
+  it('recomputes at send time: nothing fails any more → not sent (NO_LONGER_FAILING)', async () => {
     const m = await startWorker();
     await seed();
-    const r = await prisma.$transaction(async (tx) => {
-      await setTermVisibility(tx, fx.termId, true);
-      return queueFollowupFailures(tx, {
+    const failed = await computeTermFailures(prisma, fx.termId);
+    await prisma.assessmentScore.updateMany({
+      where: { enrollment: { studentId: fx.studentIds[1]! } },
+      data: { mark: 95 },
+    });
+    await m.get(FollowupQueue).enqueueSends([
+      {
+        releaseKey: 'rel-pass',
         termId: fx.termId,
+        releasedAt: new Date().toISOString(),
+        studentCode: fixtureCode(1),
+        failedSubjects: failed.students.find((s) => s.studentCode === fixtureCode(1))!
+          .failedSubjects,
+      },
+    ]);
+    const job = await waitForJob(`rel-pass.${fixtureCode(1)}`, ['completed']);
+    expect(job.returnvalue).toBe('SKIPPED_NO_LONGER_FAILING');
+    expect(fu.posts).toEqual([]);
+  });
+
+  it('a release job that fails its last attempt is audited once (followup.release.failed)', async () => {
+    await startWorker();
+    await seed();
+    const missingTerm = '0193f6c2-0000-7000-8000-00000000beef';
+    await queue.add(
+      FOLLOWUP_RELEASE_JOB,
+      {
+        releaseKey: 'rel-broken',
+        termId: missingTerm,
+        releasedAt: new Date().toISOString(),
         trigger: 'TERM',
-        actorUserId: fx.adminId,
-        enabled: true,
-      });
+      },
+      { jobId: 'rel-broken', attempts: 1 },
+    );
+    await waitForJob('rel-broken', ['failed']);
+    const audits = await prisma.auditLog.findMany({
+      where: { action: 'followup.release.failed' },
     });
-    const old = new Date(Date.now() - 10 * 60_000);
-    await prisma.followupPost.updateMany({
-      where: { releaseId: r!.releaseId },
-      data: { createdAt: old },
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actorType: 'SYSTEM', entityId: missingTerm });
+    expect(audits[0]!.metadata).toEqual({
+      termId: missingTerm,
+      releaseKey: 'rel-broken',
+      trigger: 'TERM',
+      attempts: 1,
     });
-    await prisma.followupPost.update({
-      where: { id: r!.postIds[0]! },
-      data: { status: 'SENDING' },
-    });
-    const swept = await m.get(FollowupProcessor).sweep();
-    expect(swept).toEqual({ resent: 1, requeued: 3 });
-    await waitForPosts(r!.releaseId, ['SENT']);
-    await waitForRelease(r!.releaseId);
+  });
+
+  it('skips a post whose student no longer exists (STUDENT_DELETED)', async () => {
+    const m = await startWorker();
+    await seed();
+    await m.get(FollowupQueue).enqueueSends([
+      {
+        releaseKey: 'rel-gone',
+        termId: fx.termId,
+        releasedAt: new Date().toISOString(),
+        studentCode: 'FUP-9999',
+        failedSubjects: [
+          { subjectCode: 'FU01', subjectName: 'Subject 1', finalScore: '36.00', grade: 'E' },
+        ],
+      },
+    ]);
+    const job = await waitForJob('rel-gone.FUP-9999', ['completed']);
+    expect(job.returnvalue).toBe('SKIPPED_STUDENT_DELETED');
+    expect(fu.posts).toEqual([]);
+  });
+
+  it('"release after sync" deps enqueue a release job', async () => {
+    const m = await startWorker();
+    await seed();
+    const deps = m.get(FollowupQueue).syncDeps!;
+    expect(deps.enabled).toBe(true);
+    await deps.enqueueRelease({ termId: fx.termId, trigger: 'AFTER_SYNC' });
+    const deadline = Date.now() + 15_000;
+    while (fu.posts.length < 4 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(fu.posts).toHaveLength(4);
   });
 
   it('is off when a variable is missing, or the URL is http in production', async () => {
@@ -486,11 +525,11 @@ describe('Follow-up worker (integration)', () => {
     const m = await startWorker(missing);
     expect(m.get(FollowupQueue).enabled).toBe(false);
     expect(m.get(FollowupQueue).queue).toBeUndefined();
+    expect(await m.get(FollowupQueue).enqueueRelease({ termId: 'x', trigger: 'TERM' })).toBeNull();
     expect(
       logLines.slice(before).filter((l) => l.includes('Follow-up posts are off')),
     ).toHaveLength(1);
     // Nothing consumes the queue when off.
-    await seed();
     expect(await queue.getWorkers()).toHaveLength(0);
   });
 

@@ -1,33 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import {
-  IsInt,
-  IsISO8601,
-  IsOptional,
-  IsString,
-  Length,
-  Max,
-  MaxLength,
-  Matches,
-  Min,
-} from 'class-validator';
-import { CURSOR_MAX_LENGTH } from './integration-cursor.js';
+import { IsInt, IsOptional, IsString, Length, Max, MaxLength, Min } from 'class-validator';
 
-/** Contract A8 limits. */
+/** Contract A7 limits. */
 export const SEARCH_MAX_LIMIT = 20;
 export const SYNC_MAX_LIMIT = 200;
-
-export class BotLoginDto {
-  @ApiProperty({ example: 'followup' })
-  @IsString()
-  @Length(1, 64)
-  username!: string;
-
-  @ApiProperty({ format: 'password' })
-  @IsString()
-  @Length(1, 256)
-  password!: string;
-}
+/** A cursor is the base64url of one student ID; anything longer is refused before decoding. */
+export const CURSOR_MAX_LENGTH = 200;
 
 /** Trimmed and NFC-normalised before the length check, so Khmer input compares as stored. */
 const normaliseQuery = ({ value }: { value: unknown }) =>
@@ -50,15 +29,6 @@ export class SearchStudentsQueryDto {
 }
 
 export class SyncStudentsQueryDto {
-  @ApiPropertyOptional({ description: 'ISO 8601 time: only students changed after it' })
-  @IsOptional()
-  @IsISO8601({ strict: true })
-  // A time zone is required (review N6): without one the instant would depend on the server.
-  @Matches(/T.*(Z|[+-]\d{2}(:?\d{2})?)$/i, {
-    message: 'updatedSince must include Z or a UTC offset',
-  })
-  updatedSince?: string;
-
   @ApiPropertyOptional({ description: 'nextCursor of the previous page' })
   @IsOptional()
   @IsString()
@@ -74,7 +44,7 @@ export class SyncStudentsQueryDto {
   limit: number = SYNC_MAX_LIMIT;
 }
 
-/** Contract A3. */
+/** Contract A2. */
 export interface IntegrationStudent {
   studentId: string;
   fullName: string;
@@ -87,13 +57,12 @@ export interface IntegrationStudent {
   program: { code: string; name: string } | null;
 }
 
-/** Contract A6 / A7. */
+/** Contract A5 / A6. */
 export interface IntegrationSyncStudent extends IntegrationStudent {
   studyStatus: 'ACTIVE' | 'WITHDRAWN' | 'DROPPED_OUT';
-  updatedAt: string;
 }
 
-/** Contract A5. */
+/** Contract A4. */
 export interface IntegrationSubject {
   subjectCode: string;
   subjectName: string;
@@ -108,13 +77,5 @@ export interface IntegrationStudentWithMarks extends IntegrationStudent {
 
 export interface IntegrationSyncPage {
   students: IntegrationSyncStudent[];
-  deleted: { studentId: string; deletedAt: string }[];
   nextCursor: string | null;
-  syncedAt: string;
-}
-
-export interface BotLoginResponse {
-  token: string;
-  tokenType: 'Bearer';
-  expiresAt: string;
 }

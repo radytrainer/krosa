@@ -174,21 +174,10 @@ export class AuthService {
 
   /** Account state that blocks a sign-in once the password is known to be correct. */
   private async assertCanSignIn(
-    user: Pick<User, 'id' | 'role' | 'status' | 'passwordExpiresAt'>,
+    user: Pick<User, 'id' | 'status' | 'passwordExpiresAt'>,
     now: Date,
     meta: RequestMeta,
   ): Promise<void> {
-    // The Follow-up bot signs in only at /integration/auth/login (FU1): the website answers as
-    // for a wrong password, so it reveals nothing about the account.
-    if (user.role === 'BOT') {
-      await this.audit.record({
-        action: 'auth.login.failure',
-        actorUserId: user.id,
-        metadata: { reason: 'BOT_ACCOUNT' },
-        context: meta,
-      });
-      throw new UnauthorizedException(INVALID_CREDENTIALS);
-    }
     if (user.status === 'DISABLED') {
       await this.audit.record({
         action: 'auth.login.failure',
@@ -484,15 +473,13 @@ export class AuthService {
         student: { select: { id: true, studentCode: true, fullName: true } },
       },
     });
-    // A bot account never has a website session (login refuses it, FU1): treat one as signed out.
-    if (!user || user.role === 'BOT')
+    if (!user)
       throw new UnauthorizedException({
         code: 'UNAUTHENTICATED',
         message: 'Authentication required',
       });
     return {
       ...user,
-      role: user.role,
       student: user.student ?? null,
       session: {
         idleTimeoutSeconds: this.env.SESSION_IDLE_TIMEOUT_SECONDS,
