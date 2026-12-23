@@ -214,15 +214,9 @@ Term 2
 
 ## 11. Before Phase 1 starts
 
-1. **The `ssrs` database still has the removed bot migration** `20261210120000_followup_integration`
-   (checked 2026-12-23, read only): four extra tables, extra `students` columns and triggers, the
-   `BOT` role, one bot account and two rows in `integration_tokens`. `ssrs_test` does not have it, and
-   `krosa_beta` never received it. Revert it on `ssrs` before the first Phase 1 migration, because
-   both change the same database functions. This needs a backup and the owner's approval.
-   - The script is in Git: `git show 9d3ec1c:packages/database/prisma/reverts/20261210120000_followup_integration.sql`.
-     It refuses to run while the bot account exists, so that account is removed first.
-   - **Until then never run `prisma migrate dev` on `ssrs`:** it would notice the missing migration
-     and offer to reset the database, which deletes all real data.
+1. Done 2026-12-23, with the owner's approval: the removed bot migration
+   `20261210120000_followup_integration` was reverted on `ssrs` after a backup. `ssrs` and
+   `krosa_beta` both have exactly the 26 migrations in the code.
 2. Show the owner the exact Phase 1 migration.
 3. The IT administrator is named and ready to hold the Admin account.
 
