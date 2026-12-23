@@ -1,6 +1,7 @@
 # Plan: Student Follow-up inside SSRS
 
-Written 2026-12-23. The design is approved in principle. **Only Phase 0 is built.** Phases 1 to 4
+Written 2026-12-23. The design is approved in principle. Phase 0 is built. Phase 1 is being built from
+2026-12-23, by the owner's decision, and is not merged or deployed before 1 January 2027. Phases 2 to 4
 have not started.
 
 Follow-up replaces the Trello board trainers use today: one board per generation, one card per
@@ -14,7 +15,7 @@ Priorities, in order: security, performance, readable code, scalability, maintai
 | Phase | What                                                              | When                                                      |
 | ----- | ----------------------------------------------------------------- | --------------------------------------------------------- |
 | 0     | Settle the integration; switch off what an outside system needed  | Built 2026-12-23 on `feature/followup-phase0`, not merged |
-| 1     | Permissions, roles, user management, account move, clear-data fix | After go-live, 1 January 2027                             |
+| 1     | Permissions, roles, user management, account move, clear-data fix | Built from 2026-12-23; deployed after 1 January 2027      |
 | 2     | Board, cards, search, comments, tutor, history, trainer sync      | After beta backups run **and** a restore is tested        |
 | 3     | Photo and attachments                                             | After Phase 2                                             |
 | 4     | Automatic add when a term is released                             | After Phase 2; can swap with Phase 3                      |
@@ -32,7 +33,7 @@ Nothing here ships before go-live. Each phase has its own branch, reviews (`task
 | SF4  | The Admin account is held by the **IT administrator**, who is not a daily Manager.                                                                                                               |
 | SF5  | The `STAFF` enum value, the 11 tables and the updated grant function are approved in principle. **The exact migration is shown to the owner before it is written.**                              |
 | SF6  | A card has two states: **Open** and **Moved out**. Only boards are archived.                                                                                                                     |
-| SF7  | Trainers see **released** results only on cards.                                                                                                                                                 |
+| SF7  | Trainers see **released** results only, on cards and student pages. The single-student sync preview may show the marks being changed, unreleased ones too (decisions.md RO10).                   |
 | SF8  | Trainers can single-student-sync any student they find through search.                                                                                                                           |
 | SF9  | A student with a card is **protected**: neither a sheet replacement nor the "created by mistake" deletion can delete the account.                                                                |
 | SF10 | A System comment identical to the card's last System comment for the same term is skipped.                                                                                                       |
@@ -115,10 +116,9 @@ made by a `STAFF` account; the rehearsal checks this.
 
 **Rehearsal:** the whole move and the rollback run on `ssrs_test` first.
 
-**`scripts/clear-data-keep-admins.sql`:** today it deletes every user whose role is not `ADMIN` and
-empties every table except `users`. After Phase 1 that would delete all staff accounts and the
-permission tables. Phase 1 changes it to keep every staff account and those tables, or removes it. A
-test proves that no staff account can be deleted.
+**Clearing data:** the old `scripts/clear-data-keep-admins.sql` would have deleted every `STAFF` account
+and the permission tables. Phase 1 replaced it with `scripts/clear-data-keep-staff.sql`, which keeps them
+and refuses any database not named `ssrs` or `ssrs_…`. A test proves that no staff account is deleted.
 
 **Tests:** every route with every role. The current 87 admin and 5 student routes must allow exactly
 what the table above says.
@@ -217,7 +217,8 @@ Term 2
 1. Done 2026-12-23, with the owner's approval: the removed bot migration
    `20261210120000_followup_integration` was reverted on `ssrs` after a backup. `ssrs` and
    `krosa_beta` both have exactly the 26 migrations in the code.
-2. Show the owner the exact Phase 1 migration.
-3. The IT administrator is named and ready to hold the Admin account.
+2. Done 2026-12-23: the owner approved the exact Phase 1 migration (decisions.md RO1–RO11).
+3. **Before deploying Phase 1:** the IT administrator is named and ready to hold the Admin account
+   ([runbook.md](runbook.md) "Deploy the roles release").
 
 **Not in this plan:** notifications about cards, meeting records, and importing the Trello board.

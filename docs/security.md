@@ -7,7 +7,7 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
 | Asset                   | Threat                            | Primary controls                                                                                                                     |
 | ----------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Student results         | Another student reads them (IDOR) | Identity from session only; student routes take no student identifier; 404 on foreign resources; tests                               |
-| Admin functions         | Student escalates                 | `RolesGuard` on every admin controller (deny by default); tests enumerate all admin routes                                           |
+| Admin functions         | Student escalates                 | `PermissionsGuard` on every route (deny by default); tests enumerate all admin routes                                                |
 | Accounts                | Brute force / credential stuffing | Throttling (IP + identifier), progressive lockout, Argon2id, generic errors                                                          |
 | Sessions                | Token theft / replay              | HttpOnly cookies, short access TTL, refresh rotation with reuse detection, revocation denylist                                       |
 | Browser                 | CSRF / XSS                        | SameSite + session-bound CSRF token + Origin check; Per-request nonce CSP (`proxy.ts`); React escaping; no `dangerouslySetInnerHTML` |
@@ -35,7 +35,7 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
   other. A locked address does not use up the 5-per-minute identifier limit. While Redis is down the
   account's `locked_until` in PostgreSQL is enforced instead, across all addresses.
 - **Access token**: JWT HS256, `JWT_ACCESS_SECRET` (≥ 32 random bytes), 15 min, claims
-  `sub, role, sid, mcp (mustChangePassword)`, `iss`/`aud` validated.
+  `sub, sid, mcp (mustChangePassword)`, never the role: rights are read on every request, `iss`/`aud` validated.
 - **Refresh token**: 32 random bytes base64url, cookie only, SHA-256 hash stored. Rotation on every
   refresh; old token marked used. Presenting a used token revokes the whole session (reuse
   detection). Absolute session lifetime 7 days. No `JWT_REFRESH_SECRET` is needed because refresh
@@ -114,10 +114,15 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
 ## 4. Authorization
 
 - Global guards order: IpThrottle → Auth (skipped for `@Public()`) → UserThrottle → Csrf →
-  MustChangePassword → Roles.
-- Controllers under `/admin/*` carry `@Roles('ADMIN')` at class level; `/student/*` carry
-  `@Roles('STUDENT')`. A unit test walks Nest's route metadata to fail CI if any non-public route
-  lacks a role decorator.
+  MustChangePassword → Permissions.
+- Every route names the permission it needs with `@RequirePermission` (decisions.md RO1–RO11). A
+  non-public route that names none is refused, and `apps/api/test/roles.integration-spec.ts` compares
+  every live route with every role.
+- The role and its permissions are read from `user_roles`, `roles` and `permission_set_items` together
+  with the session check, on every request. The access token carries no role. `users.role` alone gives a
+  staff account nothing.
+- The application's database role cannot change what a role may do, and a trigger refuses a staff role
+  for a student account.
 - Student services accept the `AuthUser` principal, never a raw ID from the request.
 
 ## 5. Google credentials
@@ -209,7 +214,8 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
   student's own released view, ACTIVE students only. Sync cursors are only a position (the last
   student ID) and are validated; they grant nothing.
 - **Logs and audit.** The API logs `/api/v1/integration/*` URLs without their query string (search
-  text can be part of a name); matching ignores case. Caddy's access log drops the `q` query
+  text can be part of a name); matching ignores case. On every other route the value of `q` is logged
+  as `[REDACTED]`. Caddy's access log drops the `q` query
   parameter and the `Authorization` and `Cookie` request headers. Successful calls are logged
   (route, status, result count, key id). Refusals are audited (`integration.auth.failed`,
   `integration.rate_limited`; status and ids only).
@@ -242,10 +248,12 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 
 ## 10. Administrator bootstrap
 
-There are no default credentials. The first admin is created with
+There are no default credentials. The first Admin (role Admin: accounts only) is created with
 `pnpm admin:create --username <name> [--display-name "…"]`. The password is prompted without echo
 (or read from piped stdin for automation), must pass the password policy, is never logged, and
-creation is audited as `admin.created` (actor SYSTEM).
+creation is audited as `admin.created` (actor SYSTEM). `--role` creates another staff role; after that,
+the Admin creates staff accounts in the web app. The Admin can create a Manager or reset a Manager's
+password and so could reach student data: this is not prevented, but it is visible in the audit log.
 
 ## 11. Student provisioning and credential delivery (PROV-01…04)
 
@@ -255,7 +263,7 @@ creation is audited as `admin.created` (actor SYSTEM).
   login anyway. Generating the marker costs nothing, while Argon2-hashing a throwaway password for
   2,000 students would take minutes. Each provisioning is audited (`student.provisioned`, actor
   SYSTEM). Existing accounts are never modified by sync: password, status and sessions stay untouched.
-- **Issuing credentials (admin).** `POST /admin/students/:id/reset-password` (one student) or
+- **Issuing credentials (Admin role only).** `POST /admin/students/:id/reset-password` (one student) or
   `POST /admin/students/issue-credentials` (≤ 500 per request, CSV download) generates temporary
   passwords of 16 random characters, grouped with hyphens (~79 bits, no look-alike characters). They are hashed with Argon2id,
   expire after `TEMP_PASSWORD_TTL_DAYS`, force a password change at first login, and revoke existing

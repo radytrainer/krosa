@@ -82,6 +82,10 @@ E2E_CHANNEL=msedge pnpm test:e2e
      student ID, through the owner function `ssrs_delete_student` (decisions.md GL12–GL14).
      Audit entries are never deleted by any of these. A student who left uses the Withdrawn /
      Dropped out status, never deletion.
+- Rights come only from `user_roles` → `roles` → `permission_set_items`, read on every request, never from
+  `users.role` or the token. Every route names its permission with `@RequirePermission`; what a role may
+  do changes only by migration (decisions.md RO1–RO11). "Admin" for academic work below and above means
+  Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
 - Teacher comments are plain text; never render them as HTML.
 - Never put real student names in fixtures, logs, test output or reports. Use IDs and counts.

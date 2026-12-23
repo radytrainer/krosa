@@ -5,7 +5,23 @@ Last verified: 2026-12-02, branch feature/export-trandscript (sections below car
 Legend: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked · unverified = finished at the time, but the
 code was later removed or changed, so it cannot be checked now
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-24_
+
+## Roles and permissions, Follow-up Phase 1 (2026-12-24, built, not deployed)
+
+Plan: `plan-student-followup.md` §3 and §5; decisions RO1–RO11. Branch `feature/followup-phase1`.
+Migrations `20261224090000_staff_role` and `20261224090100_roles_permissions` applied to `ssrs_test`
+only; `ssrs` and `krosa_beta` untouched. Team mode: security-reviewer PASS, task-reviewer findings
+fixed, QA PASS. Deploy with the runbook's "Deploy the roles release", not before 2027-01-01.
+
+| Check                  | Result                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| lint, typecheck, build | pass                                                                                                                     |
+| unit                   | 682 pass                                                                                                                 |
+| integration            | 1037 pass, 5 skipped; one test timed out when the laptop slept, and passed alone                                         |
+| e2e                    | 83 passed in one run; session-rules (skipped there) 11 pass on their own with short limits                               |
+| Rollback rehearsal     | old API on the migrated `ssrs_test`: former admins work; `STAFF` sign-in and audit pages with `STAFF` entries answer 500 |
+| Not verified           | the server-only runbook commands; the old web app and worker on the migrated database                                    |
 
 ## Audit log retention (2026-12-02, built, not deployed)
 

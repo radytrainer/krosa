@@ -32,7 +32,9 @@ differ, they win. Rows changed by a decision say so.
 
 ## 1. Scope
 
-A web application with exactly two roles (Admin, Student). The Student Follow-up system reads
+A web application with five roles: Admin (accounts only), Manager and Coordinator (all academic
+work), Trainer and Student (decisions.md RO1–RO11). Where this document says "admin" for academic
+work, read Manager or Coordinator; for accounts and passwords, read Admin. The Student Follow-up system reads
 students through a read-only integration API with an API key and receives failing students when a
 term is released (off by default; decisions.md FU1–FU15). Staff enter marks in Google Sheets;
 a background worker synchronizes them into PostgreSQL; students read their own results from a

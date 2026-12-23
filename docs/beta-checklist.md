@@ -53,10 +53,17 @@ command argument: edit files with `sudo nano`.
 
 ## C. Go live
 
-15. **First administrator.** As `ssrs`, from `/opt/ssrs/app`, with the settings loaded, run the API's
-    `create-admin` command:
-    `pnpm --filter @ssrs/api admin:create -- --username <name> --display-name "<Name>"`. The
-    password is asked without echo. One admin account per person.
+15. **First administrator.** Create it with the command below; the
+    password is asked without echo. This is the Admin role: accounts and
+    passwords only. Sign in as that person and create a Manager for the academic work.
+
+    ```bash
+    # as ssrs (sudo -u ssrs -H bash), from /opt/ssrs/app; loads the settings without printing them
+    set -a; . /etc/ssrs/app.env; set +a
+    scripts/db-guard.sh krosa_beta "$DATABASE_URL" \
+      pnpm --filter @ssrs/api admin:create -- --username <name> --display-name "<Name>"
+    ```
+
 16. **Checks.** `curl -s https://<public host>/health` → `OK`; `curl -sI https://<public host>/login`
     shows `strict-transport-security` and `content-security-policy`; `http://` redirects to
     `https://`; ports 5432 and 6379 are closed from outside.

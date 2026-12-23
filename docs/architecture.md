@@ -92,7 +92,7 @@ the generated client. The term-workbook parser lives in `packages/sheets` becaus
 | HealthModule                 | Liveness and readiness (Prisma and Redis ping, hand-written).                        |
 
 Cross-cutting: global `ValidationPipe` (whitelist, forbidNonWhitelisted, transform), global
-exception filter producing the standard error envelope, `RolesGuard`, `MustChangePasswordGuard`,
+exception filter producing the standard error envelope, `PermissionsGuard`, `MustChangePasswordGuard`,
 `CsrfGuard`, throttler, `nestjs-pino` with request IDs, Helmet, Sentry.
 
 ## 4. Worker
@@ -219,7 +219,7 @@ life to show.
   results by term, course detail, profile).
 - **Access.** The API enforces every rule. On the web side, `src/proxy.ts` redirects visitors without
   the `ssrs_csrf` cookie to `/login` (session cookies are scoped to `/api`, so the proxy cannot see
-  them), and `useRequireRole` in the portal layouts routes users by `/auth/me` (sign-in, forced
+  them), and `useRequirePortal` in the portal layouts routes users by `/auth/me` (sign-in, forced
   password change, or their own portal). Pages render client-side after that check.
 - **Data.** `src/lib/api.ts` sends same-origin requests with the CSRF header and refreshes an expired
   access token once. `useApi` keys queries by path segments, so invalidating `/admin/generations`

@@ -48,7 +48,7 @@ audit_logs ·· users (actor_user_id, no FK: the account may be deleted)
 | ---------------------- | ----------------------------------------------- | ------------------------------------------------------- |
 | id                     | uuid PK                                         |                                                         |
 | username               | citext UNIQUE NOT NULL                          | admins: chosen login; students: normalized student ID   |
-| role                   | enum `"UserRole"` (ADMIN, STUDENT)              |                                                         |
+| role                   | enum `"UserRole"` (ADMIN, STUDENT, STAFF)       |                                                         |
 | status                 | enum `"UserStatus"` (PENDING, ACTIVE, DISABLED) | PENDING = provisioned, no credentials issued            |
 | password_hash          | text NOT NULL                                   | Argon2id PHC string; random unusable hash while PENDING |
 | must_change_password   | boolean NOT NULL default false                  |                                                         |
@@ -59,6 +59,27 @@ audit_logs ·· users (actor_user_id, no FK: the account may be deleted)
 | last_login_at          | timestamptz NULL                                |                                                         |
 | display_name           | text NULL                                       | admins                                                  |
 | created_at, updated_at | timestamptz                                     |                                                         |
+
+`role` says what kind of account it is, not what it may do: a staff account (`ADMIN` before the
+roles, `STAFF` since) gets its rights from `user_roles` only.
+
+### permission_sets, permission_set_items, roles, user_roles (migration `20261224090100_roles_permissions`)
+
+- `permission_sets`: `code` PK, `description`. `ADMIN`, `ACADEMIC`, `TRAINER` (empty), `STUDENT`.
+- `permission_set_items`: PK (`set_code` FK, `permission`). The names are `PERMISSIONS` in
+  `packages/shared/src/permissions.ts`; a test compares the two.
+- `roles`: `code` PK, `name`, `set_code` FK. `ADMIN`, `MANAGER`, `COORDINATOR` (these two share
+  `ACADEMIC`), `TRAINER`, `STUDENT`.
+- `user_roles`: `user_id` PK, FK users ON DELETE RESTRICT (one role per account; an account with a
+  role cannot be deleted), `role_code` FK, `assigned_by` (uuid, no FK; null = the migration or the
+  command line), `assigned_at`. The `user_roles_staff_only` trigger refuses a student account and
+  the role `STUDENT` (`SSRS:STAFF_ONLY`): students have no row, their role follows from
+  `users.role = 'STUDENT'`.
+
+The application role has SELECT only on the first three, and no DELETE on `user_roles`: what a role
+may do changes only by migration. `ssrs_grant_app_role()` keeps every earlier statement and adds these
+two revokes. The migration gave every `ADMIN` account the role `MANAGER` and wrote one
+`user.role.assigned` audit entry for each.
 
 ### auth_sessions
 
