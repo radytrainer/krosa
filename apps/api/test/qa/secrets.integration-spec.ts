@@ -67,16 +67,44 @@ describe('QA A-25: no hash or token in any response', () => {
       where: { title: 'Logic' },
     });
 
+    // A follow-up card with an edited comment, and a student sync job, for the follow-up routes.
+    const followup = `${V1}/admin/followup`;
+    const card = await h.admin
+      .post(`${followup}/cards`, { studentId: row.id, reason: 'Invented reason' })
+      .expect(201);
+    const comment = await h.admin
+      .post(`${followup}/cards/${card.body.id}/comments`, { body: 'first' })
+      .expect(201);
+    await h.admin.patch(`${followup}/comments/${comment.body.id}`, { body: 'second' }).expect(200);
+    const studentJob = await ctx.prisma.syncJob.create({
+      data: {
+        scope: 'SOURCE',
+        sourceId: source.id,
+        termId: h.termId,
+        requestedById: admin.id,
+        studentId: row.id,
+        studentChangeHash: 'a'.repeat(64),
+        status: 'FAILED',
+        finishedAt: new Date(),
+        failureCode: 'STUDENT_SHEET_CHANGED',
+      },
+    });
+
     // Routes whose query is required: called with a valid one.
     const queries: Record<string, string> = {
       '/api/v1/admin/sources/release': `?ids=${source.id}`,
       '/api/v1/admin/sync/plan': `?scope=GENERATION&generationId=${h.generationId}`,
       '/api/v1/admin/generations/:id/code-change': '?code=QANEWCODE',
+      '/api/v1/admin/followup/students': '?q=PNC2027',
       '/api/v1/admin/monitoring/subjects/summary': `?generationId=${h.generationId}&termNumber=1&subjectId=${offering.courseId}`,
       '/api/v1/admin/monitoring/subjects/students': `?generationId=${h.generationId}&termNumber=1&subjectId=${offering.courseId}`,
     };
     const fill = (path: string) =>
       path
+        .replace('boards/:generationId', `boards/${h.generationId}`)
+        .replace('cards/:id', `cards/${card.body.id}`)
+        .replace('comments/:id', `comments/${comment.body.id}`)
+        .replace('student-syncs/:jobId', `student-syncs/${studentJob.id}`)
         .replace('generations/:id', `generations/${h.generationId}`)
         .replace(':generationId/:termNumber', `${h.generationId}/1`)
         .replace('students/:id', `students/${row.id}`)

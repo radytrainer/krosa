@@ -80,12 +80,28 @@ describe('scripts/clear-data-keep-staff.sql', () => {
     const user = await owner.user.create({
       data: { username: 'TEST2099-001', role: 'STUDENT', passwordHash: 'x' },
     });
-    await owner.student.create({
+    const student = await owner.student.create({
       data: {
         studentCode: 'TEST2099-001',
         userId: user.id,
         generationId: generation.id,
         fullName: 'TEST STUDENT ONE',
+      },
+    });
+    // Follow-up: rows that point at a staff account, which stays.
+    const { id: staffId } = await owner.user.findFirstOrThrow({
+      where: { role: { not: 'STUDENT' } },
+    });
+    await owner.followupCard.create({
+      data: {
+        studentId: student.id,
+        reason: 'Invented reason',
+        createdBy: staffId,
+        tutorId: staffId,
+        events: { create: { type: 'ADDED', actorId: staffId } },
+        comments: {
+          create: { authorId: staffId, body: 'new', versions: { create: { body: 'old' } } },
+        },
       },
     });
     await owner.auditLog.create({ data: { action: 'test.seeded', actorType: 'SYSTEM' } });

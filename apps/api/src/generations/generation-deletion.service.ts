@@ -81,6 +81,9 @@ export class GenerationDeletionService {
         (SELECT count(*) FROM chat_link_codes WHERE generation_id = ${id}::uuid) AS "chatLinkCodes",
         (SELECT count(*) FROM chat_notifications WHERE generation_id = ${id}::uuid) AS notifications,
         (SELECT count(*) FROM transcript_exports WHERE generation_id = ${id}::uuid) AS "transcriptExports",
+        (SELECT count(*) FROM followup_cards WHERE student_id IN (SELECT id FROM st)) AS "followupCards",
+        (SELECT count(*) FROM followup_comments m JOIN followup_cards c ON c.id = m.card_id
+          WHERE c.student_id IN (SELECT id FROM st)) AS "followupComments",
         (EXISTS (SELECT 1 FROM j WHERE finished_at IS NULL)
           OR EXISTS (SELECT 1 FROM transcript_exports
                       WHERE generation_id = ${id}::uuid AND status IN ('QUEUED', 'RUNNING'))) AS busy`;

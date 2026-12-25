@@ -71,6 +71,8 @@ export interface GenerationDeletionCounts {
   chatLinkCodes: number;
   notifications: number;
   transcriptExports: number;
+  followupCards: number;
+  followupComments: number;
 }
 
 // GET /admin/generations/:id/deletion-preview
@@ -124,6 +126,8 @@ export type StudentDeletionReason =
   | 'NAME_EDITED'
   | 'SIGNED_IN'
   | 'PASSWORD_CHANGED'
+  /** The student has a follow-up card (decisions.md SF9). */
+  | 'HAS_FOLLOWUP_CARD'
   /** Data (marks, a comment, a term enrollment) in a term whose synced sheet was removed (`termNumber`). */
   | 'TERM_SHEET_REMOVED'
   /** Data in a term that has no connected sheet: never connected, or only PENDING (`termNumber`). */

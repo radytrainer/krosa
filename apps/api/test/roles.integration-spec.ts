@@ -150,10 +150,34 @@ const ROUTES: Record<string, Policy> = {
   'POST /admin/users/:id/reset-password': 'users.manage',
   'GET /admin/student-accounts': 'users.credentials.issue',
   'GET /admin/student-accounts/groups': 'users.credentials.issue',
+
+  'GET /admin/followup/boards': 'followup.read',
+  'GET /admin/followup/boards/:generationId': 'followup.read',
+  'GET /admin/followup/tutors': 'followup.tutor.assign',
+  'POST /admin/followup/cards': 'followup.create',
+  'GET /admin/followup/cards/:id': 'followup.read',
+  'PATCH /admin/followup/cards/:id': 'followup.edit',
+  'POST /admin/followup/cards/:id/move': 'followup.move',
+  'PUT /admin/followup/cards/:id/tutor': 'followup.tutor.assign',
+  'GET /admin/followup/cards/:id/events': 'followup.read',
+  'GET /admin/followup/cards/:id/comments': 'followup.read',
+  'POST /admin/followup/cards/:id/comments': 'followup.comment',
+  'PATCH /admin/followup/comments/:id': 'followup.comment',
+  'GET /admin/followup/comments/:id/versions': 'followup.read',
+  'GET /admin/followup/students': 'students.search',
+  'GET /admin/followup/students/:id': 'students.search',
+  'GET /admin/followup/students/:id/results': 'students.search',
+  'GET /admin/followup/student-syncs/:jobId': 'students.sync_one',
 };
 
 const ACADEMIC = [
   'audit.read',
+  'followup.comment',
+  'followup.create',
+  'followup.edit',
+  'followup.move',
+  'followup.read',
+  'followup.tutor.assign',
   'generations.delete',
   'generations.manage',
   'generations.read',
@@ -178,7 +202,14 @@ const ROLES = {
   ADMIN: ['audit.accounts.read', 'users.credentials.issue', 'users.manage'],
   MANAGER: ACADEMIC,
   COORDINATOR: ACADEMIC,
-  TRAINER: [],
+  TRAINER: [
+    'followup.comment',
+    'followup.create',
+    'followup.edit',
+    'followup.read',
+    'students.search',
+    'students.sync_one',
+  ],
   STUDENT: ['results.own.read'],
 } as const satisfies Record<string, readonly Permission[]>;
 
@@ -288,6 +319,18 @@ describe('roles and permissions', () => {
         expect(me.role).toEqual({ code: role, name: role[0] + role.slice(1).toLowerCase() });
       else expect(me.role).toBeNull();
     });
+  });
+
+  it('gives a Trainer no route outside follow-up, but for the sync of one student', () => {
+    const holds: readonly string[] = ROLES.TRAINER;
+    const reached = Object.entries(ROUTES)
+      .filter(([, policy]) => asList(policy).some((p) => holds.includes(p)))
+      .map(([route]) => route)
+      .filter((route) => !route.includes(' /admin/followup/'));
+    expect(reached).toEqual([
+      'POST /admin/students/:id/terms/:termId/sync-preview',
+      'POST /admin/students/:id/terms/:termId/sync',
+    ]);
   });
 
   it('refuses everything but the public routes without a session, and with the API key', async () => {

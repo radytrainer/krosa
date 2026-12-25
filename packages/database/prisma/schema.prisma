@@ -83,6 +83,12 @@ model User {
   gradeScalesConfirmed GradeScale[]
   termIssuesResolved   StudentTermIssue[]
   staffRole            UserRoleAssignment?
+  followupTutorOf      FollowupCard[]            @relation("FollowupTutor")
+  followupCardsAdded   FollowupCard[]            @relation("FollowupCreatedBy")
+  followupComments     FollowupComment[]
+  followupEvents       FollowupCardEvent[]       @relation("FollowupEventActor")
+  followupOldTutorIn   FollowupCardEvent[]       @relation("FollowupEventOldTutor")
+  followupNewTutorIn   FollowupCardEvent[]       @relation("FollowupEventNewTutor")
 
   @@index([role, status])
   @@map("users")
@@ -646,6 +652,7 @@ model Student {
   terms             StudentTerm[]
   termIssues        StudentTermIssue[]
   syncJobs          SyncJob[]
+  followupCard      FollowupCard?
 
   /// Target of the composite FK keeping a student term in the student's generation.
   @@unique([id, generationId])
@@ -1275,4 +1282,94 @@ model TranscriptExport {
   @@index([generationId, queuedAt(sort: Desc)])
   @@index([status])
   @@map("transcript_exports")
+}
+
+enum FollowupCardStatus {
+  OPEN
+  MOVED_OUT
+}
+
+enum FollowupEventType {
+  ADDED
+  REASON_CHANGED
+  MOVED_OUT
+  MOVED_BACK
+  TUTOR_CHANGED
+}
+
+/// Student Follow-up (docs/plan-student-followup.md): one card per student, for ever. The board is
+/// the student's generation and the column is their class, so neither is stored. Never deleted,
+/// except with an archived generation (ssrs_delete_generation).
+model FollowupCard {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  studentId String             @unique @map("student_id") @db.Uuid
+  status    FollowupCardStatus @default(OPEN)
+  /// Plain text, 1-1000 characters (CHECK in the migration). Sensitive: never in logs or audit.
+  reason    String
+  /// A Trainer when assigned; may be disabled or have another role since ("needs a new tutor").
+  tutorId   String?            @map("tutor_id") @db.Uuid
+  createdBy String             @map("created_by") @db.Uuid
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student  Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  tutor    User?               @relation("FollowupTutor", fields: [tutorId], references: [id], onDelete: Restrict)
+  creator  User                @relation("FollowupCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  comments FollowupComment[]
+  events   FollowupCardEvent[]
+
+  @@index([tutorId])
+  @@map("followup_cards")
+}
+
+/// Markdown, checked against the allowed subset before it is stored. Never deleted.
+model FollowupComment {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  cardId    String    @map("card_id") @db.Uuid
+  authorId  String    @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+
+  card     FollowupCard             @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  author   User                     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  versions FollowupCommentVersion[]
+
+  @@index([cardId, createdAt])
+  @@map("followup_comments")
+}
+
+/// The text a comment had before each edit. Append-only (grants).
+model FollowupCommentVersion {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  commentId  String   @map("comment_id") @db.Uuid
+  body       String
+  replacedAt DateTime @default(now()) @map("replaced_at") @db.Timestamptz(3)
+
+  comment FollowupComment @relation(fields: [commentId], references: [id], onDelete: Restrict)
+
+  @@index([commentId, replacedAt])
+  @@map("followup_comment_versions")
+}
+
+/// Card history. Append-only (grants).
+model FollowupCardEvent {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  cardId     String            @map("card_id") @db.Uuid
+  type       FollowupEventType
+  actorId    String            @map("actor_id") @db.Uuid
+  /// REASON_CHANGED only.
+  oldReason  String?           @map("old_reason")
+  /// TUTOR_CHANGED only; null: no tutor.
+  oldTutorId String?           @map("old_tutor_id") @db.Uuid
+  newTutorId String?           @map("new_tutor_id") @db.Uuid
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card     FollowupCard @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  actor    User         @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  oldTutor User?        @relation("FollowupEventOldTutor", fields: [oldTutorId], references: [id], onDelete: Restrict)
+  newTutor User?        @relation("FollowupEventNewTutor", fields: [newTutorId], references: [id], onDelete: Restrict)
+
+  @@index([cardId, createdAt])
+  @@map("followup_card_events")
 }

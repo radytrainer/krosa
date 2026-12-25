@@ -7,6 +7,7 @@ import { buildLoggerParams } from './common/logger.js';
 import type { ApiEnv } from './config/env.js';
 import { EnvModule } from './config/env.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
+import { FollowupCardsModule } from './followup-cards/followup-cards.module.js';
 import { GenerationsModule } from './generations/generations.module.js';
 import { GroupChatModule } from './group-chat/group-chat.module.js';
 import { TranscriptsModule } from './transcripts/transcripts.module.js';
@@ -48,6 +49,7 @@ export class AppModule {
         MonitoringModule,
         TranscriptsModule,
         IntegrationModule,
+        FollowupCardsModule,
       ],
     };
   }

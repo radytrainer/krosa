@@ -28,22 +28,23 @@ export interface ReplacementCounts {
   enrollments: number;
   termEnrollments: number;
   accounts: number;
-  /** Accounts the rule would delete but never deletes: used, or name corrected (RP10). */
+  /** Accounts the rule would delete but never deletes: used, name corrected or followed up (RP10). */
   accountsProtected: number;
 }
 
-export type ProtectedReason = 'LOGGED_IN' | 'NAME_EDITED';
+export type ProtectedReason = 'LOGGED_IN' | 'NAME_EDITED' | 'FOLLOWUP_CARD';
 
 /** Why an account is never deleted by a replacement (RP10); null: not protected. */
 export function protectedReason(s: {
   nameEditedAt: Date | null;
   user: { status: string; passwordChangedAt: Date | null; lastLoginAt: Date | null };
+  followupCard: { id: string } | null;
 }): ProtectedReason | null {
   if (s.nameEditedAt) return 'NAME_EDITED';
   if (s.user.status !== 'PENDING' || s.user.passwordChangedAt || s.user.lastLoginAt) {
     return 'LOGGED_IN';
   }
-  return null;
+  return s.followupCard ? 'FOLLOWUP_CARD' : null;
 }
 
 export interface DeletedSubject {
@@ -147,6 +148,24 @@ async function fedOffering(db: Db, termId: string, tab: ConfirmedTab): Promise<s
 const byCount = (rows: { offeringId: string; _count: number }[]) =>
   new Map(rows.map((r) => [r.offeringId, r._count]));
 
+/**
+ * Locks every student a replacement of the term could delete, before the sync computes the set. A
+ * follow-up card added meanwhile waits for the sync (its foreign key needs the student row), or
+ * was committed first and protects the student.
+ */
+export async function lockReplacementCandidates(
+  tx: Prisma.TransactionClient,
+  source: { termId: string; generationId: string },
+): Promise<void> {
+  await tx.$queryRaw`
+    SELECT s.id FROM students s
+     WHERE s.generation_id = ${source.generationId}::uuid
+       AND s.provisioned_source_id IN (
+             SELECT id FROM google_sheet_sources WHERE term_id = ${source.termId}::uuid)
+     ORDER BY s.id
+       FOR UPDATE`;
+}
+
 /** The deletion set of a replacement. Reads only; the same for a preview and a sync. */
 export async function computeReplacement(
   db: Db,
@@ -229,6 +248,7 @@ export async function computeReplacement(
       lastName: true,
       nameEditedAt: true,
       user: { select: { status: true, passwordChangedAt: true, lastLoginAt: true } },
+      followupCard: { select: { id: true } },
     },
     orderBy: { studentCode: 'asc' },
   });
@@ -236,8 +256,9 @@ export async function computeReplacement(
     const listed = roster.get(s.studentCode);
     return !listed || compareNames(listed, s) === 'DIFFERENT';
   });
-  // Never deleted (RP10): an account that was used, or whose name an admin corrected. Under
-  // another name in the new sheet it is skipped by the name check; its term data still goes.
+  // Never deleted (RP10): an account that was used, whose name an admin corrected, or with a
+  // follow-up card. Under another name in the new sheet it is skipped by the name check; its term
+  // data still goes.
   const protectedAccounts = unlisted.flatMap((s) => {
     const reason = protectedReason(s);
     return reason

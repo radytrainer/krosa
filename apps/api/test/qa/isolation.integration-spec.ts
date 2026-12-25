@@ -74,16 +74,17 @@ describe('QA B: authorization and data isolation', () => {
     // since 2026-12-08 (sync-preview, sync) = 87 admin, 101 in all. Follow-up integration 4 since
     // 2026-12-11 (search, get one, sync generation, sync one; all GET, API key only, none public;
     // the bot login of the first design is gone) = 105 in all. Roles 7 since 2026-12-24 (users 5,
-    // student-accounts 2) = 94 admin, 112 in all.
+    // student-accounts 2) = 94 admin, 112 in all. Follow-up boards 17 since 2026-12-25 (boards 2,
+    // tutors 1, cards 6, comments 4, students 3, student-syncs 1) = 111 admin, 129 in all.
     const MONITORING_ROUTES = [
       '/api/v1/admin/monitoring/generations',
       '/api/v1/admin/monitoring/terms/:generationId/:termNumber/subjects',
       '/api/v1/admin/monitoring/subjects/summary',
       '/api/v1/admin/monitoring/subjects/students',
     ];
-    it('sanity: the live route list matches the documented 112 routes', () => {
+    it('sanity: the live route list matches the documented 129 routes', () => {
       const routes = liveRoutes(ctx);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(94);
+      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(111);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
       const integration = routes.filter((r) => r.path.startsWith('/api/v1/integration'));
       expect(integration.map((r) => `${r.method} ${r.path}`).toSorted()).toEqual([
@@ -92,7 +93,7 @@ describe('QA B: authorization and data isolation', () => {
         'get /api/v1/integration/students/:studentId',
         'get /api/v1/integration/students/:studentId/sync',
       ]);
-      expect(routes).toHaveLength(112);
+      expect(routes).toHaveLength(129);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);

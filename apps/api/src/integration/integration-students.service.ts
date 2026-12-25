@@ -4,6 +4,7 @@ import { normalizeStudentId } from '@ssrs/shared';
 import { latestStudentTerms, type LatestStudentTerm } from '@ssrs/sync';
 import { PrismaService } from '../infra/prisma.service.js';
 import { ResultsService } from '../results/results.service.js';
+import { searchActiveStudents } from '../students/student-search.js';
 import type {
   IntegrationStudent,
   IntegrationStudentWithMarks,
@@ -57,11 +58,6 @@ function toSyncStudent(
   return { ...toIntegrationStudent(s, latest), studyStatus: s.studyStatus };
 }
 
-/** `%`, `_` and `\` are literal in the search text. */
-export function likePattern(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
-
 /** The opaque sync cursor: base64url of the last student ID of the page. */
 export function encodeSyncCursor(studentCode: string): string {
   return Buffer.from(studentCode, 'utf8').toString('base64url');
@@ -107,23 +103,18 @@ export class IntegrationStudentsService {
   async search(generationCode: string, q: string, limit: number): Promise<IntegrationStudent[]> {
     const generation = await this.generation(generationCode);
     if (!generation) throw generationNotFound();
-    const pattern = likePattern(q);
-    // By generation first (generation_id index); no trigram index is needed for one generation.
-    const hits = await this.prisma.client.$queryRaw<{ id: string }[]>`
-      SELECT s.id
-        FROM students s
-       WHERE s.generation_id = ${generation.id}::uuid
-         AND s.study_status = 'ACTIVE'
-         AND (s.student_code ILIKE ${pattern} ESCAPE '\\' OR s.full_name ILIKE ${pattern} ESCAPE '\\')
-       ORDER BY (upper(s.student_code) = upper(${q})) DESC, s.student_code
-       LIMIT ${limit}`;
-    if (hits.length === 0) return [];
+    const ids = await searchActiveStudents(this.prisma.client, {
+      q,
+      limit,
+      generationId: generation.id,
+    });
+    if (ids.length === 0) return [];
     const rows = await this.prisma.client.student.findMany({
-      where: { id: { in: hits.map((h) => h.id) } },
+      where: { id: { in: ids } },
       select: STUDENT_SELECT,
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const ordered = hits.flatMap((h) => byId.get(h.id) ?? []);
+    const ordered = ids.flatMap((id) => byId.get(id) ?? []);
     return this.withLatest(ordered, toIntegrationStudent);
   }
 

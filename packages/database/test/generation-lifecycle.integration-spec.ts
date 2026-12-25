@@ -156,6 +156,20 @@ async function seedGeneration(code: string, n: number): Promise<Gen> {
   };
 }
 
+/** A follow-up card with one history row and one edited comment. */
+const addCard = (studentId: string) =>
+  app.followupCard.create({
+    data: {
+      studentId,
+      reason: 'Invented reason',
+      createdBy: adminId,
+      events: { create: { type: 'ADDED', actorId: adminId } },
+      comments: {
+        create: { authorId: adminId, body: 'new', versions: { create: { body: 'old' } } },
+      },
+    },
+  });
+
 /** Every row of the tables a generation deletion touches, as JSON text, for one generation. */
 async function snapshot(generationId: string): Promise<string> {
   const rows = await owner.$queryRaw<{ t: string }[]>`
@@ -172,6 +186,10 @@ async function snapshot(generationId: string): Promise<string> {
       'sources', (SELECT json_agg(x ORDER BY id) FROM google_sheet_sources x WHERE generation_id = ${generationId}::uuid),
       'jobs', (SELECT json_agg(x ORDER BY id) FROM sync_jobs x WHERE generation_id = ${generationId}::uuid),
       'termPrograms', (SELECT json_agg(x ORDER BY x.term_id, x.program_id) FROM term_programs x JOIN terms t ON t.id = x.term_id WHERE t.generation_id = ${generationId}::uuid),
+      'cards', (SELECT json_agg(c ORDER BY c.id) FROM followup_cards c JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
+      'comments', (SELECT json_agg(m ORDER BY m.id) FROM followup_comments m JOIN followup_cards c ON c.id = m.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
+      'commentVersions', (SELECT json_agg(v ORDER BY v.id) FROM followup_comment_versions v JOIN followup_comments m ON m.id = v.comment_id JOIN followup_cards c ON c.id = m.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
+      'cardEvents', (SELECT json_agg(e ORDER BY e.id) FROM followup_card_events e JOIN followup_cards c ON c.id = e.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
       'bands', (SELECT json_agg(b ORDER BY b.id) FROM grade_bands b JOIN grade_scales s ON s.id = b.scale_id WHERE s.generation_id = ${generationId}::uuid)
     )::text AS t`;
   return rows[0]!.t;
@@ -340,6 +358,8 @@ describe('ssrs_delete_generation', () => {
   });
 
   it('deletes everything of an archived generation and nothing of another', async () => {
+    await addCard(a.studentId);
+    await addCard(b.studentId);
     const before = await snapshot(b.id);
     await app.generation.update({ where: { id: a.id }, data: { status: 'ARCHIVED' } });
 
@@ -364,6 +384,8 @@ describe('ssrs_delete_generation', () => {
       gradeScales: 1,
       chatLinkCodes: 1,
       transcriptExports: 1,
+      followupCards: 1,
+      followupComments: 1,
     });
     expect(r.counts['termPrograms']).toBeGreaterThan(0);
     expect(r.sessionIds).toHaveLength(1);
@@ -415,6 +437,14 @@ describe('ssrs_delete_student', () => {
     const audit = await app.auditLog.findFirstOrThrow({ where: { action: 'student.deleted' } });
     expect(audit.metadata).toMatchObject({ studentCode: 'GENA-0001', generationId: a.id });
     expect(JSON.stringify(audit.metadata)).not.toContain('Example Student');
+  });
+
+  it('refuses a student with a follow-up card', async () => {
+    expect(await block()).toBeNull();
+    await addCard(a.studentId);
+    expect(await block()).toBe('HAS_FOLLOWUP_CARD');
+    expect(await codeOf(deleteStudent(app, a.studentId))).toBe('HAS_FOLLOWUP_CARD');
+    expect(await app.student.count({ where: { id: a.studentId } })).toBe(1);
   });
 
   it('falls back to the last sync of a sheet with no recorded roster (student_terms)', async () => {

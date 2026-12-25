@@ -29,6 +29,7 @@ import { archiveSubjects, compareSheet, sameRemovals, type RemovedSubject } from
 import {
   applyReplacement,
   computeReplacement,
+  lockReplacementCandidates,
   deleteUnfedSubjects,
   replacedSource,
   type ReplacementSet,
@@ -731,6 +732,7 @@ async function execute(
         await lockRoster(tx);
         await verifyRoster?.(tx);
         if (replacement && old) {
+          await lockReplacementCandidates(tx, source);
           // Recomputed under the roster lock: anything else to delete stops the whole sync.
           const again = await computeReplacement(tx, {
             source,

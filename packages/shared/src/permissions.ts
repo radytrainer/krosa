@@ -25,6 +25,12 @@ export const PERMISSIONS = [
   'transcripts.manage',
   'notices.manage',
   'audit.read',
+  'followup.read',
+  'followup.create',
+  'followup.edit',
+  'followup.comment',
+  'followup.move',
+  'followup.tutor.assign',
   'results.own.read',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
