@@ -20,6 +20,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Match only the exact path (for portal home links). */
   exact?: boolean;
+  /** Listed only for someone who may not open this other page. */
+  insteadOf?: string;
 }
 
 /** Per-browser preference; storage can be unavailable (private mode), so failures are ignored. */
@@ -54,10 +56,17 @@ const collapsedStore = {
   },
 };
 
-function isCurrent(pathname: string, item: NavItem): boolean {
+function matches(pathname: string, item: NavItem): boolean {
   return item.exact
     ? pathname === item.href
     : pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+/** The item of this page: the longest match, as one item's path can lie under another's. */
+function currentItem(pathname: string, items: NavItem[]): NavItem | undefined {
+  return items
+    .filter((item) => matches(pathname, item))
+    .sort((a, b) => b.href.length - a.href.length)[0];
 }
 
 /** Shows `label` beside the control while the sidebar is collapsed to icons. */
@@ -90,10 +99,11 @@ function NavLinks({
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
+  const currentHref = currentItem(pathname, items)?.href;
   return (
     <ul className="space-y-1">
       {items.map((item) => {
-        const current = isCurrent(pathname, item);
+        const current = item.href === currentHref;
         return (
           <li key={item.href}>
             <RailTooltip label={item.label} enabled={collapsed}>
@@ -221,7 +231,9 @@ function Shell({ portal, subtitle, nav, footerNav, children }: AppShellProps) {
   const detail =
     me.student?.studentCode ??
     (portal === 'staff' ? (me.role?.name ?? 'No role yet') : me.username);
-  const items = nav.filter((item) => canOpen(me, item.href));
+  const items = nav.filter(
+    (item) => canOpen(me, item.href) && !(item.insteadOf && canOpen(me, item.insteadOf)),
+  );
 
   const toggle = () => collapsedStore.set(!collapsed);
 

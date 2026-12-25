@@ -60,6 +60,8 @@ const LABELS: [keyof GenerationDeletionCounts, string][] = [
   ['chatLinkCodes', 'Telegram link codes'],
   ['notifications', 'Telegram notices'],
   ['transcriptExports', 'Transcript exports'],
+  ['followupCards', 'Follow-up cards'],
+  ['followupComments', 'Follow-up comments'],
 ];
 
 type FieldErrorKey = 'confirmCode' | 'password' | 'form';

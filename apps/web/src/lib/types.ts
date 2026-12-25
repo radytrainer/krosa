@@ -288,7 +288,7 @@ export type ReplacementCounts = {
   enrollments: number;
   termEnrollments: number;
   accounts: number;
-  /** Accounts the deletion would take but keeps (logged in, or name edited by an admin). */
+  /** Accounts the deletion would take but keeps (logged in, name edited by an admin, or with a follow-up card). */
   accountsProtected?: number;
 };
 
@@ -316,7 +316,7 @@ export interface Replacement {
     accountsProtected?: {
       studentCode: string;
       fullName: string;
-      reason: 'LOGGED_IN' | 'NAME_EDITED';
+      reason: 'LOGGED_IN' | 'NAME_EDITED' | 'FOLLOWUP_CARD';
     }[];
   };
   counts: ReplacementCounts;

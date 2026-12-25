@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { tooManyAttemptsMessage } from '@/components/admin/deletion-counts';
 import { PagedTable, type PagedColumn } from '@/components/admin/paged-issues';
+import { Can, useCan } from '@/components/app/can';
 import { Spinner, TaskStatus } from '@/components/app/loading';
 import { errorMessage } from '@/components/app/states';
 import { SyncStatusPill, isActiveJob } from '@/components/app/status';
@@ -333,11 +334,15 @@ function wait(ms: number): Promise<void> {
 }
 
 /** "Term 2 · Class D · SNAC" for the dialog title area. */
-function termLine(term: Term, current: StudentTerm | undefined): string {
+function termLine(term: Pick<Term, 'name'>, current: StudentTerm | undefined): string {
   return current
     ? `${term.name} · Class ${current.className} · ${current.program.code}`
     : term.name;
 }
+
+/** What this dialog reads of a job. A Trainer's route leaves out the optional part. */
+type FollowedJob = Pick<SyncJob, 'id' | 'status' | 'failureCode'> &
+  Partial<Pick<SyncJob, 'errorCount' | 'warningCount' | 'failureMessage'>>;
 
 /**
  * "Sync this student" for one term: preview the marks and comments the term's active sheet would
@@ -350,9 +355,9 @@ export function StudentSyncButton({
   current,
   disabledReason,
 }: {
-  student: Student;
-  term: Term;
-  current: StudentTerm | undefined;
+  student: Pick<Student, 'id' | 'studentCode'>;
+  term: Pick<Term, 'id' | 'name'>;
+  current?: StudentTerm | undefined;
   /** Shown under the button, which is then disabled. Null when the sync is allowed. */
   disabledReason: string | null;
 }) {
@@ -367,15 +372,20 @@ export function StudentSyncButton({
     };
   }, []);
 
+  const jobs = useCan('sync.read') ? '/admin/sync' : '/admin/followup/student-syncs';
   const base = `/admin/students/${student.id}/terms/${term.id}`;
   const preview = useMutation<StudentSyncPreview, Error, void>({
     mutationFn: () => apiFetch<StudentSyncPreview>(`${base}/sync-preview`, { method: 'POST' }),
   });
-  const sync = useMutation<SyncJob, Error, { changeHash: string; onJob(job: SyncJob): void }>({
+  const sync = useMutation<
+    FollowedJob,
+    Error,
+    { changeHash: string; onJob(job: FollowedJob): void }
+  >({
     mutationFn: async ({ changeHash, onJob }) => {
       const { jobId } = await apiFetch<{ jobId: string }>(`${base}/sync`, json({ changeHash }));
       for (;;) {
-        const job = await apiFetch<SyncJob>(`/admin/sync/${jobId}`);
+        const job = await apiFetch<FollowedJob>(`${jobs}/${jobId}`);
         onJob(job);
         if (!isActiveJob(job.status)) return job;
         await wait(POLL_MS);
@@ -386,6 +396,7 @@ export function StudentSyncButton({
       await Promise.all(
         [
           `/admin/students/${student.id}`,
+          `/admin/followup/students/${student.id}`,
           `/admin/sources`,
           '/admin/sync',
           '/admin/term-workbooks',
@@ -406,7 +417,7 @@ export function StudentSyncButton({
     },
   });
   /** The job's last known state while it runs. */
-  const [followed, setFollowed] = useState<SyncJob | null>(null);
+  const [followed, setFollowed] = useState<FollowedJob | null>(null);
 
   const runPreview = () => {
     sync.reset();
@@ -541,19 +552,23 @@ export function StudentSyncButton({
               <AlertDescription>
                 <p>
                   {job.status === 'SUCCEEDED_WITH_ERRORS'
-                    ? `${plural(job.errorCount, 'error')} and ${plural(job.warningCount, 'warning')}.`
+                    ? job.errorCount === undefined || job.warningCount === undefined
+                      ? 'Some rows of the sheet have problems and were not imported.'
+                      : `${plural(job.errorCount, 'error')} and ${plural(job.warningCount, 'warning')}.`
                     : job.failureCode
                       ? (refusalText(job.failureCode) ??
                         job.failureMessage ??
                         humanize(job.failureCode))
                       : (job.failureMessage ?? humanize(job.status))}
                 </p>
-                <Link
-                  href={`/admin/sync/${job.id}`}
-                  className="mt-1 inline-block font-medium underline underline-offset-4"
-                >
-                  View the sync job
-                </Link>
+                <Can permission="sync.read">
+                  <Link
+                    href={`/admin/sync/${job.id}`}
+                    className="mt-1 inline-block font-medium underline underline-offset-4"
+                  >
+                    View the sync job
+                  </Link>
+                </Can>
               </AlertDescription>
             </Alert>
           ) : null}

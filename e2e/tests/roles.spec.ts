@@ -105,7 +105,13 @@ test('1. the Admin has account pages only; a typed academic address goes back', 
   await expect(admin.getByRole('heading', { name: 'Staff accounts' })).toBeVisible();
   await expect(menu(admin)).toHaveText(['Staff accounts', 'Student accounts', 'Audit log']);
 
-  for (const path of ['/admin/generations', '/admin', '/admin/students', '/admin/sync']) {
+  for (const path of [
+    '/admin/generations',
+    '/admin',
+    '/admin/students',
+    '/admin/sync',
+    '/admin/followup',
+  ]) {
     await admin.goto(path);
     await expect(admin, path).toHaveURL(/\/admin\/users$/);
     await expect(admin.getByRole('heading', { name: 'Staff accounts' })).toBeVisible();
@@ -151,6 +157,7 @@ test('3. a new coordinator changes the password and gets the academic menu', asy
     'Dashboard',
     'Generations',
     'Students',
+    'Follow-up',
     'Subject monitoring',
     'Sync center',
     'Transcript settings',
@@ -177,18 +184,21 @@ test('4. a username already used is refused in plain words', async () => {
   await expect(form).toHaveCount(0);
 });
 
-test('5. a trainer sees only the Account page', async () => {
+test('5. a trainer lands on Follow-up and sees no academic page', async () => {
   const temporary = await createAccount(TRAINER);
   const api = watchApi(trainer);
   await firstSignIn(trainer, TRAINER.username, temporary);
-  await expect(trainer).toHaveURL(/\/admin\/account$/);
-  await expect(trainer.getByText('Your role has no pages yet')).toBeVisible();
-  await expect(menu(trainer)).toHaveCount(0);
+  await expect(trainer).toHaveURL(/\/admin\/followup$/);
+  await expect(trainer.getByRole('heading', { name: 'Follow-up', level: 1 })).toBeVisible();
+  await expect(menu(trainer)).toHaveText(['Follow-up', 'Find a student']);
   for (const path of ['/admin', '/admin/students', '/admin/users', '/student']) {
     await trainer.goto(path);
-    await expect(trainer, path).toHaveURL(/\/admin\/account$/);
+    await expect(trainer, path).toHaveURL(/\/admin\/followup$/);
   }
-  expect(api.paths).toEqual([]);
+  await menu(trainer).filter({ hasText: 'Find a student' }).click();
+  await expect(trainer.getByRole('heading', { name: 'Find a student' })).toBeVisible();
+  await settled(trainer);
+  expect(api.paths.filter((p) => !p.startsWith('/admin/followup/'))).toEqual([]);
   expect(api.refused).toEqual([]);
 });
 

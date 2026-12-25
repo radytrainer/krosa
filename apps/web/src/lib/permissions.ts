@@ -47,6 +47,9 @@ const STAFF_PAGES: readonly PageRule[] = [
   { path: '/admin/sources', all: ['generations.read', 'sheets.read'] },
   { path: '/admin/students', exact: true, all: ['students.read', 'generations.read'] },
   { path: '/admin/students', all: ['students.read', 'generations.read', 'sheets.read'] },
+  { path: '/admin/followup/cards', all: ['followup.read', 'students.search'] },
+  { path: '/admin/followup/students', all: ['students.search'] },
+  { path: '/admin/followup', all: ['followup.read'] },
   { path: '/admin/monitoring', all: ['monitoring.read'] },
   { path: '/admin/sync', all: ['sync.read', 'generations.read', 'sheets.read'] },
   { path: '/admin/transcript-settings', all: ['transcripts.read'] },
@@ -57,7 +60,7 @@ function allows(me: Who, rule: PageRule): boolean {
   return canAll(me, rule.all ?? []) && (!rule.any || rule.any.some((p) => can(me, p)));
 }
 
-/** May this user open this path (no query)? Exact rules are listed before their subtree. */
+/** May this user open this path (no query)? The first matching rule counts, so the narrower one is listed first. */
 export function canOpen(me: Who, pathname: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (portalOf(me) === 'student') return path === '/student' || path.startsWith('/student/');
@@ -76,7 +79,10 @@ export function hasAnyPage(me: Who): boolean {
 export function homeFor(me: Who & Pick<Me, 'mustChangePassword'>): string {
   if (me.mustChangePassword) return '/change-password';
   if (portalOf(me) === 'student') return '/student';
-  return ['/admin', '/admin/users'].find((path) => canOpen(me, path)) ?? '/admin/account';
+  return (
+    ['/admin', '/admin/users', '/admin/followup'].find((path) => canOpen(me, path)) ??
+    '/admin/account'
+  );
 }
 
 /** After signing in: `next` (an internal path) if this user may open it, else their home. */

@@ -363,6 +363,10 @@ const headers = (page: Page) =>
     .filter({ has: page.getByRole('button', { name: /^Sort by / }) });
 const rows = (page: Page) => page.getByRole('table').last().locator('tbody tr');
 
+/** The rows of the new order are in: until then the table keeps the old ones, marked busy. */
+const sorted = (page: Page) =>
+  expect(page.locator('[aria-busy=true]').filter({ has: page.getByRole('table') })).toHaveCount(0);
+
 async function column(page: Page, index: number): Promise<string[]> {
   return rows(page).evaluateAll<string[], number>(
     (trs, i) =>
@@ -436,6 +440,7 @@ for (const s of SORTS) {
       await expect(th).toHaveAttribute('aria-sort', /ascending|descending/);
     }
     await expect(th).toHaveAttribute('aria-sort', 'ascending');
+    await sorted(admin);
     await expect(rows(admin)).toHaveCount(4);
     const asc = await column(admin, s.col);
     if (s.numeric) {
@@ -447,6 +452,7 @@ for (const s of SORTS) {
     await sortButton(admin, s.label).click();
     await expect(th).toHaveAttribute('aria-sort', 'descending');
     await expect(admin).toHaveURL(/order=desc/);
+    await sorted(admin);
     await expect
       .poll(async () => (await column(admin, s.col)).join('|'))
       .not.toBe(s.numeric || s.col <= 1 ? asc.join('|') : '__never__');
