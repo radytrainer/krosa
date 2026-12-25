@@ -167,6 +167,7 @@ lockout (§2) still protects accounts. Responses: 429 `RATE_LIMITED` with `Retry
 | `/auth/login`                                              | 10/min per IP, 5/min per identifier | `AuthService`                                               |
 | `/auth/refresh`                                            | 30/min per IP                       | `@Throttle` (IP guard)                                      |
 | `/auth/change-password`                                    | 5/min per user                      | `AuthService`                                               |
+| Follow-up comments: add + edit (shared)                    | 30/min per user                     | `@Throttle` (user guard)                                    |
 | Credential issuance + resets (shared budget)               | 20/min per admin                    | `@Throttle` (user guard, after authentication)              |
 | `POST /admin/sync` + `POST /admin/sync/:id/retry` (shared) | 10/min per admin                    | `SyncService`                                               |
 
@@ -227,6 +228,19 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
   token in Redis until shortly before it expires. Queue jobs carry student IDs and scores, never
   names; names are read at send time and sent only to Follow-up. The password, their token and
   names are never logged. Finished jobs leave Redis after a day, failed ones after a week.
+
+## 8c. Follow-up cards (decisions.md FC1–FC10)
+
+Notes about behaviour and personal problems: the most sensitive text in the system.
+
+- Only roles with `followup.read` (Manager, Coordinator, Trainer) read cards; all of them may read
+  every card. The Admin, students and the integration get no card data, count or hint.
+- Reads and changes are audited with IDs only (FC7). Opening a board is not recorded.
+- Reasons and comments never reach logs, audit rows, URLs or the browser cache. Search text is in the
+  API request (`?q=`), redacted in the API log and dropped by Caddy; page addresses never hold it.
+- Adding and editing comments share 30 a minute per person.
+- Comment Markdown is limited to an allowlist on the server and sanitized again in the browser.
+- The application role cannot delete cards or comments, or rewrite their history.
 
 ## 9. Data protection & retention
 

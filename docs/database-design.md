@@ -522,6 +522,25 @@ The new tables get the app role's access through the default privileges. The mig
 redefines `ssrs_grant_app_role()` with one more line, `REVOKE DELETE ON transcript_settings`, so
 the revoke survives a re-grant after a restore.
 
+### Follow-up cards (migration `20261225090000_followup`)
+
+Decisions FC1–FC10. Enums `FollowupCardStatus` (OPEN, MOVED_OUT), `FollowupEventType` (ADDED,
+REASON_CHANGED, MOVED_OUT, MOVED_BACK, TUTOR_CHANGED). Every foreign key is RESTRICT.
+
+- `followup_cards`: `student_id` (unique: one card per student), `status`, `reason` (CHECK 1–1,000),
+  `tutor_id` NULL, `created_by`, `created_at`, `updated_at`.
+- `followup_comments`: `card_id`, `author_id`, `body` (Markdown, CHECK 1–10,000), `created_at`,
+  `edited_at` NULL.
+- `followup_comment_versions`: `comment_id`, `body` (the text before an edit), `replaced_at`.
+- `followup_card_events`: `card_id`, `type`, `actor_id`, `old_reason`, `old_tutor_id`,
+  `new_tutor_id`, `created_at`; a CHECK ties the optional columns to their type.
+
+The app role cannot delete cards or comments, nor update or delete versions and events. The migration
+also redefines `ssrs_grant_app_role()`, `ssrs_student_deletion_block` (`HAS_FOLLOWUP_CARD`) and
+`ssrs_delete_generation` (deletes and counts cards and comments), and fills the permission sets.
+Way back: `prisma/reverts/20261225090000_followup.sql` deletes every card and refuses to run while
+there are any, unless confirmed; to undo a deployment, redeploy the previous version instead.
+
 ## Generation lifecycle (migration `20261204120000_generation_lifecycle`)
 
 **Graduated** is never stored: a generation with `status = ACTIVE` and `end_date` before today in

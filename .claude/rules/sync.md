@@ -48,7 +48,7 @@ Full rules for teachers and admins: `docs/google-sheets-template.md` §2–§3. 
   term assignments stay for students still listed. Accounts created by the term's sheets with no
   other-term data go when `ALL` drops them or names them differently, unless protected: an account
   ever used (not PENDING, password changed or logged in) or whose name an admin edited is never
-  deleted; only its term data goes (RP10). Other terms are never touched.
+  deleted; only its term data goes (RP10), and so for a student with a follow-up card (FC8). Other terms are never touched.
 - One deletion-set function for preview and sync (`replacement.ts`); the sync recomputes it under
   the roster lock: `REPLACEMENT_CHANGED` on any difference. Confirm by typing the term label.
 - Terms 2–5: roster check (missing / new by ID). Previewed syncs recompute it and the skips under the

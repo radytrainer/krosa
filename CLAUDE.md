@@ -76,10 +76,11 @@ E2E_CHANNEL=msedge pnpm test:e2e
   1. A sheet replacement (a pending sheet of another spreadsheet) replaces its term's data for
      good (decisions.md RP1–RP4).
   2. An admin deletes a whole **archived** generation after typing its code and their own
-     password, through the owner function `ssrs_delete_generation` (decisions.md GL7–GL11).
+     password, through the owner function `ssrs_delete_generation` (decisions.md GL7–GL11). Its
+     follow-up cards and comments go too.
   3. An admin deletes a student account that was never used (never signed in, password never
      changed, name never edited by an admin) and is no longer in any `ALL` tab, after typing the
-     student ID, through the owner function `ssrs_delete_student` (decisions.md GL12–GL14).
+     student ID, and has no follow-up card, through the owner function `ssrs_delete_student` (decisions.md GL12–GL14).
      Audit entries are never deleted by any of these. A student who left uses the Withdrawn /
      Dropped out status, never deletion.
 - Rights come only from `user_roles` → `roles` → `permission_set_items`, read on every request, never from
@@ -87,6 +88,10 @@ E2E_CHANNEL=msedge pnpm test:e2e
   do changes only by migration (decisions.md RO1–RO11). "Admin" for academic work below and above means
   Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
+- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10) are sensitive: only roles with
+  `followup.read` see them. No student, integration, Admin or audit response may show that a card
+  exists; reasons and comments never go to logs or the audit log. A student with a card is never
+  deleted, except with their archived generation. Trainers see released results only.
 - Teacher comments are plain text; never render them as HTML.
 - Never put real student names in fixtures, logs, test output or reports. Use IDs and counts.
 - Tests use `ssrs_test` only; never point tests at the dev or production database.

@@ -1,8 +1,9 @@
 # Plan: Student Follow-up inside SSRS
 
-Written 2026-12-23. The design is approved in principle. Phase 0 is built. Phase 1 is being built from
-2026-12-23, by the owner's decision, and is not merged or deployed before 1 January 2027. Phases 2 to 4
-have not started.
+Written 2026-12-23. The design is approved in principle. Phase 0 is built. Phase 1 is built and on GitHub
+(`feature/followup-phase1`), not merged or deployed before 1 January 2027. Phase 2 starts on the same
+branch by the owner's decision of 2026-12-25; its deployment still waits for the beta backups and a
+tested restore. Phases 3 and 4 have not started.
 
 Follow-up replaces the Trello board trainers use today: one board per generation, one card per
 student, notes as comments. The same work replaces the single `ADMIN` role with five roles.
@@ -12,13 +13,13 @@ Priorities, in order: security, performance, readable code, scalability, maintai
 
 ## 1. Timing
 
-| Phase | What                                                              | When                                                      |
-| ----- | ----------------------------------------------------------------- | --------------------------------------------------------- |
-| 0     | Settle the integration; switch off what an outside system needed  | Built 2026-12-23 on `feature/followup-phase0`, not merged |
-| 1     | Permissions, roles, user management, account move, clear-data fix | Built from 2026-12-23; deployed after 1 January 2027      |
-| 2     | Board, cards, search, comments, tutor, history, trainer sync      | After beta backups run **and** a restore is tested        |
-| 3     | Photo and attachments                                             | After Phase 2                                             |
-| 4     | Automatic add when a term is released                             | After Phase 2; can swap with Phase 3                      |
+| Phase | What                                                              | When                                                        |
+| ----- | ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| 0     | Settle the integration; switch off what an outside system needed  | Built 2026-12-23 on `feature/followup-phase0`, not merged   |
+| 1     | Permissions, roles, user management, account move, clear-data fix | Built from 2026-12-23; deployed after 1 January 2027        |
+| 2     | Board, cards, search, comments, tutor, history, trainer sync      | Built from 2026-12-25; deployed after backups and a restore |
+| 3     | Photo and attachments                                             | After Phase 2                                               |
+| 4     | Automatic add when a term is released                             | After Phase 2; can swap with Phase 3                        |
 
 Nothing here ships before go-live. Each phase has its own branch, reviews (`task-reviewer` and
 `security-reviewer` side by side) and approval.

@@ -27,6 +27,7 @@ differ, they win. Rows changed by a decision say so.
 | Category        | Where a subject sits on the transcript: IT Training, General Training or None (a deliberate blank)               |
 | Study status    | ACTIVE, WITHDRAWN or DROPPED_OUT, set by an admin; only ACTIVE students get a transcript                         |
 | Batch           | The generation's batch number, printed on the transcript next to the generation year                             |
+| Follow-up card  | Staff notes about one student who needs help: reason, tutor, comments, history. Never shown to students          |
 
 ---
 
@@ -179,6 +180,17 @@ export on the student and generation pages, and transcript settings.
 | TRN-05 | Only ACTIVE students are exported; WITHDRAWN and DROPPED_OUT (with date and reason, audited) are skipped. Sync never changes study status.                                             |
 | TRN-06 | Score is a whole number rounded half up once from the exact score; the grade comes from the rounded score. Missing titles, credits or categories show as warnings before export.       |
 | TRN-07 | Admin only; every export, download and settings change is audited with IDs and counts only.                                                                                            |
+
+### 2.9c Student follow-up (FUP) — added 2026-12-25, decisions FC1–FC10
+
+| ID     | Requirement                                                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| FUP-01 | Managers, Coordinators and Trainers see one board per generation: a column per class and "Moved out", filtered by class, tutor and state.        |
+| FUP-02 | They find a student by ID or name and add them with a reason. One card per student.                                                              |
+| FUP-03 | A card shows the profile, released results, reason, tutor, comments and history. Comments can be edited by their author; earlier texts are kept. |
+| FUP-04 | Only Managers and Coordinators move a card and assign its tutor.                                                                                 |
+| FUP-05 | A Trainer can sync one student from the student's page.                                                                                          |
+| FUP-06 | Students, the Admin and outside systems never learn that a card exists. Reading and changing a card is audited with IDs only.                    |
 
 ### 2.10 Audit & monitoring (OBS)
 

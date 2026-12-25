@@ -202,7 +202,8 @@ same helper (`packages/shared/src/top-scoring.ts`), so the two never disagree.
 every request (decisions.md RO1–RO11); without it the answer is 403 `FORBIDDEN`. "Admin" in the
 sections below means any account that holds the route's permission. Roles: **Admin** holds
 `users.manage`, `users.credentials.issue` and `audit.accounts.read`; **Manager** and **Coordinator**
-hold all the others; **Trainer** holds none yet.
+hold all the others; **Trainer**
+holds `students.search`, `students.sync_one` and `followup.read`, `.create`, `.edit`, `.comment`.
 
 | Permission                | Routes under `/admin`                                                                                   |
 | ------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -218,7 +219,8 @@ hold all the others; **Trainer** holds none yet.
 | `students.manage`         | student name, study-status, term program and class; student issues approve and reverse                  |
 | `students.delete`         | students: deletion-check, DELETE                                                                        |
 | `students.sync_one`       | students/:id/terms/:termId/sync-preview and sync                                                        |
-| `students.search`         | no route yet (Phase 2)                                                                                  |
+| `students.search`         | followup/students                                                                                       |
+| `followup.*`              | the other followup routes; see "Follow-up"                                                              |
 | `monitoring.read`         | monitoring                                                                                              |
 | `transcripts.read`        | transcript settings and subjects (GET), checks, exports and downloads                                   |
 | `transcripts.manage`      | transcript settings, signature, subjects and offering writes                                            |
@@ -309,7 +311,7 @@ resultingStatus }`. The dashboard returns `generations: { active, graduated, arc
 sessions, studentTerms, studentIssues, enrollments` (teacher comments are stored on enrollments),
 `scores, scoreRevisions, sources, tabMappings, columnMappings, previews, syncJobs, syncErrors,
 termClasses, termPrograms, gradeScales, gradeBands, chatLinks, chatLinkCodes, notifications,
-transcriptExports`.
+transcriptExports, followupCards, followupComments`.
 
 ### Term workbooks
 
@@ -385,7 +387,7 @@ pending sheet); never on a page load. A failed run leaves the connection as it i
 For an account created by a wrong sheet or a wrong ID. A student who left uses the study status
 (Withdrawn / Dropped out) instead. One rule (`ssrs_student_deletion_block`) for both routes; the
 first reason that applies wins: `NAME_EDITED` (an admin corrected the name), `SIGNED_IN`
-(`last_login_at`), `PASSWORD_CHANGED`, then `TERM_SHEET_REMOVED` / `TERM_NO_SHEET` (the student has
+(`last_login_at`), `PASSWORD_CHANGED`, `HAS_FOLLOWUP_CARD` (decisions.md FC8), then `TERM_SHEET_REMOVED` / `TERM_NO_SHEET` (the student has
 marks, CLEARED ones included, a teacher comment or a term enrollment in a term of any generation
 with no ACTIVE sheet; a PENDING sheet alone does not count; `termNumber` names the lowest such
 term; `TERM_SHEET_REMOVED` when that term has a DISABLED sheet that once synced, which also wins
@@ -397,7 +399,7 @@ credentials but never used.
 
 | Method | Path                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | /admin/students/:id/deletion-check | `{ allowed, reason: null \| NAME_EDITED \| SIGNED_IN \| PASSWORD_CHANGED \| TERM_SHEET_REMOVED \| TERM_NO_SHEET \| LISTED_IN_ROSTER \| SYNC_RUNNING, termNumber: number \| null, counts: { enrollments, scores, scoreRevisions, studentTerms, studentIssues, sessions } }`. 409 `GENERATION_ARCHIVED` for an archived generation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| GET    | /admin/students/:id/deletion-check | `{ allowed, reason: null \| NAME_EDITED \| SIGNED_IN \| PASSWORD_CHANGED \| HAS_FOLLOWUP_CARD \| TERM_SHEET_REMOVED \| TERM_NO_SHEET \| LISTED_IN_ROSTER \| SYNC_RUNNING, termNumber: number \| null, counts: { enrollments, scores, scoreRevisions, studentTerms, studentIssues, sessions } }`. 409 `GENERATION_ARCHIVED` for an archived generation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | DELETE | /admin/students/:id                | `{ confirmStudentId }` (normalized, case-insensitive; 422 `CONFIRMATION_MISMATCH`) → 200 `{ deleted: true, counts }`. 409 `STUDENT_PROTECTED` with `reason` (`NAME_EDITED`, `SIGNED_IN`, `PASSWORD_CHANGED`, `TERM_SHEET_REMOVED` with `termNumber` and the message "This student has data in Term N, whose sheet was removed. Connect the correct sheet and sync, or use the Withdrawn status.", or `TERM_NO_SHEET` with `termNumber` and "This student has data in Term N, which has no connected sheet. Connect the correct sheet and sync, or use the Withdrawn status."; "a term" when `termNumber` is null), 409 `LISTED_IN_ROSTER` ("Remove this student from the ALL tab, sync, then delete."), `SYNC_RUNNING`, `GENERATION_ARCHIVED`. Allowed for Active and Graduated generations. Deletes the student, the account (sessions end at once, `ACCOUNT_DELETED`), their enrollments, marks, mark history, term enrollments and issues; audit `student.deleted { studentCode, generationId, counts }` (no name). Other students are untouched |
 
 ### Sync ✅ (Phase 5)
@@ -547,6 +549,32 @@ Rules:
   (an erased, CLEARED mark too), never zero. `teacherComment` is plain text.
 - **Queries.** A fixed number per request, whatever the number of students: generations 1,
   page 1 4 (for every subject of the term together), summary 5, students 4.
+
+### Follow-up (decisions.md FC1–FC10)
+
+Shapes: `packages/shared/src/followup-cards.ts`. All under `/admin/followup`. Changes to a graduated
+or archived generation: 409 as elsewhere. A change to the value it already has: 200, no
+history; the answer is audited as a view.
+
+| Method | Path                   | Permission              | Notes                                                                                                           |
+| ------ | ---------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| GET    | /boards                | `followup.read`         | Every generation with its open and moved-out counts                                                             |
+| GET    | /boards/:generationId  | `followup.read`         | Classes and every card; not paged (one card per student)                                                        |
+| POST   | /cards                 | `followup.create`       | `{ studentId, reason }` → 201. 409 `CARD_EXISTS` (`error.cardId`), 409 `STUDENT_BUSY`, 422 `STUDENT_NOT_ACTIVE` |
+| GET    | /cards/:id             | `followup.read`         | Audited, like the next three                                                                                    |
+| GET    | /cards/:id/comments    | `followup.read`         | Paged, newest first                                                                                             |
+| GET    | /cards/:id/events      | `followup.read`         | Paged, newest first                                                                                             |
+| GET    | /comments/:id/versions | `followup.read`         | Earlier texts                                                                                                   |
+| PATCH  | /cards/:id             | `followup.edit`         | `{ reason }`                                                                                                    |
+| POST   | /cards/:id/move        | `followup.move`         | `{ to: OPEN \| MOVED_OUT }`                                                                                     |
+| GET    | /tutors                | `followup.tutor.assign` | Active Trainers                                                                                                 |
+| PUT    | /cards/:id/tutor       | `followup.tutor.assign` | `{ tutorId \| null }`. 422 `TUTOR_NOT_AVAILABLE`                                                                |
+| POST   | /cards/:id/comments    | `followup.comment`      | `{ body }` → 201. 422 `COMMENT_FORMAT_NOT_ALLOWED`                                                              |
+| PATCH  | /comments/:id          | `followup.comment`      | Author only: 403 `NOT_COMMENT_AUTHOR`                                                                           |
+| GET    | /students?q=           | `students.search`       | At least 2 characters, at most 20 ACTIVE students                                                               |
+| GET    | /students/:id          | `students.search`       | Profile and terms                                                                                               |
+| GET    | /students/:id/results  | `students.search`       | Released subjects only, for every role                                                                          |
+| GET    | /student-syncs/:jobId  | `students.sync_one`     | State of a single-student sync; 404 for any other job                                                           |
 
 ## 4b. Integration (Follow-up system)
 

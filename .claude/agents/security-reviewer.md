@@ -38,7 +38,7 @@ why). Never mark PASS without pointing at the code that proves it.
    - Responses, CSV exports and error messages never include another
      student's data, ranks or names.
 2. Admin access
-   - Every admin controller and route has RolesGuard with @Roles('ADMIN')
+   - Every staff route names its permission with @RequirePermission (rights come from user_roles)
      (deny by default). Any new @Public() is justified and listed.
    - A student token on each new admin route is rejected; a test proves it.
 3. Authentication and sessions
