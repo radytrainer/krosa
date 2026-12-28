@@ -10,8 +10,8 @@ _Last updated: 2026-12-26_
 ## Follow-up boards and cards, Phase 2 (2026-12-26, built, not deployed)
 
 Plan: `plan-student-followup.md`; decisions FC1–FC10. Branch `feature/followup-phase1`. Migration
-`20261225090000_followup` applied to `ssrs_test` only; `ssrs` and `krosa_beta` untouched. Team mode:
-security-reviewer BLOCK (reads without audit, slow Markdown), fixed, second verdict PASS;
+`20261225090000_followup` applied to `ssrs_test` and, with the owner's approval after a tested
+backup, to the local `ssrs` (2026-12-28); `krosa_beta` untouched. Team mode: security-reviewer BLOCK (reads without audit, slow Markdown), fixed, second verdict PASS;
 task-reviewer findings fixed; QA found no Follow-up defect. After QA two small review findings were
 fixed (a change to the same value is audited as a view; no reload of comments and history on
 reconnect) and the affected tests ran again.
@@ -23,7 +23,7 @@ reconnect) and the affected tests ran again.
 | integration            | 1083 pass, 5 skipped (before the last fixes); the 5 follow-up files again after them, 75 pass                                                                                                             |
 | e2e                    | 90 pass after the last fixes; session-rules (skipped there) 11 and the Trainer sync 2 pass on their own, before them                                                                                      |
 | Service worker         | `src/lib/pwa.ts` no longer messages the old build's worker: that left the new one waiting in about 1 of 7 runs, and the next page load hung. Now 0 of 60. In 2 of those 60 the old cache stayed (backlog) |
-| Not verified           | the migration on `ssrs`; the way back's table lock line; the new wording of the delete and replacement dialogs in a browser                                                                               |
+| Not verified           | the way back's table lock line; the new wording of the delete and replacement dialogs in a browser                                                                                                        |
 
 ## Roles and permissions, Follow-up Phase 1 (2026-12-24, built, not deployed)
 
