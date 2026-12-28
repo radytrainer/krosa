@@ -11,7 +11,8 @@ _Last updated: 2026-12-28_
 
 Plan: `plan-student-followup.md`; decisions FL1–FL9. Branch `feature/followup-phase1`. Migrations
 `20261229090000_followup_file_events` and `20261229090100_followup_files` applied to `ssrs_test`
-only; `ssrs` and `krosa_beta` wait for approval. Team mode: task-reviewer and security-reviewer PASS
+and, with the owner's approval after a restore-tested backup, to the local `ssrs` (2026-12-28);
+`krosa_beta` waits for approval. Team mode: task-reviewer and security-reviewer PASS
 (findings fixed), QA PASS with two small defects. Fixed after QA: workbooks whose linked workbook is
 missing or has a long path were refused as "contains macros". Left as it is: "Last changed" on a card
 does not count comments or files.
