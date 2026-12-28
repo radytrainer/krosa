@@ -11,7 +11,8 @@ _Last updated: 2026-12-28_
 
 Dashboard, Generations, Students and Subject monitoring are view-only for Trainers, unreleased marks
 included. Branch `feature/followup-phase1`. Migration `20261228090000_trainer_view_access` applied to
-`ssrs_test` only; `ssrs` and `krosa_beta` wait for approval. Team mode: task-reviewer and
+`ssrs_test` and, with the owner's approval after a backup, to the local `ssrs` (2026-12-28);
+`krosa_beta` waits for approval. Team mode: task-reviewer and
 security-reviewer PASS (low findings fixed or accepted), QA PASS with no product defect.
 
 | Check                  | Result                                                                                                                       |
