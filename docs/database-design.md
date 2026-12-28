@@ -563,6 +563,22 @@ the stored files and deletes the rows. Way back: `prisma/reverts/20261229090100_
 undoes both migrations, before the older scripts above; it refuses while there are files, unless
 confirmed, and leaves the stored files behind.
 
+### Follow-up labels and formatted comments (migrations `20261229100000_followup_label_events`, `20261229100100_followup_labels`)
+
+Decisions LB1–LB7.
+
+- `followup_labels`: `name` (CHECK 1–40, trimmed; unique on `lower(name)` among labels not deleted),
+  `color` (CHECK: ten names), `created_by`, `created_at`, `deleted_at` / `deleted_by` (both or neither).
+- `followup_card_labels`: primary key `card_id` + `label_id`, `added_by`, `added_at`. Goes with its card
+  (ON DELETE CASCADE), so with an archived generation.
+- `followup_card_events.label_id`, set exactly for LABEL_ADDED and LABEL_REMOVED.
+- `rich_body` JSONB NULL on `followup_comments` and `followup_comment_versions`: the checked document (at
+  most 200,000 bytes); `body` is its plain text. NULL: a comment from before, whose `body` is Markdown.
+
+The app role cannot delete label rows. Permission `followup.labels` for `ACADEMIC` and `TRAINER`. Way back:
+`prisma/reverts/20261229100100_followup_labels.sql` undoes both migrations, before the older scripts
+above; it refuses while there are labels or formatted comments, unless confirmed. The plain text stays.
+
 ## Generation lifecycle (migration `20261204120000_generation_lifecycle`)
 
 **Graduated** is never stored: a generation with `status = ACTIVE` and `end_date` before today in

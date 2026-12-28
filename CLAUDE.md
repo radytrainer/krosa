@@ -89,9 +89,9 @@ E2E_CHANNEL=msedge pnpm test:e2e
   do changes only by migration (decisions.md RO1–RO12). "Admin" for academic work below and above means
   Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
-- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9) are sensitive: only roles with
+- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9, LB1–LB7) are sensitive: only roles with
   `followup.read` see them. No student, integration, Admin or audit response may show that a card
-  exists; reasons, comments and file names never go to logs or the audit log. A file opens only after a
+  exists; reasons, comments, label names and file names never go to logs or the audit log. A file opens only after a
   clean virus scan. A student with a card is never
   deleted, except with their archived generation. Follow-up pages show released results only; Trainers
   may view unreleased marks on the academic pages, never change them (RO12).

@@ -5,7 +5,27 @@ Last verified: 2026-12-02, branch feature/export-trandscript (sections below car
 Legend: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked · unverified = finished at the time, but the
 code was later removed or changed, so it cannot be checked now
 
-_Last updated: 2026-12-28_
+_Last updated: 2026-12-29_
+
+## Labels and chat-style comments on follow-up cards (2026-12-29, built, not deployed)
+
+Decisions LB1–LB7 and FC5. Branch `feature/followup-phase1`. Migrations
+`20261229100000_followup_label_events` and `20261229100100_followup_labels` applied to `ssrs_test` only;
+the local `ssrs` and `krosa_beta` wait for approval. Comments are formatted text (Tiptap 3.35.3) in a
+chat panel; labels are one shared, coloured list. Team mode: security-reviewer PASS, task-reviewer
+CHANGES NEEDED; the findings of both were fixed and not reviewed again. QA PASS with three small
+defects, all fixed: pasted table cells ran together, Undo brought a sent comment back, a heading in a
+pasted list left an empty bullet.
+
+| Check                  | Result                                                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                                |
+| unit                   | 863 pass, and 12 in the web app                                                                                                     |
+| integration            | 1140 pass, 5 skipped, not in one run: two tests were out of date or read the local `.env`; corrected, and those two files passed    |
+| e2e                    | 99 pass, session-rules 11 on their own; after QA's defects were fixed only `followup.spec` ran again, 11 pass                       |
+| Way back               | `reverts/20261229100100_followup_labels.sql` run on `ssrs_test` through db-guard, then the migration applied again                  |
+| Not verified           | pasting from real Word, Excel or Google Sheets, a real phone, other browsers, screen readers                                        |
+| Known, minor           | an unsent comment is lost on reload or when the tab closes; new comments of others appear only after a reload or return to the page |
 
 ## Photo and files on follow-up cards, Phase 3 (2026-12-28, built, not deployed)
 

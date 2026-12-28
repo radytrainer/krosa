@@ -58,7 +58,7 @@ contribution explained.
 
 ### 1. Prerequisites
 
-- **Node.js 22.12 or newer** (see `.nvmrc`)
+- **Node.js 22.15 or newer** (see `.nvmrc`)
 - **pnpm 11**: run `corepack enable`, or install pnpm globally
 - **Docker Desktop** (or Docker Engine with Compose v2) for PostgreSQL and Redis
 
