@@ -204,7 +204,7 @@ export function api(session: LoggedIn) {
     get: (url: string) => session.agent.get(url),
     post: (url: string, body?: object) => withHeaders(session.agent.post(url)).send(body ?? {}),
     patch: (url: string, body: object) => withHeaders(session.agent.patch(url)).send(body),
-    put: (url: string, body: object) => withHeaders(session.agent.put(url)).send(body),
+    put: (url: string, body?: object) => withHeaders(session.agent.put(url)).send(body ?? {}),
     delete: (url: string) => withHeaders(session.agent.delete(url)),
   };
 }

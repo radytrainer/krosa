@@ -1,6 +1,12 @@
-import { ForbiddenException, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
-import type { FollowupComment, FollowupCommentVersion } from '@ssrs/shared';
+import {
+  FOLLOWUP_COMMENT_MAX,
+  type FollowupComment,
+  type FollowupCommentVersion,
+  type FollowupDoc,
+} from '@ssrs/shared';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import {
@@ -12,7 +18,7 @@ import {
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
 import { FOLLOWUP_TX, FollowupCardsService, type LockedCard } from './followup-cards.service.js';
-import { isAllowedMarkdown } from './followup-markdown.js';
+import { followupPlainText, parseCommentBody } from './followup-doc.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 import { followupNotFound, PERSON_SELECT, toPerson } from './followup-view.js';
 
@@ -21,21 +27,31 @@ const COMMENT_INCLUDE = {
 } satisfies Prisma.FollowupCommentInclude;
 type CommentRow = Prisma.FollowupCommentGetPayload<{ include: typeof COMMENT_INCLUDE }>;
 
+/** The earlier texts shown of one comment. Each may be large; older ones stay in the database. */
+const VERSIONS_SHOWN = 50;
+
+/** Only parseCommentBody's result is ever stored; null for a comment from before (Markdown). */
+const toDoc = (richBody: Prisma.JsonValue): FollowupDoc | null =>
+  richBody as unknown as FollowupDoc | null;
+
 const toComment = (c: CommentRow, viewer: AuthUser): FollowupComment => ({
   id: c.id,
   author: toPerson(c.author),
   body: c.body,
+  doc: toDoc(c.richBody),
   createdAt: c.createdAt.toISOString(),
   editedAt: c.editedAt?.toISOString() ?? null,
   isOwn: c.authorId === viewer.userId,
 });
 
-function assertFormat(body: string): void {
-  if (isAllowedMarkdown(body)) return;
-  throw new UnprocessableEntityException({
-    code: 'COMMENT_FORMAT_NOT_ALLOWED',
-    message: 'Only bold, italic, lists and http, https or mailto links are allowed.',
-  });
+/** The checked document and its plain text, whose length counts like PostgreSQL's char_length. */
+function toStored(input: unknown): { body: string; richBody: Prisma.InputJsonObject } {
+  const doc = parseCommentBody(input);
+  const body = followupPlainText(doc);
+  if (body === '' || [...body].length > FOLLOWUP_COMMENT_MAX) {
+    throw new BadRequestException([`comment must be 1 to ${FOLLOWUP_COMMENT_MAX} characters`]);
+  }
+  return { body, richBody: doc as unknown as Prisma.InputJsonObject };
 }
 
 /**
@@ -75,7 +91,7 @@ export class FollowupCommentsService {
     );
   }
 
-  /** The earlier texts, newest first. */
+  /** The latest earlier texts, newest first. */
   async versions(
     id: string,
     viewer: AuthUser,
@@ -90,25 +106,27 @@ export class FollowupCommentsService {
     const versions = await this.prisma.client.followupCommentVersion.findMany({
       where: { commentId: id },
       orderBy: [{ replacedAt: 'desc' }, { id: 'desc' }],
+      take: VERSIONS_SHOWN,
     });
     return versions.map((v) => ({
       id: v.id,
       body: v.body,
+      doc: toDoc(v.richBody),
       replacedAt: v.replacedAt.toISOString(),
     }));
   }
 
   async add(
     cardId: string,
-    body: string,
+    input: unknown,
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<FollowupComment> {
-    assertFormat(body);
+    const stored = toStored(input);
     return this.prisma.client.$transaction(async (tx) => {
       const locked = await this.cards.lockCard(tx, cardId);
       const comment = await tx.followupComment.create({
-        data: { cardId, authorId: actor.userId, body },
+        data: { cardId, authorId: actor.userId, ...stored },
         include: COMMENT_INCLUDE,
       });
       await this.record(tx, 'followup.comment.created', comment.id, locked, actor, meta);
@@ -116,14 +134,14 @@ export class FollowupCommentsService {
     }, FOLLOWUP_TX);
   }
 
-  /** The author only. The same text again changes nothing. */
+  /** The author only. The same document again changes nothing. */
   async edit(
     id: string,
-    body: string,
+    input: unknown,
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<FollowupComment> {
-    assertFormat(body);
+    const stored = toStored(input);
     return this.prisma.client.$transaction(async (tx) => {
       const found = await tx.followupComment.findUnique({
         where: { id },
@@ -142,14 +160,20 @@ export class FollowupCommentsService {
           message: 'Only the author can edit a comment.',
         });
       }
-      if (comment.body === body) return toComment(comment, actor);
+      // JSONB keeps its own key order, which this comparison ignores.
+      if (isDeepStrictEqual(comment.richBody, stored.richBody)) return toComment(comment, actor);
       const now = new Date();
       await tx.followupCommentVersion.create({
-        data: { commentId: id, body: comment.body, replacedAt: now },
+        data: {
+          commentId: id,
+          body: comment.body,
+          richBody: comment.richBody ?? undefined,
+          replacedAt: now,
+        },
       });
       const updated = await tx.followupComment.update({
         where: { id },
-        data: { body, editedAt: now },
+        data: { ...stored, editedAt: now },
         include: COMMENT_INCLUDE,
       });
       await this.record(tx, 'followup.comment.edited', id, locked, actor, meta);

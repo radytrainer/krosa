@@ -7,17 +7,20 @@ import { FollowupCardsService } from './followup-cards.service.js';
 import { FollowupCommentsService } from './followup-comments.service.js';
 import { FollowupFilesController } from './followup-files.controller.js';
 import { FOLLOWUP_STORAGE, FollowupFilesService } from './followup-files.service.js';
+import { FollowupLabelsController } from './followup-labels.controller.js';
+import { FollowupLabelsService } from './followup-labels.service.js';
 import { FollowupStudentsService } from './followup-students.service.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 
 /** The Follow-up boards inside SSRS. `../followup` is the separate outside integration. */
 @Module({
   imports: [ResultsModule],
-  controllers: [FollowupCardsController, FollowupFilesController],
+  controllers: [FollowupCardsController, FollowupFilesController, FollowupLabelsController],
   providers: [
     FollowupCardsService,
     FollowupCommentsService,
     FollowupFilesService,
+    FollowupLabelsService,
     FollowupStudentsService,
     FollowupViewAudit,
     {

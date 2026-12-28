@@ -519,6 +519,7 @@ describe('Follow-up worker (integration)', () => {
     const prod = loadWorkerEnv({
       ...baseEnv(),
       NODE_ENV: 'production',
+      FOLLOWUP_FILES_STORAGE: '', // a developer's .env may say local, which production refuses
       FOLLOWUP_POSTS_ENABLED: 'true',
       FOLLOWUP_BASE_URL: 'http://followup.example.org',
       FOLLOWUP_USERNAME: USERNAME,

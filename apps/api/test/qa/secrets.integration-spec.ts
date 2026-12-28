@@ -3,6 +3,7 @@ import { LOGIC_COMMENT } from '@ssrs/sheets/testing';
 import request from 'supertest';
 import { loadApiEnv } from '../../src/config/env.js';
 import { generateApiKey, hashApiKey } from '../../src/integration/integration-key.js';
+import { textDoc } from '../support/comment-doc.js';
 import { accountAdmin, api, login, WEB_ORIGIN, type TestContext } from '../support/test-app.js';
 import {
   ADMIN,
@@ -81,9 +82,11 @@ describe('QA A-25: no hash or token in any response', () => {
       .post(`${followup}/cards`, { studentId: row.id, reason: 'Invented reason' })
       .expect(201);
     const comment = await h.admin
-      .post(`${followup}/cards/${card.body.id}/comments`, { body: 'first' })
+      .post(`${followup}/cards/${card.body.id}/comments`, { doc: textDoc('first') })
       .expect(201);
-    await h.admin.patch(`${followup}/comments/${comment.body.id}`, { body: 'second' }).expect(200);
+    await h.admin
+      .patch(`${followup}/comments/${comment.body.id}`, { doc: textDoc('second') })
+      .expect(200);
     const studentJob = await ctx.prisma.syncJob.create({
       data: {
         scope: 'SOURCE',

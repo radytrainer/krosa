@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createOwnerTestClient } from '@ssrs/database/testing';
 import type { Response } from 'supertest';
 import { api, insertSession, seedUser, WEB_ORIGIN } from '../support/test-app.js';
+import { textDoc } from '../support/comment-doc.js';
 import { ADMIN_V1, createHarness, type Harness } from './support.js';
 
 /**
@@ -67,15 +68,22 @@ describe('QA follow-up: the API log', () => {
 
     const card = (await t.post(`${URL}/cards`, { studentId: s1, reason: REASON }).expect(201)).body;
     const comments = `${URL}/cards/${card.id}/comments`;
-    const c = (await t.post(comments, { body: COMMENT }).expect(201)).body;
-    await t.patch(`${URL}/comments/${c.id}`, { body: `${COMMENT} edited` }).expect(200);
+    const c = (await t.post(comments, { doc: textDoc(COMMENT) }).expect(201)).body;
+    await t.patch(`${URL}/comments/${c.id}`, { doc: textDoc(`${COMMENT} edited`) }).expect(200);
     await t.patch(`${URL}/cards/${card.id}`, { reason: `${REASON} edited` }).expect(200);
     await t.get(`${URL}/cards/${card.id}`).expect(200);
     await t.get(comments).expect(200);
     await t.get(`${URL}/students?q=${COMMENT}`).expect(200);
-    // Refused: too long, a link that is not allowed, a second card.
+    const label = { name: 'Zq-qa-label-30f7', color: 'red' };
+    const { id: labelId } = (await t.post(`${URL}/labels`, label).expect(201)).body;
+    await t.post(`${URL}/labels`, label).expect(409);
+    await t.post(`${URL}/labels`, { ...label, name: 'Zq-\u202e' }).expect(400);
+    await t.put(`${URL}/cards/${card.id}/labels/${labelId}`).expect(204);
+    await t.get(`${URL}/labels`).expect(200);
+    await t.delete(`${URL}/labels/${labelId}?cards=1`).expect(204);
+    // Refused: too long, a node that is not allowed, a second card.
     await t.patch(`${URL}/cards/${card.id}`, { reason: REASON.repeat(100) }).expect(400);
-    await t.post(comments, { body: `[${COMMENT}](javascript:x)` }).expect(422);
+    await t.post(comments, { doc: { type: COMMENT, content: [] } }).expect(422);
     await t.post(`${URL}/cards`, { studentId: s1, reason: REASON }).expect(409);
     // A body that is not JSON: the parser's own message quotes it.
     const broken = await session.agent
@@ -83,7 +91,7 @@ describe('QA follow-up: the API log', () => {
       .set('Origin', WEB_ORIGIN)
       .set('X-CSRF-Token', session.csrf)
       .set('Content-Type', 'application/json')
-      .send(`{"body": ${COMMENT}}`);
+      .send(`{"doc": ${COMMENT}}`);
     // Its answer quotes a piece of the text to the person who sent it; the log must not.
     expect(broken.status).toBe(400);
     // The database refuses the row: the error is logged, without the row.
@@ -96,8 +104,8 @@ describe('QA follow-up: the API log', () => {
     );
     try {
       for (const res of [
-        await t.post(comments, { body: `${COMMENT} DBFAIL` }),
-        await t.patch(`${URL}/comments/${c.id}`, { body: `${COMMENT} DBFAIL` }),
+        await t.post(comments, { doc: textDoc(`${COMMENT} DBFAIL`) }),
+        await t.patch(`${URL}/comments/${c.id}`, { doc: textDoc(`${COMMENT} DBFAIL`) }),
         await t.post(`${URL}/cards`, { studentId: s2, reason: `${REASON} DBFAIL` }),
         await t.patch(`${URL}/cards/${card.id}`, { reason: `${REASON} DBFAIL` }),
       ]) {

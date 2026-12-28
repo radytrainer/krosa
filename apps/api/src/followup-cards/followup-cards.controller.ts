@@ -12,7 +12,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiCookieAuth, ApiTags, type ApiBodyOptions } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, RequirePermission } from '../auth/decorators.js';
@@ -22,7 +22,6 @@ import { Throttle, type ThrottleOptions } from '../common/throttle.js';
 import {
   AssignFollowupTutorDto,
   CreateFollowupCardDto,
-  FollowupCommentDto,
   FollowupSearchQueryDto,
   MoveFollowupCardDto,
   UpdateFollowupCardDto,
@@ -35,6 +34,15 @@ import { FollowupStudentsService } from './followup-students.service.js';
 const COMMENT_LIMIT: ThrottleOptions = {
   bucket: 'followup-comments',
   perUser: { limit: 30, windowSeconds: 60 },
+};
+
+/** `body: unknown`, not a DTO: only followup-doc.ts reads the document, which may be deeply nested. */
+const COMMENT_BODY: ApiBodyOptions = {
+  schema: {
+    type: 'object',
+    required: ['doc'],
+    properties: { doc: { type: 'object', description: 'FollowupDoc of @ssrs/shared' } },
+  },
 };
 
 /**
@@ -136,25 +144,27 @@ export class FollowupCardsController {
   @Post('cards/:id/comments')
   @RequirePermission('followup.comment')
   @Throttle(COMMENT_LIMIT)
+  @ApiBody(COMMENT_BODY)
   addComment(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: FollowupCommentDto,
+    @Body() body: unknown,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ) {
-    return this.comments.add(id, dto.body, user, requestMeta(req));
+    return this.comments.add(id, body, user, requestMeta(req));
   }
 
   @Patch('comments/:id')
   @RequirePermission('followup.comment')
   @Throttle(COMMENT_LIMIT)
+  @ApiBody(COMMENT_BODY)
   editComment(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: FollowupCommentDto,
+    @Body() body: unknown,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ) {
-    return this.comments.edit(id, dto.body, user, requestMeta(req));
+    return this.comments.edit(id, body, user, requestMeta(req));
   }
 
   @Get('comments/:id/versions')

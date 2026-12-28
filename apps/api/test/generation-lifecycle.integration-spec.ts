@@ -1,4 +1,5 @@
 import { InMemorySheetsReader } from '@ssrs/sheets/testing';
+import { textDoc } from './support/comment-doc.js';
 import { testAdminPassword, testStudentPassword } from './support/credentials.js';
 import {
   api,
@@ -324,7 +325,13 @@ describe('Generation lifecycle (integration)', () => {
       const card = await a
         .post(`${V1}/followup/cards`, { studentId, reason: 'Invented reason' })
         .expect(201);
-      await a.post(`${V1}/followup/cards/${card.body.id}/comments`, { body: 'x' }).expect(201);
+      await a
+        .post(`${V1}/followup/cards/${card.body.id}/comments`, { doc: textDoc('x') })
+        .expect(201);
+      const label = await a
+        .post(`${V1}/followup/labels`, { name: 'Invented label', color: 'red' })
+        .expect(201);
+      await a.put(`${V1}/followup/cards/${card.body.id}/labels/${label.body.id}`).expect(204);
       await a.post(`${V1}/generations/${generationId}/archive`).expect(200);
       const job = await ctx.prisma.syncJob.create({
         data: { scope: 'GENERATION', generationId, requestedById: adminId },

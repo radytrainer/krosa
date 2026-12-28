@@ -24,10 +24,14 @@ import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 import {
+  CARD_LABELS,
   followupNotFound,
   isReadOnly,
+  LABEL_SELECT,
   PERSON_SELECT,
   STUDENT_SELECT,
+  toLabel,
+  toLabels,
   toPerson,
   toStudent,
   toTutor,
@@ -128,6 +132,7 @@ export class FollowupCardsService {
           followupCard: {
             include: {
               tutor: { select: TUTOR_SELECT },
+              labels: CARD_LABELS,
               files: {
                 where: { kind: 'PHOTO', status: 'CLEAN', deletedAt: null },
                 select: { id: true },
@@ -163,6 +168,7 @@ export class FollowupCardsService {
             tutor: card.tutor && toTutor(card.tutor),
             comments: comments?._count ?? 0,
             lastActivityAt: (comments?._max.createdAt ?? card.createdAt).toISOString(),
+            labels: toLabels(card.labels),
             photoId: card.files[0]?.id ?? null,
           },
         ];
@@ -194,6 +200,7 @@ export class FollowupCardsService {
         student: { select: STUDENT_SELECT },
         tutor: { select: TUTOR_SELECT },
         creator: { select: PERSON_SELECT },
+        labels: CARD_LABELS,
       },
     });
     if (!row) throw followupNotFound('Card');
@@ -208,6 +215,7 @@ export class FollowupCardsService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       readOnly: isReadOnly(row.student.generation),
+      labels: toLabels(row.labels),
     };
   }
 
@@ -227,6 +235,7 @@ export class FollowupCardsService {
           oldTutor: { select: PERSON_SELECT },
           newTutor: { select: PERSON_SELECT },
           attachment: { select: { id: true, kind: true, fileName: true } },
+          label: { select: LABEL_SELECT },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         ...skipTake(query),
@@ -246,6 +255,7 @@ export class FollowupCardsService {
           kind: e.attachment.kind,
           name: e.attachment.fileName,
         },
+        label: e.label && toLabel(e.label),
         createdAt: e.createdAt.toISOString(),
       })),
       total,

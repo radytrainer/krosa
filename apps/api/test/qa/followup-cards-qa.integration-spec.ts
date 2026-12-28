@@ -11,6 +11,7 @@ import {
   type LoggedIn,
   type SeedUserOptions,
 } from '../support/test-app.js';
+import { textDoc } from '../support/comment-doc.js';
 import {
   ADMIN_V1,
   call,
@@ -34,6 +35,7 @@ const S1 = 'PNC2027-001';
 const S2 = 'PNC2027-002';
 const REASON = 'Zq-qa-reason-51c2';
 const COMMENT = 'Zq-qa-comment-88de';
+const LABEL = 'Zq-qa-label-30f7';
 const ZERO = '00000000-0000-4000-8000-000000000000';
 
 const codeOf = (r: Response) => [r.status, (r.body as { error?: { code?: string } }).error?.code];
@@ -62,6 +64,7 @@ describe('QA follow-up cards', () => {
   let card: FollowupCard;
   let comment: FollowupComment;
   let photo: string;
+  let label: string;
   let files: Awaited<ReturnType<typeof localFiles>>;
 
   /** Everything a refused call could have written. */
@@ -71,6 +74,8 @@ describe('QA follow-up cards', () => {
       await p.followupCard.findMany({ orderBy: { id: 'asc' } }),
       await p.followupComment.findMany({ orderBy: { id: 'asc' } }),
       await p.followupCommentVersion.count(),
+      await p.followupLabel.findMany({ orderBy: { id: 'asc' } }),
+      await p.followupCardLabel.findMany({ orderBy: { cardId: 'asc' } }),
       await p.followupAttachment.findMany({ orderBy: { id: 'asc' } }),
       await p.followupCardEvent.count(),
       await p.auditLog.count({ where: { action: { startsWith: 'followup.' } } }),
@@ -95,9 +100,13 @@ describe('QA follow-up cards', () => {
     s2 = await studentId(h, S2);
     card = (await trainer.as.post(`${URL}/cards`, { studentId: s1, reason: REASON }).expect(201))
       .body;
-    comment = (await trainer.as.post(`${URL}/cards/${card.id}/comments`, { body: COMMENT })).body;
+    comment = (await trainer.as.post(`${URL}/cards/${card.id}/comments`, { doc: textDoc(COMMENT) }))
+      .body;
     expect(comment.id).toBeTruthy();
     photo = await seedPhoto(h.ctx, card.id, trainer.id);
+    label = (await trainer.as.post(`${URL}/labels`, { name: LABEL, color: 'blue' }).expect(201))
+      .body.id;
+    await trainer.as.put(`${URL}/cards/${card.id}/labels/${label}`).expect(204);
   });
 
   /** Every live follow-up route with real ids and a valid body. */
@@ -107,8 +116,9 @@ describe('QA follow-up cards', () => {
       'patch /cards/:id': { reason: 'x' },
       'post /cards/:id/move': { to: 'MOVED_OUT' },
       'put /cards/:id/tutor': { tutorId: trainer.id },
-      'post /cards/:id/comments': { body: 'x' },
-      'patch /comments/:id': { body: 'x' },
+      'post /cards/:id/comments': { doc: textDoc('x') },
+      'patch /comments/:id': { doc: textDoc('x') },
+      'post /labels': { name: 'Zq-new', color: 'red' },
     };
     return liveRoutes(h.ctx)
       .filter((r) => r.path.startsWith(`${URL}/`))
@@ -122,8 +132,11 @@ describe('QA follow-up cards', () => {
             .replace('cards/:id', `cards/${card.id}`)
             .replace('comments/:id', `comments/${comment.id}`)
             .replace('files/:id', `files/${photo}`)
+            .replace(':labelId', label)
+            .replace('labels/:id', `labels/${label}`)
             .replace('students/:id', `students/${s1}`)
             .replace(':jobId', ZERO) +
+          (method === 'delete' && path.endsWith('/labels/:id') ? '?cards=1' : '') +
           (path.endsWith('/students') ? '?q=PNC2027' : '') +
           (method === 'post' && path.endsWith('/files') ? '?kind=FILE' : ''),
       }));
@@ -369,7 +382,7 @@ describe('QA follow-up cards', () => {
     const user = await h.ctx.prisma.user.findUniqueOrThrow({ where: { username: S1 } });
     const student = await insertSession(h.ctx, user.id);
     const routes = everyRoute();
-    expect(routes).toHaveLength(25);
+    expect(routes).toHaveLength(30);
     const before = await state();
     for (const r of routes) {
       for (const [who, session] of [
@@ -381,7 +394,7 @@ describe('QA follow-up cards', () => {
         expect(real.text).not.toMatch(/card|follow|Zq-/i);
         // The same words for an id that does not exist: no way to test for a card.
         const none = r.path.replaceAll(
-          new RegExp([card.id, comment.id, photo, s1].join('|'), 'g'),
+          new RegExp([card.id, comment.id, photo, label, s1].join('|'), 'g'),
           ZERO,
         );
         const unknown = await send(session, r.method, none, r.body);
@@ -420,6 +433,7 @@ describe('QA follow-up cards', () => {
         actions('&action=followup.card.created'),
         actions('&entityType=followup_card'),
         actions('&entityType=followup_comment'),
+        actions('&entityType=followup_label'),
         actions(`&actorUserId=${other.id}`),
         actions(`&entityId=${s2}`),
       ]) {
@@ -431,7 +445,12 @@ describe('QA follow-up cards', () => {
     const added = (
       await other.as.post(`${URL}/cards`, { studentId: s2, reason: REASON }).expect(201)
     ).body as FollowupCard;
-    await other.as.post(`${URL}/cards/${added.id}/comments`, { body: COMMENT }).expect(201);
+    const extra = await other.as
+      .post(`${URL}/labels`, { name: 'Zq-extra', color: 'red' })
+      .expect(201);
+    await other.as.put(`${URL}/cards/${added.id}/labels/${extra.body.id}`).expect(204);
+    await h.admin.delete(`${URL}/labels/${extra.body.id}?cards=1`).expect(204);
+    await other.as.post(`${URL}/cards/${added.id}/comments`, { doc: textDoc(COMMENT) }).expect(201);
     await h.admin.put(`${URL}/cards/${added.id}/tutor`, { tutorId: other.id }).expect(200);
     await h.admin.post(`${URL}/cards/${added.id}/move`, { to: 'MOVED_OUT' }).expect(200);
     await other.as.get(`${URL}/cards/${added.id}`).expect(200);
@@ -455,7 +474,9 @@ describe('QA follow-up cards', () => {
   });
 
   it("FC7: the Manager's audit entries of every change hold ids only", async () => {
-    await trainer.as.patch(`${URL}/comments/${comment.id}`, { body: `${COMMENT} 2` }).expect(200);
+    await trainer.as
+      .patch(`${URL}/comments/${comment.id}`, { doc: textDoc(`${COMMENT} 2`) })
+      .expect(200);
     await trainer.as.patch(`${URL}/cards/${card.id}`, { reason: `${REASON} 2` }).expect(200);
     await h.admin.put(`${URL}/cards/${card.id}/tutor`, { tutorId: trainer.id }).expect(200);
     await h.admin.post(`${URL}/cards/${card.id}/move`, { to: 'MOVED_OUT' }).expect(200);
@@ -466,12 +487,14 @@ describe('QA follow-up cards', () => {
     const { fullName } = await h.ctx.prisma.student.findUniqueOrThrow({ where: { id: s1 } });
     expect((body.data as { action: string }[]).map((r) => r.action).toSorted()).toEqual([
       'followup.card.created',
+      'followup.card.label_added',
       'followup.card.moved',
       'followup.card.tutor_assigned',
       'followup.card.updated',
       'followup.card.viewed',
       'followup.comment.created',
       'followup.comment.edited',
+      'followup.label.created',
     ]);
     expect(JSON.stringify(body)).not.toMatch(/Zq-/);
     expect(JSON.stringify(body)).not.toContain(fullName);
@@ -482,7 +505,7 @@ describe('QA follow-up cards', () => {
     const second = await staff(h, 'q-trainer-2', 'TRAINER');
     const before = await state();
     for (const as of [second.as, h.admin, coordinator.as]) {
-      const res = await as.patch(`${URL}/comments/${comment.id}`, { body: 'theirs' });
+      const res = await as.patch(`${URL}/comments/${comment.id}`, { doc: textDoc('theirs') });
       expect(codeOf(res)).toEqual([403, 'NOT_COMMENT_AUTHOR']);
       expect(res.text).not.toContain('Zq-');
     }
@@ -498,7 +521,7 @@ describe('QA follow-up cards', () => {
       where: { userId: trainer.id },
       data: { roleCode: 'ADMIN' },
     });
-    const edit = await trainer.as.patch(`${URL}/comments/${comment.id}`, { body: 'x' });
+    const edit = await trainer.as.patch(`${URL}/comments/${comment.id}`, { doc: textDoc('x') });
     expect(codeOf(edit)).toEqual([403, 'FORBIDDEN']);
     expect((await trainer.as.get(`${URL}/cards/${card.id}`)).status).toBe(403);
   });
@@ -520,8 +543,8 @@ describe('QA follow-up cards', () => {
       ['move missing', () => m.post(`${one}/move`, {})],
       ['tutor missing', () => m.put(`${one}/tutor`, {})],
       ['tutor empty', () => m.put(`${one}/tutor`, { tutorId: '' })],
-      ['comment number', () => m.post(`${one}/comments`, { body: 7 })],
-      ['comment blank', () => m.post(`${one}/comments`, { body: '   ' })],
+      ['label blank', () => m.post(`${URL}/labels`, { name: ' ', color: 'red' })],
+      ['comment blank', () => m.post(`${one}/comments`, { doc: textDoc('   ') })],
       ['page 0', () => m.get(`${one}/comments?page=0`)],
       ['page text', () => m.get(`${one}/events?page=abc`)],
       ['page size 101', () => m.get(`${one}/comments?pageSize=101`)],
@@ -548,7 +571,9 @@ describe('QA follow-up cards', () => {
         studyStatusReason: 'Invented',
       },
     });
-    await trainer.as.post(`${URL}/cards/${card.id}/comments`, { body: 'still here' }).expect(201);
+    await trainer.as
+      .post(`${URL}/cards/${card.id}/comments`, { doc: textDoc('still here') })
+      .expect(201);
     await h.admin.post(`${URL}/cards/${card.id}/move`, { to: 'MOVED_OUT' }).expect(200);
     const board = (await trainer.as.get(`${URL}/boards/${h.generationId}`)).body as FollowupBoard;
     expect(board).toMatchObject({ open: 0, movedOut: 1 });

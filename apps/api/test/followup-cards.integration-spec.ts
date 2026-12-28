@@ -4,6 +4,7 @@ import request, { type Response } from 'supertest';
 import { AuditService } from '../src/audit/audit.service.js';
 import { generateApiKey, hashApiKey } from '../src/integration/integration-key.js';
 import { createHarness, type Api, type Harness } from './qa/support.js';
+import { textDoc } from './support/comment-doc.js';
 import { installQueryCounter } from './support/query-counter.js';
 import { api, insertSession, seedUser, type SeedUserOptions } from './support/test-app.js';
 
@@ -25,7 +26,8 @@ const codeOf = (res: Response) => [
 ];
 
 const comment = async (cardId: string, as: Api, body = COMMENT) =>
-  (await as.post(`${URL}/cards/${cardId}/comments`, { body }).expect(201)).body as FollowupComment;
+  (await as.post(`${URL}/cards/${cardId}/comments`, { doc: textDoc(body) }).expect(201))
+    .body as FollowupComment;
 /** How many subjects a results view lists. */
 const courses = async (as: Api, url: string) =>
   ((await as.get(url).expect(200)).body as { terms: { courses: unknown[] }[] }).terms.flatMap(
@@ -72,7 +74,7 @@ describe('Follow-up boards (integration)', () => {
   const readable = async (studentId = ids[0]) => {
     const card = await add(studentId);
     const c = await comment(card.id, manager);
-    await manager.patch(`${URL}/comments/${c.id}`, { body: 'changed' }).expect(200);
+    await manager.patch(`${URL}/comments/${c.id}`, { doc: textDoc('changed') }).expect(200);
     await manager.patch(`${URL}/cards/${card.id}`, { reason: 'changed' }).expect(200);
     const paths = [
       `cards/${card.id}`,
@@ -300,8 +302,8 @@ describe('Follow-up boards (integration)', () => {
         () => manager.patch(`${URL}/cards/${id}`, { reason: 'x' }),
         () => manager.post(`${URL}/cards/${id}/move`, { to: 'MOVED_OUT' }),
         () => manager.put(`${URL}/cards/${id}/tutor`, { tutorId: null }),
-        () => manager.post(`${URL}/cards/${id}/comments`, { body: 'x' }),
-        () => manager.patch(`${URL}/comments/${commentId}`, { body: 'x' }),
+        () => manager.post(`${URL}/cards/${id}/comments`, { doc: textDoc('x') }),
+        () => manager.patch(`${URL}/comments/${commentId}`, { doc: textDoc('x') }),
       ];
       await graduate();
       for (const change of changes) {
@@ -372,14 +374,16 @@ describe('Follow-up boards (integration)', () => {
       const card = await add();
       const c = await comment(card.id, trainer, 'first');
       expect(c).toMatchObject({ isOwn: true, editedAt: null, author: { name: 'b-trainer' } });
-      const foreign = await manager.patch(`${URL}/comments/${c.id}`, { body: 'theirs' });
+      const foreign = await manager.patch(`${URL}/comments/${c.id}`, { doc: textDoc('theirs') });
       expect(codeOf(foreign)).toEqual([403, 'NOT_COMMENT_AUTHOR']);
-      await trainer.patch(`${URL}/comments/${c.id}`, { body: 'first' }).expect(200);
+      await trainer.patch(`${URL}/comments/${c.id}`, { doc: textDoc('first') }).expect(200);
       expect(await h.ctx.prisma.followupCommentVersion.count()).toBe(0);
 
       // Two edits at once: one after the other, and no text is lost.
       const edits = await Promise.all(
-        ['second', 'third'].map((body) => trainer.patch(`${URL}/comments/${c.id}`, { body })),
+        ['second', 'third'].map((text) =>
+          trainer.patch(`${URL}/comments/${c.id}`, { doc: textDoc(text) }),
+        ),
       );
       expect(edits.map((r) => r.status)).toEqual([200, 200]);
       const list = await manager.get(`${URL}/cards/${card.id}/comments`).expect(200);
@@ -404,11 +408,11 @@ describe('Follow-up boards (integration)', () => {
       const { id } = await add();
       const c = await comment(id, trainer);
       for (let i = 0; i < 29; i++) {
-        await trainer.patch(`${URL}/comments/${c.id}`, { body: COMMENT }).expect(200);
+        await trainer.patch(`${URL}/comments/${c.id}`, { doc: textDoc(COMMENT) }).expect(200);
       }
       for (const refused of [
-        await trainer.patch(`${URL}/comments/${c.id}`, { body: COMMENT }),
-        await trainer.post(`${URL}/cards/${id}/comments`, { body: COMMENT }),
+        await trainer.patch(`${URL}/comments/${c.id}`, { doc: textDoc(COMMENT) }),
+        await trainer.post(`${URL}/cards/${id}/comments`, { doc: textDoc(COMMENT) }),
       ]) {
         expect(codeOf(refused)).toEqual([429, 'RATE_LIMITED']);
       }
@@ -429,14 +433,25 @@ describe('Follow-up boards (integration)', () => {
     it('refuses a dangerous link, a blank and a too long text, on adding and editing', async () => {
       const { id } = await add();
       const c = await comment(id, trainer, 'ok');
+      const bad = {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text: 'x',
+            marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+          },
+        ],
+      };
       for (const [body, status, code] of [
-        ['[x](javascript:alert(1))', 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
-        ['  ', 400, 'VALIDATION_FAILED'],
-        ['a'.repeat(10_001), 400, 'VALIDATION_FAILED'],
+        [{ doc: { type: 'doc', content: [bad] } }, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [{ body: 'Markdown of before' }, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [{ doc: textDoc('  ') }, 400, 'VALIDATION_FAILED'],
+        [{ doc: textDoc('a'.repeat(10_001)) }, 400, 'VALIDATION_FAILED'],
       ] as const) {
-        const added = await trainer.post(`${URL}/cards/${id}/comments`, { body });
+        const added = await trainer.post(`${URL}/cards/${id}/comments`, body);
         expect(codeOf(added)).toEqual([status, code]);
-        const edited = await trainer.patch(`${URL}/comments/${c.id}`, { body });
+        const edited = await trainer.patch(`${URL}/comments/${c.id}`, body);
         expect(codeOf(edited)).toEqual([status, code]);
       }
       await comment(id, trainer, 'ក'.repeat(10_000));
