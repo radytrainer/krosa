@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 
 interface PageHeaderProps {
   title: ReactNode;
@@ -9,9 +10,11 @@ interface PageHeaderProps {
   back?: { href: string; label: string };
   /** Shown beside the title, for example a photo. */
   media?: ReactNode;
+  /** For a narrow column: the actions always lie below the title. */
+  stacked?: boolean;
 }
 
-export function PageHeader({ title, description, actions, back, media }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, back, media, stacked }: PageHeaderProps) {
   return (
     <header className="mb-6 space-y-2">
       {back ? (
@@ -23,7 +26,12 @@ export function PageHeader({ title, description, actions, back, media }: PageHea
           {back.label}
         </Link>
       ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div
+        className={cn(
+          'flex flex-col gap-3',
+          !stacked && 'sm:flex-row sm:items-start sm:justify-between',
+        )}
+      >
         <div className="flex min-w-0 items-start gap-4">
           {media}
           <div className="min-w-0 space-y-1">

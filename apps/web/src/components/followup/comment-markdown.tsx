@@ -5,6 +5,7 @@ import {
 } from '@ssrs/shared';
 import Markdown, { type Options } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
+import { COMMENT_CLASS } from '@/components/followup/comment-doc-view';
 
 /** The tags of each allowed node; a node added to the shared list fails the typecheck here. */
 const TAGS: Record<(typeof FOLLOWUP_MARKDOWN_NODES)[number], string[]> = {
@@ -25,8 +26,8 @@ const SCHEMA = {
   protocols: { href: [...FOLLOWUP_LINK_PROTOCOLS] },
 };
 
-/** Switches off the constructs the server switches off too, so `# x` or `<b>` is ordinary text. */
-function allowedConstructs(this: { data(): object }) {
+/** Switches off all that such a comment never had, so `# x` or `<b>` is ordinary text. */
+export function allowedConstructs(this: { data(): object }) {
   const data = this.data() as { micromarkExtensions?: unknown[] };
   data.micromarkExtensions = [
     ...(data.micromarkExtensions ?? []),
@@ -52,14 +53,14 @@ const COMPONENTS: Options['components'] = {
 };
 
 /** Two spaces before a line's end make it a hard break, so every typed line break is shown. */
-function keepLineBreaks(body: string): string {
+export function keepLineBreaks(body: string): string {
   return body.replace(/([^\\\r\n])\r?\n/g, '$1  \n');
 }
 
-/** A follow-up comment: bold, italic, lists, line breaks and links. Never HTML. */
+/** A comment from before the formatted editor: bold, italic, lists, line breaks and links. Never HTML. */
 export function CommentMarkdown({ body }: { body: string }) {
   return (
-    <div className="space-y-2 text-sm break-words [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6">
+    <div className={COMMENT_CLASS}>
       <Markdown
         remarkPlugins={[allowedConstructs]}
         rehypePlugins={[[rehypeSanitize, SCHEMA]]}

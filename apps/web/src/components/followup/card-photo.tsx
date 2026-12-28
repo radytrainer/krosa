@@ -26,8 +26,8 @@ export function CardPhoto({
   const canUpload = useCan('followup.files.upload') && !card.readOnly;
   const canDelete = useCan('followup.files.delete') && !card.readOnly;
   return (
-    <div className="w-40 shrink-0 space-y-2 sm:w-56">
-      <div className="flex size-40 items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10 sm:size-56">
+    <div className="w-40 shrink-0 space-y-2 sm:w-56 lg:w-40 xl:w-56">
+      <div className="flex size-40 items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10 sm:size-56 lg:size-40 xl:size-56">
         {photo?.status === 'CLEAN' && canView ? (
           <PhotoImage key={photo.id} photo={photo} alt={`Photo of ${card.student.fullName}`} />
         ) : (

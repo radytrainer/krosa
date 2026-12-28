@@ -205,31 +205,200 @@ test('2. a trainer adds a student from the board, once', async () => {
   await expect(dialog.getByRole('button', { name: `Choose ${name(1)}` })).toHaveCount(0);
 });
 
-test('3. comments: formats and links, never HTML; an edit keeps the earlier text', async () => {
+/** Opens the box to write in: its editor is downloaded only then. */
+async function openComposer(page: Page) {
+  await page.getByRole('button', { name: 'New comment' }).click();
+  const box = page.getByRole('textbox', { name: 'New comment' });
+  await expect(box).toBeFocused();
+  return box;
+}
+
+test('3. comments: formatted like Word, never HTML; an edit keeps the earlier text', async () => {
   await trainer.goto(cardUrl);
-  const box = trainer.getByLabel('New comment');
-  await box.fill('First');
-  await box.selectText();
-  await trainer.getByRole('button', { name: 'Bold' }).click();
-  await expect(box).toHaveValue('**First**');
-  await box.fill('**First** line\nsecond line\n<img src=x> [site](https://example.org/)');
-  await trainer.getByRole('button', { name: 'Add comment' }).click();
-  await expect(box).toHaveValue('');
+  await expect(trainer.getByText('No comments yet')).toBeVisible();
+  const box = await openComposer(trainer);
+  const send = trainer.getByRole('button', { name: 'Add comment' });
+  await expect(send).toBeDisabled();
+  const bold = trainer
+    .getByRole('group', { name: 'Text format' })
+    .getByRole('button', { name: 'Bold' });
+  await bold.click();
+  await expect(bold).toHaveAttribute('aria-pressed', 'true');
+  await box.pressSequentially('First');
+  await bold.click();
+  await box.pressSequentially(' line');
+  await box.press('Enter');
+  await box.pressSequentially('second line <img src=x> ');
+  await trainer.getByRole('button', { name: 'Link', exact: true }).click();
+  const address = trainer.getByLabel('Link address');
+  await address.fill('javascript:alert(1)');
+  await address.press('Enter');
+  await expect(trainer.getByText(/Use a web address/)).toBeVisible();
+  await address.fill('https://example.org/');
+  await address.press('Enter');
+  await box.press('Enter');
+  await trainer.getByLabel('Text style').selectOption({ label: 'Heading 2' });
+  await box.pressSequentially('Next steps');
+  await box.press('Control+Enter');
   const comment = comments(trainer).getByRole('listitem').first();
   await expect(comment.locator('strong')).toHaveText('First');
+  await expect(box).toHaveText('');
+  await expect(comment.getByRole('heading', { name: 'Next steps' })).toBeVisible();
   await expect(comment).toContainText('<img src=x>');
   await expect(comment.locator('img')).toHaveCount(0);
-  const link = comment.getByRole('link', { name: 'site' });
+  const link = comment.getByRole('link', { name: 'https://example.org/' });
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer nofollow');
 
   await comment.getByRole('button', { name: /^Edit/ }).click();
-  await comment.getByLabel('Edit your comment').fill('Second text');
+  const edit = comment.getByRole('textbox', { name: 'Edit your comment' });
+  await expect(edit).toBeFocused();
+  await expect(edit).toContainText('Next steps');
+  await edit.fill('Second text');
   await comment.getByRole('button', { name: 'Save comment' }).click();
   await expect(comment).toContainText('Second text');
+  await expect(edit).toHaveCount(0);
   await comment.getByRole('button', { name: /^edited/ }).click();
   await expect(trainer.getByRole('dialog', { name: 'Earlier texts' })).toContainText('second line');
   await trainer.keyboard.press('Escape');
+});
+
+test('3b. the thread reads like a chat: newest at the bottom, earlier ones on request', async () => {
+  const prisma = db();
+  const cardId = cardUrl.split('/').at(-1)!;
+  try {
+    // Written before the formatted editor (no document), long ago.
+    const { authorId } = await prisma.followupComment.findFirstOrThrow({ where: { cardId } });
+    await prisma.followupComment.createMany({
+      data: Array.from({ length: 25 }, (_, i) => ({
+        cardId,
+        authorId,
+        body: i === 24 ? '**Old** number 24' : `Old number ${i}`,
+        createdAt: new Date(Date.UTC(2026, 0, 5, 3, i)),
+      })),
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+  await trainer.goto(cardUrl);
+  const items = comments(trainer).getByRole('listitem');
+  await expect(items).toHaveCount(20);
+  await expect(items.last()).toContainText('Second text');
+  await expect(items.last()).toBeInViewport();
+  await expect(items.last()).toContainText('Today');
+  await expect(items.first()).toContainText('05 Jan 2026');
+  // An old comment is still shown with its formats, and opens in the editor.
+  await expect(items.nth(18).locator('strong')).toHaveText('Old');
+  await items.nth(18).getByRole('button', { name: /^Edit/ }).click();
+  await expect(items.nth(18).getByRole('textbox').locator('strong')).toHaveText('Old');
+  await items.nth(18).getByRole('button', { name: 'Cancel' }).click();
+
+  await trainer.getByRole('button', { name: 'Show earlier comments' }).click();
+  await expect(items).toHaveCount(26);
+  await expect(items.first()).toContainText('Old number 0');
+  await expect(items.first()).not.toBeInViewport(); // the reader stays where they were
+  await expect(trainer.getByRole('button', { name: 'Show earlier comments' })).toHaveCount(0);
+});
+
+test('3b2. an unsent comment is still there after leaving the card and coming back', async () => {
+  await trainer.goto(cardUrl);
+  const box = await openComposer(trainer);
+  await box.pressSequentially('Not sent yet');
+  await trainer.getByRole('link', { name: 'Student page' }).click();
+  await expect(trainer).toHaveURL(/\/admin\/followup\/students\//);
+  await trainer.goBack();
+  await expect(box).toHaveText('Not sent yet');
+  await expect(box).not.toBeFocused();
+  await box.fill('');
+  await expect(trainer.getByRole('button', { name: 'Add comment' })).toBeDisabled();
+});
+
+test('3b3. pasted tables keep their values apart; Undo does not bring a sent comment back', async () => {
+  await trainer.goto(cardUrl);
+  const box = await openComposer(trainer);
+  await trainer.evaluate(`(() => {
+    const data = new DataTransfer();
+    data.setData(
+      'text/html',
+      '<table><tr><td>10</td><td></td><td><p>20</p><p>a</p></td></tr><tr><th>30</th><td>40</td><td>50</td></tr></table><ul><li><h2>In a list</h2></li></ul>',
+    );
+    document.activeElement.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true }),
+    );
+  })()`);
+  await expect(box.locator('p')).toHaveText(['10 | | 20 a', '30 | 40 | 50', 'In a list']);
+  await expect(box.getByRole('listitem')).toHaveText('In a list');
+  await box.press('Control+Enter');
+  await expect(box).toHaveText('');
+  await expect(
+    comments(trainer).getByRole('listitem').filter({ hasText: '30 | 40 | 50' }),
+  ).toHaveCount(1);
+  await expect(trainer.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await box.press('Control+z');
+  await expect(box).toHaveText('');
+});
+
+test('3c. labels: created, put on, filtered on the board, deleted everywhere', async () => {
+  await trainer.goto(cardUrl);
+  const add = trainer.getByRole('button', { name: 'Add label' });
+  const onCard = trainer.getByRole('list', { name: 'Labels on this card' });
+  const search = trainer.getByLabel('Search or type a new label');
+  await add.click();
+  await search.fill('FUP Late');
+  await trainer.getByRole('radio', { name: 'Red' }).check();
+  await trainer.getByRole('button', { name: 'Create “FUP Late”' }).click();
+  await expect(onCard).toContainText('FUP Late');
+  // The same name in other capitals is the same label.
+  await search.fill('fup  late');
+  await expect(trainer.getByRole('button', { name: /^Create/ })).toHaveCount(0);
+  const choice = trainer.getByRole('button', { name: 'FUP Late', exact: true });
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  await choice.click();
+  await expect(onCard).toHaveCount(0);
+  await choice.click();
+  await expect(onCard).toContainText('FUP Late');
+  await trainer.keyboard.press('Escape');
+  await trainer.getByRole('button', { name: 'Remove label FUP Late' }).click();
+  await expect(onCard).toHaveCount(0);
+  await add.click();
+  await choice.click();
+  await expect(onCard).toContainText('FUP Late');
+  const history = trainer.getByRole('list', { name: 'History' });
+  await expect(history).toContainText('Label added: FUP Late');
+  await expect(history).toContainText('Label removed: FUP Late');
+
+  await trainer.goto(`/admin/followup/${generationId}`);
+  const card = trainer.getByRole('region', { name: 'Class A' }).getByRole('listitem').first();
+  await expect(card.getByRole('list', { name: 'Labels' })).toContainText('FUP Late');
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await trainer.getByLabel('Label', { exact: true }).selectOption({ label: 'FUP Late' });
+  await expect(trainer).toHaveURL(/label=/);
+  await expect(trainer.getByText('1 student with these filters')).toBeVisible();
+
+  // On a card: deleting asks first, with the number of cards. On none: it goes at once.
+  await trainer.goto(cardUrl);
+  await add.click();
+  await search.fill('FUP Unused');
+  await trainer.getByRole('button', { name: 'Create “FUP Unused”' }).click();
+  await expect(onCard).toContainText('FUP Unused');
+  const unused = trainer.getByRole('button', { name: 'FUP Unused', exact: true });
+  await unused.click();
+  await expect(onCard).not.toContainText('FUP Unused');
+  await trainer.getByRole('button', { name: 'Delete label FUP Unused everywhere' }).click();
+  await expect(unused).toHaveCount(0);
+  await expect(trainer.getByRole('alertdialog')).toHaveCount(0);
+  await trainer.getByRole('button', { name: 'Delete label FUP Late everywhere' }).click();
+  const confirm = trainer.getByRole('alertdialog');
+  await expect(confirm).toContainText('taken off 1 card');
+  await confirm.getByRole('button', { name: 'Delete label' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(onCard).toHaveCount(0);
+
+  // One stays on the card, for the read-only board below.
+  await add.click();
+  await search.fill('FUP Kept');
+  await trainer.getByRole('button', { name: 'Create “FUP Kept”' }).click();
+  await expect(onCard).toContainText('FUP Kept');
 });
 
 test('4. a manager assigns the tutor and moves the card; each opening asks once', async () => {
@@ -309,7 +478,8 @@ test('7. a graduated generation is read-only: everything visible, nothing to cha
   } finally {
     await prisma.$disconnect();
   }
-  const changes = /^(New follow-up|Edit|Move|Assign|Change tutor|Add comment)/;
+  const changes =
+    /^(New follow-up|New comment|Edit|Move|Assign|Change tutor|Add comment|Add label|Remove label)/;
   await trainer.setViewportSize({ width: 1280, height: 720 });
   // The trainer wrote the comment; the manager may move and assign.
   for (const page of [trainer, manager]) {
@@ -321,6 +491,7 @@ test('7. a graduated generation is read-only: everything visible, nothing to cha
     await page.goto(cardUrl);
     await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
     await expect(comments(page)).toContainText('Second text');
+    await expect(page.getByRole('list', { name: 'Labels on this card' })).toContainText('FUP Kept');
     await expect(page.getByRole('button', { name: changes })).toHaveCount(0);
     await expect(page.getByLabel('New comment')).toHaveCount(0);
   }

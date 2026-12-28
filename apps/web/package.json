@@ -8,12 +8,18 @@
     "build": "next build",
     "start": "next start --port 3000",
     "lint": "eslint --max-warnings=0",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --import ./test/register.mjs --test test/*.test.tsx"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@ssrs/shared": "workspace:*",
     "@tanstack/react-query": "^5.104.5",
+    "@tiptap/extension-bubble-menu": "3.35.3",
+    "@tiptap/extension-highlight": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/react": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.0",
     "lucide-react": "^1.61.0",

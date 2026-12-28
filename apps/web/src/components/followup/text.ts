@@ -1,6 +1,8 @@
 import {
+  FOLLOWUP_CARD_LABELS_MAX,
   FOLLOWUP_FILES_MAX,
   FOLLOWUP_FILE_RESTORE_DAYS,
+  FOLLOWUP_LABELS_MAX,
   type FollowupFileErrorCode,
   type FollowupStudent,
 } from '@ssrs/shared';
@@ -41,7 +43,11 @@ const REFUSALS: Record<string, string> = {
     'This person can no longer be a tutor: the account is disabled or is not a Trainer. Choose another one.',
   NOT_COMMENT_AUTHOR: 'Only the person who wrote a comment can edit it.',
   COMMENT_FORMAT_NOT_ALLOWED:
-    'Use only bold, italic, short lists and links. A link must start with http://, https:// or mailto:. A comment with very many links, lines, * or _ characters, or lists inside lists, is refused too.',
+    'This comment has formatting that is not allowed. Select it, choose “Clear formatting” and try again.',
+  LABEL_EXISTS: 'A label with this name already exists. Choose it from the list.',
+  LABEL_CHANGED:
+    'The number of cards with this label has changed. Check the new number and try again.',
+  LABEL_LIMIT: `A card can have ${FOLLOWUP_CARD_LABELS_MAX} labels, and there can be ${FOLLOWUP_LABELS_MAX} labels in all. Take one off or delete one first.`,
   GENERATION_GRADUATED: 'The generation has graduated, so its follow-up board is read-only.',
   GENERATION_ARCHIVED: 'The generation is archived, so its follow-up board is read-only.',
 };
@@ -52,6 +58,13 @@ export function followupError(error: unknown): string {
   // Also when a proxy in front of the API refused the size.
   if (error.status === 413) return FILE_REFUSALS.FILE_TOO_LARGE;
   return REFUSALS[error.code] ?? error.message;
+}
+
+export function commentError(error: Error): string {
+  if (error instanceof ApiError && error.status === 413) {
+    return 'This comment is too long. Shorten it, or write two comments.';
+  }
+  return followupError(error);
 }
 
 /** The card a refused "add" already found, or null. */

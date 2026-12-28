@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { BoardPhoto } from '@/components/followup/card-photo';
+import { BoardLabels } from '@/components/followup/label-chips';
 import { ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
 import { NewFollowupButton } from '@/components/followup/new-followup';
 import { Can } from '@/components/app/can';
@@ -50,7 +51,7 @@ function tutorMatches(card: FollowupCardSummary, filter: string, myId: string | 
 export default function FollowupBoardPage() {
   const { generationId } = useParams<{ generationId: string }>();
   const { me } = useAuth();
-  const { values, set } = useUrlState(['class', 'tutor', 'state', 'column'] as const);
+  const { values, set } = useUrlState(['class', 'tutor', 'label', 'state', 'column'] as const);
   const {
     data: board,
     error,
@@ -66,10 +67,21 @@ export default function FollowupBoardPage() {
   const classes = [...classNames].map(classColumn);
   const tutors = new Map(board.cards.flatMap((c) => (c.tutor ? [[c.tutor.id, c.tutor]] : [])));
 
+  // One choice per name: a label deleted and created again has another id on older cards.
+  const byName = Map.groupBy(
+    board.cards.flatMap((c) => c.labels),
+    (l) => l.name.toLowerCase(),
+  );
+  const labels = [...byName.values()]
+    .map((same) => ({ name: same[0]!.name, ids: new Set(same.map((l) => l.id)) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const chosenLabel = labels.find((l) => l.ids.has(values.label));
+
   const cards = board.cards.filter(
     (c) =>
       (!values.class || classColumn(c.student.className).key === values.class) &&
       (!values.state || c.status === values.state) &&
+      (!values.label || c.labels.some((l) => chosenLabel?.ids.has(l.id))) &&
       tutorMatches(c, values.tutor, me?.id),
   );
   const columns = [
@@ -84,7 +96,7 @@ export default function FollowupBoardPage() {
     columns.find((c) => c.cards.length > 0) ??
     columns[0]
   )?.key;
-  const filtered = !!(values.class || values.tutor || values.state);
+  const filtered = !!(values.class || values.tutor || values.label || values.state);
 
   return (
     <>
@@ -112,9 +124,10 @@ export default function FollowupBoardPage() {
         />
       ) : (
         <>
-          <div className="mb-4 grid gap-2 sm:grid-cols-[10rem_16rem_12rem_auto] sm:justify-start">
+          <div className="mb-4 grid gap-2 sm:flex sm:flex-wrap">
             <NativeSelect
               aria-label="Class"
+              className="sm:w-40"
               value={values.class}
               onChange={(e) => set({ class: e.target.value })}
             >
@@ -127,6 +140,7 @@ export default function FollowupBoardPage() {
             </NativeSelect>
             <NativeSelect
               aria-label="Tutor"
+              className="sm:w-64"
               value={values.tutor}
               onChange={(e) => set({ tutor: e.target.value })}
             >
@@ -141,7 +155,29 @@ export default function FollowupBoardPage() {
               ))}
             </NativeSelect>
             <NativeSelect
+              aria-label="Label"
+              className="sm:w-48"
+              value={values.label}
+              disabled={labels.length === 0 && !values.label}
+              onChange={(e) => set({ label: e.target.value })}
+            >
+              <option value="">All labels</option>
+              {/* Taken off its last card since: still what the address asks for. */}
+              {values.label && !chosenLabel ? (
+                <option value={values.label}>A label on no card here</option>
+              ) : null}
+              {labels.map((l) => (
+                <option
+                  key={l.name.toLowerCase()}
+                  value={l === chosenLabel ? values.label : [...l.ids][0]}
+                >
+                  {l.name}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect
               aria-label="Open or moved out"
+              className="sm:w-48"
               value={values.state}
               onChange={(e) => set({ state: e.target.value })}
             >
@@ -152,7 +188,9 @@ export default function FollowupBoardPage() {
             {filtered ? (
               <Button
                 variant="ghost"
-                onClick={() => set({ class: null, tutor: null, state: null, column: null })}
+                onClick={() =>
+                  set({ class: null, tutor: null, label: null, state: null, column: null })
+                }
               >
                 Clear filters
               </Button>
@@ -227,6 +265,7 @@ function BoardCard({ card, movedOut }: { card: FollowupCardSummary; movedOut: bo
           </p>
         </div>
       </div>
+      <BoardLabels labels={card.labels} />
       <p className="break-words whitespace-pre-wrap">{card.reason}</p>
       <div className="text-xs">
         <span className="text-muted-foreground">Tutor: </span>
