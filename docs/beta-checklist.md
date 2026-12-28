@@ -86,3 +86,5 @@ Each one needs its migration in `krosa_beta` first (owner approval, through `scr
     and worker, then export one student's PDF and open it: this is the first run of the app's
     converter against a real LibreOffice. Without these steps, Word export works and PDF shows as
     unavailable.
+20. **Follow-up photo and files** (decisions FL1–FL9). A private S3 bucket, GuardDuty scanning and an
+    instance role: [runbook.md](runbook.md) "Follow-up files".

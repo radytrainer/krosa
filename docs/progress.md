@@ -7,6 +7,24 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-12-28_
 
+## Photo and files on follow-up cards, Phase 3 (2026-12-28, built, not deployed)
+
+Plan: `plan-student-followup.md`; decisions FL1–FL9. Branch `feature/followup-phase1`. Migrations
+`20261229090000_followup_file_events` and `20261229090100_followup_files` applied to `ssrs_test`
+only; `ssrs` and `krosa_beta` wait for approval. Team mode: task-reviewer and security-reviewer PASS
+(findings fixed), QA PASS with two small defects. Fixed after QA: workbooks whose linked workbook is
+missing or has a long path were refused as "contains macros". Left as it is: "Last changed" on a card
+does not count comments or files.
+
+| Check                  | Result                                                                                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                                                                                                                              |
+| unit                   | 814 pass; after the last fix only the file checks again, 59 pass                                                                                                                                                                  |
+| integration            | 1119 pass, 5 skipped, not in one run: one test failed when the laptop slept and three guard tests did not know the new routes (extended); those four files then passed, 90                                                        |
+| e2e                    | 96 pass, not in one run: one spec expected an old message, and passed after the text was corrected; session-rules 11 on their own; QA's browser spec 9                                                                            |
+| Not verified           | real S3 and GuardDuty, signed links in a browser, a 10 MB upload through the server's proxy, memory on the server, files saved by real Excel or Google Docs, photos from a real phone; the way back ran on a disposable copy only |
+| Known, minor           | a Trainer cannot clear a blocked or failed file; "Not uploaded" stays until the next upload or a reload                                                                                                                           |
+
 ## Trainers view the academic pages, RO12 (2026-12-28, built, not deployed)
 
 Dashboard, Generations, Students and Subject monitoring are view-only for Trainers, unreleased marks

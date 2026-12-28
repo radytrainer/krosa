@@ -183,14 +183,15 @@ export on the student and generation pages, and transcript settings.
 
 ### 2.9c Student follow-up (FUP) — added 2026-12-25, decisions FC1–FC10
 
-| ID     | Requirement                                                                                                                                      |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| FUP-01 | Managers, Coordinators and Trainers see one board per generation: a column per class and "Moved out", filtered by class, tutor and state.        |
-| FUP-02 | They find a student by ID or name and add them with a reason. One card per student.                                                              |
-| FUP-03 | A card shows the profile, released results, reason, tutor, comments and history. Comments can be edited by their author; earlier texts are kept. |
-| FUP-04 | Only Managers and Coordinators move a card and assign its tutor.                                                                                 |
-| FUP-05 | A Trainer can sync one student from the student's page, and views the academic pages without changing them (RO12).                               |
-| FUP-06 | Students, the Admin and outside systems never learn that a card exists. Reading and changing a card is audited with IDs only.                    |
+| ID     | Requirement                                                                                                                                          |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FUP-01 | Managers, Coordinators and Trainers see one board per generation: a column per class and "Moved out", filtered by class, tutor and state.            |
+| FUP-02 | They find a student by ID or name and add them with a reason. One card per student.                                                                  |
+| FUP-03 | A card shows the profile, released results, reason, tutor, comments and history. Comments can be edited by their author; earlier texts are kept.     |
+| FUP-04 | Only Managers and Coordinators move a card and assign its tutor.                                                                                     |
+| FUP-05 | A Trainer can sync one student from the student's page, and views the academic pages without changing them (RO12).                                   |
+| FUP-06 | Students, the Admin and outside systems never learn that a card exists. Reading and changing a card is audited with IDs only.                        |
+| FUP-07 | A card can hold one photo and up to 20 files, opened only after a clean virus scan; Managers and Coordinators can delete and restore them (FL1–FL9). |
 
 ### 2.10 Audit & monitoring (OBS)
 

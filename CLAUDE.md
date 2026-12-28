@@ -17,6 +17,7 @@ release terms and manage students.
 | `packages/database`   | Prisma schema, migrations, defaults (`ssrs_apply_term_defaults`)            |
 | `packages/shared`     | Types and rules shared by API, worker and web (grading, results)            |
 | `packages/transcript` | Transcript Word template filling, PDF via LibreOffice, ZIP export           |
+| `packages/storage`    | Follow-up files: private S3 bucket, or a local folder for development       |
 | `e2e`                 | Playwright end-to-end scenario                                              |
 | `docs`                | Requirements, design, decisions, operations; start at the table below       |
 
@@ -29,7 +30,7 @@ release terms and manage students.
 | [delivery-plan-2027.md](docs/delivery-plan-2027.md)                       | Decisions D1–D38, the term-workbook design |
 | [plan-group-chat-notifications.md](docs/plan-group-chat-notifications.md) | Telegram group notices (TG1–TG6)           |
 | [plan-transcript-export.md](docs/plan-transcript-export.md)               | Transcript export (TR1–TR14)               |
-| [plan-student-followup.md](docs/plan-student-followup.md)                 | Follow-up board and roles (SF1–SF14)       |
+| [plan-student-followup.md](docs/plan-student-followup.md)                 | Follow-up board, files, roles (SF1–SF14)   |
 | [google-sheets-template.md](docs/google-sheets-template.md)               | The sheet format and import rules          |
 | [database-design.md](docs/database-design.md)                             | Tables and constraints                     |
 | [api-specification.md](docs/api-specification.md)                         | Every route                                |
@@ -88,9 +89,10 @@ E2E_CHANNEL=msedge pnpm test:e2e
   do changes only by migration (decisions.md RO1–RO12). "Admin" for academic work below and above means
   Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
-- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10) are sensitive: only roles with
+- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9) are sensitive: only roles with
   `followup.read` see them. No student, integration, Admin or audit response may show that a card
-  exists; reasons and comments never go to logs or the audit log. A student with a card is never
+  exists; reasons, comments and file names never go to logs or the audit log. A file opens only after a
+  clean virus scan. A student with a card is never
   deleted, except with their archived generation. Follow-up pages show released results only; Trainers
   may view unreleased marks on the academic pages, never change them (RO12).
 - Teacher comments are plain text; never render them as HTML.

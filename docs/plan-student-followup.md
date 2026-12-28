@@ -156,6 +156,8 @@ commit.
 
 ## 7. Phase 3: photo and attachments
 
+Built 2026-12-28 (decisions.md FL1–FL9); AWS setup: [runbook.md](runbook.md) "Follow-up files".
+
 - One photo per card, plus Word, Excel, PDF and image files. 10 MB per file, 20 files per card.
 - The type is checked from the content, not the name. Files with macros are refused. Images are
   encoded again, which removes hidden data such as location.

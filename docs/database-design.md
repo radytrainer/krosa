@@ -545,6 +545,24 @@ Migration `20261228090000_trainer_view_access` (RO12) adds `generations.read`, `
 `monitoring.read` to the `TRAINER` set. Going back, run its script
 (`prisma/reverts/20261228090000_trainer_view_access.sql`) before the one above.
 
+### Follow-up files (migrations `20261229090000_followup_file_events`, `20261229090100_followup_files`)
+
+Decisions FL1–FL9. The files are not in the database: they are in storage under `followup/<row id>`.
+
+- `followup_attachments`: `card_id`, `kind` (PHOTO, FILE), `status` (UPLOADING, SCANNING, CLEAN,
+  BLOCKED, FAILED), `file_name` (CHECK 1–200), `content_type` (CHECK: five types), `size_bytes` (CHECK
+  up to 10 MB), `uploaded_by`, `created_at`, `scanned_at`, `deleted_at` / `deleted_by` (both or
+  neither), `purged_at` (gone from storage; only for a deleted, blocked or failed file). A partial
+  unique index allows one current photo per card. The 20-file limit is in the API, under the card lock.
+- `followup_file_deletions`: `attachment_id`, `queued_at`: stored files whose row is gone. The worker
+  removes the file, then the row.
+- `followup_card_events.attachment_id`, set exactly for FILE_ADDED, FILE_DELETED and FILE_RESTORED.
+
+The app role cannot delete attachment rows. `ssrs_delete_generation` counts `followupFiles`, queues
+the stored files and deletes the rows. Way back: `prisma/reverts/20261229090100_followup_files.sql`
+undoes both migrations, before the older scripts above; it refuses while there are files, unless
+confirmed, and leaves the stored files behind.
+
 ## Generation lifecycle (migration `20261204120000_generation_lifecycle`)
 
 **Graduated** is never stored: a generation with `status = ACTIVE` and `end_date` before today in

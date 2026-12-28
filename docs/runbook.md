@@ -486,6 +486,32 @@ is stored in the database; posts are jobs in Redis (queue `followup`).
 - **Wrong password on their side:** posts retry with backoff for about 4 hours, then fail with an
   audit entry each. Fix the setting, restart, and resend the term.
 
+## Follow-up files (AWS setup, turn on or off)
+
+Off until `FOLLOWUP_FILES_STORAGE` is set (decisions.md FL7). First confirm PNC has the students'
+permission for photos (FL9). In the AWS console, region `ap-southeast-2`:
+
+1. **Bucket.** Private: Block Public Access fully on, ACLs disabled, default encryption on, **versioning
+   and Object Lock off** (with versions, a file "removed for good" would stay). Add a bucket policy that
+   refuses requests without TLS (`aws:SecureTransport` false).
+2. **Scan.** GuardDuty → Malware Protection for S3 → enable for this bucket and turn on **tagging of
+   scanned objects**, before the first upload (older files are never tagged). Also add the AWS
+   [tag-based access policy](https://docs.aws.amazon.com/guardduty/latest/ug/tag-based-access-s3-malware-protection.html):
+   reads need a clean tag and only GuardDuty may set it. The worker reads the tag `GuardDutyMalwareScanStatus`; without it every file ends
+   as "could not be checked".
+3. **Server access.** An IAM role for EC2, attached to the instance, with only `s3:PutObject`,
+   `s3:GetObject`, `s3:DeleteObject` and `s3:GetObjectTagging` on `<bucket>/followup/*`. Not
+   `s3:PutObjectTagging`: the server must not be able to mark a file clean. No access keys.
+4. **Budget.** A billing alarm; prices are in plan-student-followup.md §7.
+5. **Server.** Set `FOLLOWUP_FILES_STORAGE=s3`, `FOLLOWUP_FILES_BUCKET` and `FOLLOWUP_FILES_REGION` in
+   `/etc/ssrs/app.env`, restart `ssrs-api` and `ssrs-worker`.
+6. **Check.** On a test student's card upload a PDF: it becomes Ready and downloads. Then upload the
+   harmless EICAR test text inside an accepted file: it must become Blocked.
+
+Turn off: remove `FOLLOWUP_FILES_STORAGE` and restart both; the section is hidden and nothing is
+deleted. Database backups do not contain the files. After restoring an older database, files removed
+since then cannot come back, and files added since then stay in the bucket without a row.
+
 ## Server lost
 
 Without automatic backups, the data since the last dump copied off the server is lost. Launch a new

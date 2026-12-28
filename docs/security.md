@@ -244,6 +244,14 @@ Notes about behaviour and personal problems: the most sensitive text in the syst
 - Comment Markdown is limited to an allowlist on the server and sanitized again in the browser.
 - The application role cannot delete cards or comments, or rewrite their history.
 
+**Files (FL1–FL9).** The type comes from the content; images are written again without hidden data;
+macros, links to outside content and unusual archives are refused; the size of what is unpacked is
+bounded. At most 4 uploads run at once (2 per person) and one file is checked at a time, for the
+server's memory. Only a clean, not deleted file opens, on every route. Files are stored under a random
+ID in a private bucket; the server uses its instance role. File names never reach logs or audit rows.
+Known and accepted: a download link works for anyone who has it during its 60 seconds; the virus scan
+does not prove a file is harmless.
+
 ## 9. Data protection & retention
 
 - Academic records retained indefinitely by default (institutional policy may override); archived,
