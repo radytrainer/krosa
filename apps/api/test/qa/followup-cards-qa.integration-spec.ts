@@ -22,8 +22,8 @@ import {
 } from './support.js';
 
 /**
- * QA: Follow-up boards and cards (decisions.md FC1-FC10, SF7, RO9, RO10) beyond the builders'
- * specs: what a Trainer is refused leaves no trace, Admin and student on every follow-up route
+ * QA: Follow-up boards and cards (decisions.md FC1-FC10, SF7, RO9, RO10, RO12) beyond the builders'
+ * specs: what a Trainer may view and is refused (RO12), refusals leave no trace, Admin and student on every follow-up route
  * with real ids, no hint in the Admin's responses, a Trainer's student sync followed to the end,
  * invalid input. The API log: followup-log-qa.integration-spec.ts. Invented texts only.
  */
@@ -148,28 +148,96 @@ describe('QA follow-up cards', () => {
     expect(back.body.status).toBe('OPEN');
   });
 
-  it('SF7: a Trainer reads no monitoring, academic results, sync list or audit, with real ids', async () => {
+  it('RO12: a Trainer views the academic pages, unreleased marks included; follow-up stays released only', async () => {
     const offering = await h.ctx.prisma.courseOffering.findFirstOrThrow({
       where: { title: 'Logic' },
     });
     const source = await h.ctx.prisma.googleSheetSource.findFirstOrThrow();
     const job = await h.ctx.prisma.syncJob.findFirstOrThrow();
     const q = `generationId=${h.generationId}&termNumber=1&subjectId=${offering.courseId}`;
+    const withLastSync: string[] = [];
+    // The same answer as the Manager's, but for the dashboard's jobs and the
+    // sheet and job of the last sync.
     for (const path of [
+      'dashboard',
+      'generations',
+      `generations/${h.generationId}`,
+      `generations/${h.generationId}/terms`,
+      'programs',
+      `terms/${h.termId}/classes`,
+      `terms/${h.termId}/student-issues`,
+      'students',
+      `students?q=${S1}`,
+      `students/${s1}`,
+      `students/${s1}/results`,
       'monitoring/generations',
       `monitoring/terms/${h.generationId}/1/subjects`,
       `monitoring/subjects/summary?${q}`,
       `monitoring/subjects/students?${q}`,
-      `students/${s1}`,
-      `students/${s1}/results`,
-      `students?q=${S1}`,
+    ]) {
+      const manager = await h.admin.get(`${ADMIN_V1}/${path}`).expect(200);
+      const res = await trainer.as.get(`${ADMIN_V1}/${path}`);
+      expect(res.status, path).toBe(200);
+      if (path === 'dashboard') {
+        expect(manager.body.recentJobs).not.toEqual([]);
+        expect(res.body.recentJobs).toHaveLength(manager.body.recentJobs.length);
+        expect(res.text).not.toMatch(/spreadsheetId|requestedBy|studentCode|failureMessage|counts/);
+        delete manager.body.recentJobs;
+        delete res.body.recentJobs;
+      }
+      if (manager.body.lastSync) {
+        const { lastSyncedAt, jobStatus, errorCount, warningCount } = manager.body.lastSync;
+        expect(manager.body.lastSync).toMatchObject({ sourceId: source.id, label: 'Sheet A' });
+        expect(manager.body.lastSync.jobId).toEqual(expect.any(String));
+        expect(lastSyncedAt).toEqual(expect.any(String));
+        expect(res.body.lastSync, path).toEqual({
+          sourceId: null,
+          label: null,
+          spreadsheetTitle: null,
+          lastSyncedAt,
+          jobId: null,
+          jobStatus,
+          errorCount,
+          warningCount,
+        });
+        expect(res.text, path).not.toContain(source.id);
+        expect(res.headers['cache-control'], path).toContain('no-store');
+        // Asked again after the Trainer: the Manager still gets the whole answer.
+        expect((await h.admin.get(`${ADMIN_V1}/${path}`)).body, path).toEqual(manager.body);
+        withLastSync.push(path.split(/[/?]/)[1]!);
+        delete manager.body.lastSync;
+        delete res.body.lastSync;
+      }
+      expect(res.body, path).toEqual(manager.body);
+      // Nothing on these pages tells that a follow-up card exists.
+      expect(res.text, path).not.toMatch(/follow|cardId|Zq-/i);
+    }
+    expect(withLastSync).toEqual(['terms', 'subjects']);
+    // Nothing is released, and the marks are there.
+    expect(await h.ctx.prisma.courseOffering.count({ where: { visibility: 'VISIBLE' } })).toBe(0);
+    const results = (await trainer.as.get(`${ADMIN_V1}/students/${s1}/results`)).body;
+    const courses = results.terms.flatMap((t: { courses: unknown[] }) => t.courses);
+    expect(courses).toContainEqual(
+      expect.objectContaining({ title: 'Logic', finalScore: expect.any(String) }),
+    );
+    const marks = (await trainer.as.get(`${ADMIN_V1}/monitoring/subjects/students?${q}`)).body;
+    expect(JSON.stringify(marks.data)).toContain('"mark"');
+
+    // Sheets, syncs, transcripts, accounts and the audit log stay closed.
+    for (const path of [
       `students/${s1}/deletion-check`,
       `students/${s1}/transcript/check`,
-      `generations/${h.generationId}`,
+      `terms/${h.termId}/transcript-subjects`,
+      'transcript-settings',
+      `generations/${h.generationId}/sources`,
+      `generations/${h.generationId}/deletion-preview`,
+      `generations/${h.generationId}/chat`,
       `sources/${source.id}`,
+      `sources/${source.id}/mappings`,
+      `sources/${source.id}/sync-history`,
+      'sync',
       `sync/${job.id}`,
       `sync/${job.id}/errors`,
-      'dashboard',
       'audit-logs',
     ]) {
       expect((await h.admin.get(`${ADMIN_V1}/${path}`)).status, `manager ${path}`).toBeLessThan(
@@ -188,6 +256,97 @@ describe('QA follow-up cards', () => {
       const res = await trainer.as.get(`${URL}/${path}`).expect(200);
       expect(res.text, path).not.toMatch(/Logic|finalScore|finalGrade|"mark/);
     }
+  });
+
+  it('RO12: every write of a Trainer on the viewed pages is refused and changes nothing', async () => {
+    const p = h.ctx.prisma;
+    const gen = `generations/${h.generationId}`;
+    const issue = await p.studentTermIssue.create({
+      data: {
+        termId: h.termId,
+        studentId: s1,
+        studentCode: S1,
+        kind: 'PROGRAM_SWITCH',
+        detail: { from: 'WEP', to: 'SNAC', class: 'A' },
+      },
+    });
+    const { code } = await p.generation.findUniqueOrThrow({ where: { id: h.generationId } });
+    const { programs } = (await h.admin.get(`${ADMIN_V1}/terms/${h.termId}/classes`).expect(200))
+      .body as { programs: { code: string; classes: { name: string }[] }[] };
+    const classes = programs.map((x) => ({
+      program: x.code,
+      classes: x.classes.map((c) => c.name),
+    }));
+    /** Route, path and a body for it. */
+    const writes: [route: string, path: string, body: object][] = [
+      [
+        'post generations',
+        'generations',
+        { code: 'GENQA1', name: 'QA', startDate: '2027-01-05', endDate: '2029-01-05' },
+      ],
+      ['patch generations/:id', gen, { name: 'Changed' }],
+      ['patch generations/:id/code', `${gen}/code`, { code: 'GENQA2' }],
+      ['post generations/:id/archive', `${gen}/archive`, {}],
+      ['post generations/:id/activate', `${gen}/activate`, {}],
+      ['delete generations/:id', gen, { confirmCode: code, password: 'x' }],
+      ['post terms/:id/release', `terms/${h.termId}/release`, { visible: true }],
+      ['patch terms/:id', `terms/${h.termId}`, { name: 'Changed' }],
+      ['put terms/:id/classes', `terms/${h.termId}/classes`, { programs: classes }],
+      ['post student-issues/:id/approve', `student-issues/${issue.id}/approve`, {}],
+      ['post student-issues/:id/reverse', `student-issues/${issue.id}/reverse`, {}],
+      [
+        'put students/:id/terms/:termId',
+        `students/${s1}/terms/${h.termId}`,
+        { program: classes[0]!.program, className: classes[0]!.classes[0] },
+      ],
+      ['patch students/:id/name', `students/${s1}/name`, { fullName: 'Changed Name' }],
+      ['patch students/:id/status', `students/${s1}/status`, { status: 'DISABLED' }],
+      [
+        'patch students/:id/study-status',
+        `students/${s1}/study-status`,
+        { status: 'WITHDRAWN', date: '2027-02-01', reason: 'x' },
+      ],
+      ['post students/:id/reset-password', `students/${s1}/reset-password`, {}],
+      ['post students/issue-credentials', 'students/issue-credentials', { studentIds: [s1] }],
+      ['delete students/:id', `students/${s1}`, { confirmStudentId: S1 }],
+    ];
+    // Every write route of these pages is above, but for the student sync the Trainer has and the
+    // sheet, notice and transcript-export routes (roles.integration-spec.ts).
+    const live = liveRoutes(h.ctx)
+      .filter((r) => r.method !== 'get' && r.path.startsWith(`${ADMIN_V1}/`))
+      .map((r) => `${r.method} ${r.path.slice(ADMIN_V1.length + 1)}`)
+      .filter((r) => /^\w+ (generations|terms|students|student-issues|monitoring)\b/.test(r))
+      .filter((r) => !/\/(chat|notice|sources|transcript|sync|sync-preview)\b/.test(r));
+    expect(writes.map(([route]) => route).toSorted()).toEqual(live.toSorted());
+
+    const snapshot = async () =>
+      JSON.stringify([
+        await h.digest(),
+        await p.generation.findMany({ orderBy: { id: 'asc' } }),
+        await p.term.findMany({ orderBy: { id: 'asc' } }),
+        await p.termClass.findMany({ orderBy: { id: 'asc' } }),
+        await p.student.findMany({ orderBy: { id: 'asc' } }),
+        await p.studentTerm.findMany({ orderBy: { id: 'asc' } }),
+        await p.studentTermIssue.findMany({ orderBy: { id: 'asc' } }),
+        await p.courseOffering.findMany({ orderBy: { id: 'asc' } }),
+        await p.user.findMany({ orderBy: { id: 'asc' } }),
+        await p.auditLog.count(),
+        await p.syncJob.count(),
+      ]);
+    const before = await snapshot();
+    for (const [route, path, body] of writes) {
+      const [method] = route.split(' ') as [string];
+      const res = await send(trainer.session, method, `${ADMIN_V1}/${path}`, body);
+      expect(codeOf(res), route).toEqual([403, 'FORBIDDEN']);
+    }
+    expect(await snapshot()).toBe(before);
+    // Control: the class list, rename and release go through for a Manager; the rest is not tried.
+    await h.admin.put(`${ADMIN_V1}/terms/${h.termId}/classes`, { programs: classes }).expect(200);
+    await h.admin
+      .patch(`${ADMIN_V1}/students/${s1}/name`, { fullName: 'Changed Name' })
+      .expect(200);
+    await h.admin.post(`${ADMIN_V1}/terms/${h.termId}/release`, { visible: true }).expect(200);
+    expect(await snapshot()).not.toBe(before);
   });
 
   it('FUP-06: Admin, student and nobody are refused on every follow-up route; nothing changes', async () => {
@@ -436,6 +595,52 @@ describe('QA follow-up cards', () => {
       where: { action: 'sync.requested', entityId: jobId },
     });
     expect(audit.actorUserId).toBe(trainer.id);
+  });
+
+  it('a sheet that cannot be read: a Trainer gets the code, not whom to share it with', async () => {
+    const email = h.reader.serviceAccountEmail!;
+    expect(email).toContain('@');
+    const TEXT = "This term's sheet cannot be read. Ask a Manager or Coordinator to check it.";
+    const base = `${ADMIN_V1}/students/${s1}/terms/${h.termId}`;
+    const sheet = termWorkbookFixture();
+    (sheet.tabs['ENG'] as (string | number | null)[][]).find((r) => r[0] === S1)![5] = 61;
+    h.reader.set(SHEET_A, sheet);
+    const { changeHash } = (await trainer.as.post(`${base}/sync-preview`).expect(200)).body;
+    const { jobId } = (await trainer.as.post(`${base}/sync`, { changeHash }).expect(202)).body;
+
+    h.reader.fail(SHEET_A, 'SHEET_NOT_SHARED');
+    try {
+      // The queued job fails in the worker: its code is told, nothing else.
+      await h.runJob(jobId);
+      const stored = await h.ctx.prisma.syncJob.findUniqueOrThrow({ where: { id: jobId } });
+      expect(stored.failureMessage).toContain(email);
+      const job = await trainer.as.get(`${URL}/student-syncs/${jobId}`).expect(200);
+      expect(job.body).toEqual({
+        id: jobId,
+        status: 'FAILED',
+        finishedAt: expect.any(String),
+        failureCode: 'SHEET_NOT_SHARED',
+      });
+
+      for (const [path, body] of [
+        [`${base}/sync-preview`, {}],
+        [`${base}/sync`, { changeHash }],
+      ] as const) {
+        const res = await trainer.as.post(path, body).expect(422);
+        expect(res.body.error, path).toMatchObject({ code: 'SHEET_NOT_SHARED', message: TEXT });
+        expect(res.text, path).not.toMatch(/gserviceaccount|service account|share it/i);
+        const manager = await h.admin.post(path, body).expect(422);
+        expect(manager.body.error.code, path).toBe('SHEET_NOT_SHARED');
+        expect(manager.body.error.message, path).toContain(`Share it with ${email}`);
+      }
+      // A temporary failure still says to try again, with its own code.
+      h.reader.fail(SHEET_A, 'RATE_LIMITED');
+      const busy = await trainer.as.post(`${base}/sync-preview`).expect(503);
+      expect(busy.body.error.code).toBe('RATE_LIMITED');
+      expect(busy.body.error.message).not.toBe(TEXT);
+    } finally {
+      h.reader.set(SHEET_A, termWorkbookFixture());
+    }
   });
 
   it('a sheet that changes before the worker runs: the Trainer sees why, nothing is written', async () => {

@@ -36,7 +36,7 @@ export function DataNotes({ summary }: { summary: MonitoringSubjectSummaryView }
         </Note>
         <Note count={notes.withdrawnByProgramSwitch}>
           Of those, withdrawn by a program switch: marks hidden after a program switch, shown
-          flagged, admin only.
+          flagged, never to students.
         </Note>
         <Note count={notes.missingFromSheet}>
           Enrolled but no longer in the sheet: still counted, flagged “Not in sheet”.

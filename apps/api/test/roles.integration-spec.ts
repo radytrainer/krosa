@@ -18,7 +18,7 @@ import {
 } from './support/test-app.js';
 
 /**
- * Who may call what (decisions.md RO1–RO11). Both tables below are written out by hand on
+ * Who may call what (decisions.md RO1–RO12). Both tables below are written out by hand on
  * purpose: a new route, a changed permission or a changed role must be changed here too.
  */
 type Policy = 'public' | 'any' | 'integration' | Permission | readonly Permission[];
@@ -207,6 +207,9 @@ const ROLES = {
     'followup.create',
     'followup.edit',
     'followup.read',
+    'generations.read',
+    'monitoring.read',
+    'students.read',
     'students.search',
     'students.sync_one',
   ],
@@ -321,13 +324,27 @@ describe('roles and permissions', () => {
     });
   });
 
-  it('gives a Trainer no route outside follow-up, but for the sync of one student', () => {
+  it('gives a Trainer only these routes outside follow-up: views, and the sync of one student', () => {
     const holds: readonly string[] = ROLES.TRAINER;
     const reached = Object.entries(ROUTES)
       .filter(([, policy]) => asList(policy).some((p) => holds.includes(p)))
       .map(([route]) => route)
       .filter((route) => !route.includes(' /admin/followup/'));
     expect(reached).toEqual([
+      'GET /admin/dashboard',
+      'GET /admin/generations',
+      'GET /admin/generations/:id',
+      'GET /admin/generations/:id/terms',
+      'GET /admin/monitoring/generations',
+      'GET /admin/monitoring/terms/:generationId/:termNumber/subjects',
+      'GET /admin/monitoring/subjects/summary',
+      'GET /admin/monitoring/subjects/students',
+      'GET /admin/programs',
+      'GET /admin/terms/:id/classes',
+      'GET /admin/terms/:id/student-issues',
+      'GET /admin/students',
+      'GET /admin/students/:id',
+      'GET /admin/students/:id/results',
       'POST /admin/students/:id/terms/:termId/sync-preview',
       'POST /admin/students/:id/terms/:termId/sync',
     ]);
@@ -352,6 +369,7 @@ describe('roles and permissions', () => {
   describe('where the rights come from', () => {
     const URL_MANAGER = `${V1}/admin/generations`;
     const URL_ADMIN = `${V1}/admin/users`;
+    const URL_SYNC = `${V1}/admin/sync`;
 
     it('a role changed in the database counts from the next request of the same token', async () => {
       const user = await seed({ username: 'changing', staffRole: 'MANAGER' });
@@ -364,10 +382,12 @@ describe('roles and permissions', () => {
       await agent.get(URL_MANAGER).expect(403);
       await agent.get(URL_ADMIN).expect(200);
       await setRole('TRAINER');
-      await agent.get(URL_MANAGER).expect(403);
+      await agent.get(URL_MANAGER).expect(200);
+      await agent.get(URL_SYNC).expect(403);
       await agent.get(URL_ADMIN).expect(403);
       await setRole('COORDINATOR');
       await agent.get(URL_MANAGER).expect(200);
+      await agent.get(URL_SYNC).expect(200);
     });
 
     it('a role claim in a valid token gives nothing', async () => {

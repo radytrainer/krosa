@@ -17,7 +17,11 @@ export const STAFF_ROLES: readonly { code: StaffRoleCode; name: string; hint: st
     name: 'Coordinator',
     hint: 'All academic work: generations, sheets, syncs, releases, students and transcripts.',
   },
-  { code: 'TRAINER', name: 'Trainer', hint: 'Has no pages yet, only their own account page.' },
+  {
+    code: 'TRAINER',
+    name: 'Trainer',
+    hint: 'Follow-up and syncing one student. Views generations, students and all marks, unreleased ones included, without changing them.',
+  },
 ];
 
 export function roleName(code: string): string {

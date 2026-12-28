@@ -41,12 +41,10 @@ const STAFF_PAGES: readonly PageRule[] = [
   { path: '/admin/account' },
   { path: '/admin/users', all: ['users.manage'] },
   { path: '/admin/student-accounts', all: ['users.credentials.issue'] },
-  { path: '/admin/generations', exact: true, all: ['generations.read'] },
-  { path: '/admin/generations', all: ['generations.read', 'sheets.read'] },
+  { path: '/admin/generations', all: ['generations.read'] },
   { path: '/admin/terms', all: ['generations.read'] },
   { path: '/admin/sources', all: ['generations.read', 'sheets.read'] },
-  { path: '/admin/students', exact: true, all: ['students.read', 'generations.read'] },
-  { path: '/admin/students', all: ['students.read', 'generations.read', 'sheets.read'] },
+  { path: '/admin/students', all: ['students.read', 'generations.read'] },
   { path: '/admin/followup/cards', all: ['followup.read', 'students.search'] },
   { path: '/admin/followup/students', all: ['students.search'] },
   { path: '/admin/followup', all: ['followup.read'] },
@@ -75,14 +73,17 @@ export function hasAnyPage(me: Who): boolean {
   return STAFF_PAGES.some((r) => (r.all ?? r.any) !== undefined && allows(me, r));
 }
 
-/** Where each user lands after signing in. Always a page they may open, so never a loop. */
+/**
+ * Where each user lands after signing in. Always a page they may open, so never a loop. Someone who
+ * only views the academic pages (a Trainer) starts at Follow-up, where their own work is.
+ */
 export function homeFor(me: Who & Pick<Me, 'mustChangePassword'>): string {
   if (me.mustChangePassword) return '/change-password';
   if (portalOf(me) === 'student') return '/student';
-  return (
-    ['/admin', '/admin/users', '/admin/followup'].find((path) => canOpen(me, path)) ??
-    '/admin/account'
-  );
+  const pages = can(me, 'generations.manage')
+    ? ['/admin', '/admin/users', '/admin/followup']
+    : ['/admin/followup', '/admin', '/admin/users'];
+  return pages.find((path) => canOpen(me, path)) ?? '/admin/account';
 }
 
 /** After signing in: `next` (an internal path) if this user may open it, else their home. */

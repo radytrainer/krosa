@@ -1,10 +1,15 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { applyGradeDefaults, applyTermDefaults, createPrismaClient } from '@ssrs/database';
+import { assertTestDatabaseUrl } from '@ssrs/database/testing';
+import { loadRootEnv } from '@ssrs/shared/node';
 import { testPassword } from '../support/credentials.js';
 import { E2E } from '../support/stack.js';
 
 /**
- * Roles in the web app (docs/decisions.md RO1–RO11): each role sees only its own pages, a typed
+ * Roles in the web app (docs/decisions.md RO1–RO12): each role sees only its own pages, a typed
  * address leads back home without loading anything, and disabling an account ends its session.
+ * Seeds its own generations (ROL2027 with one made-up student, ROL2020 graduated) in ssrs_test for
+ * what a Trainer views.
  * Steps share state and run in order. What the API refuses is tested in apps/api.
  */
 test.describe.configure({ mode: 'serial' });
@@ -12,6 +17,19 @@ test.describe.configure({ mode: 'serial' });
 const COORDINATOR = { username: 'e2e.coordinator', name: 'Test Coordinator', role: 'Coordinator' };
 const TRAINER = { username: 'e2e.trainer', name: 'Test Trainer', role: 'Trainer' };
 
+const GEN = { code: 'ROL2027', name: 'Roles 2027' };
+const STUDENT = { code: 'ROL-0001', name: 'ROL Student 001' };
+const HIDDEN_SUBJECT = 'ROL hidden subject';
+const MARK = 73;
+/** Its Term 1 has an active sheet: a graduated generation is left out of "Sync all". */
+const GRADUATED = { code: 'ROL2020', name: 'Roles 2020' };
+const SHEET_LABEL = 'ROL sheet label';
+
+let generationId = '';
+let graduatedId = '';
+let termId = '';
+let studentId = '';
+let subjectId = '';
 let admin: Page;
 let coordinator: Page;
 let trainer: Page;
@@ -88,7 +106,174 @@ async function firstSignIn(page: Page, username: string, temporary: string) {
   await page.getByRole('button', { name: 'Save and continue' }).click();
 }
 
+/**
+ * One student with one mark in one subject of Term 1 that is not released, a program switch waiting
+ * for approval, and a finished one-student sync from a sheet no longer in use. The graduated
+ * generation has an active sheet and a finished sync.
+ */
+async function seed(): Promise<void> {
+  loadRootEnv();
+  const prisma = createPrismaClient({
+    connectionString: assertTestDatabaseUrl(process.env['TEST_DATABASE_URL']),
+    poolMax: 1,
+  });
+  try {
+    const gen = await prisma.generation.create({
+      data: {
+        ...GEN,
+        startDate: new Date('2030-01-07'),
+        terms: { create: [1, 2, 3, 4, 5].map((n) => ({ number: n, name: `Term ${n}` })) },
+      },
+      include: { terms: { orderBy: { number: 'asc' } } },
+    });
+    generationId = gen.id;
+    termId = gen.terms[0]!.id;
+    await applyTermDefaults(prisma, gen.id);
+    await applyGradeDefaults(prisma, gen.id);
+    const general = await prisma.program.findUniqueOrThrow({ where: { code: 'GENERAL' } });
+    const classA = await prisma.termClass.findFirstOrThrow({ where: { termId, name: 'A' } });
+    const user = await prisma.user.create({
+      data: {
+        username: STUDENT.code,
+        role: 'STUDENT',
+        status: 'PENDING',
+        passwordHash: '!locked:qa',
+      },
+    });
+    const student = await prisma.student.create({
+      data: {
+        studentCode: STUDENT.code,
+        userId: user.id,
+        generationId,
+        fullName: STUDENT.name,
+        className: 'A',
+        programId: general.id,
+      },
+    });
+    studentId = student.id;
+    await prisma.studentTerm.create({
+      data: {
+        studentId,
+        termId,
+        generationId,
+        programId: general.id,
+        classId: classA.id,
+        programSource: 'ADMIN',
+      },
+    });
+    const course = await prisma.course.create({
+      data: { code: 'ROL_HIDDEN', name: HIDDEN_SUBJECT },
+    });
+    subjectId = course.id;
+    const offering = await prisma.courseOffering.create({
+      data: {
+        termId,
+        generationId,
+        courseId: course.id,
+        externalKey: 'ROL-T1-hidden',
+        title: HIDDEN_SUBJECT,
+        visibility: 'HIDDEN',
+      },
+    });
+    const criterion = await prisma.assessmentCriterion.create({
+      data: { offeringId: offering.id, key: 'FINAL', name: 'Final', displayOrder: 1 },
+    });
+    // Items can be written only while the scheme is a draft; then it is published.
+    const scheme = await prisma.gradingScheme.create({
+      data: {
+        offeringId: offering.id,
+        version: 1,
+        status: 'DRAFT',
+        origin: 'ADMIN',
+        totalWeight: 100,
+        items: { create: [{ criterionId: criterion.id, maxMark: 100, weight: 100 }] },
+      },
+    });
+    await prisma.gradingScheme.update({
+      where: { id: scheme.id },
+      data: { status: 'PUBLISHED', publishedAt: new Date() },
+    });
+    const enrollment = await prisma.enrollment.create({
+      data: { studentId, offeringId: offering.id },
+    });
+    await prisma.assessmentScore.create({
+      data: {
+        enrollmentId: enrollment.id,
+        offeringId: offering.id,
+        criterionId: criterion.id,
+        status: 'RECORDED',
+        mark: MARK,
+      },
+    });
+    await prisma.studentTermIssue.create({
+      data: {
+        termId,
+        studentId,
+        studentCode: STUDENT.code,
+        kind: 'PROGRAM_SWITCH',
+        detail: { from: 'GENERAL', to: 'SNAC', class: 'D' },
+      },
+    });
+
+    const graduated = await prisma.generation.create({
+      data: {
+        ...GRADUATED,
+        startDate: new Date('2020-01-06'),
+        endDate: new Date('2020-12-18'),
+        terms: { create: [1, 2, 3, 4, 5].map((n) => ({ number: n, name: `Term ${n}` })) },
+      },
+      include: { terms: { orderBy: { number: 'asc' } } },
+    });
+    graduatedId = graduated.id;
+    const manager = await prisma.user.findUniqueOrThrow({ where: { username: E2E.managerUser } });
+    const now = new Date();
+    for (const job of [
+      {
+        generationId,
+        termId,
+        status: 'DISABLED',
+        spreadsheetId: '1RolesE2eOldSheet00000000000000000000000',
+        student: { studentId, studentChangeHash: 'invented' },
+      },
+      {
+        generationId: graduatedId,
+        termId: graduated.terms[0]!.id,
+        status: 'ACTIVE',
+        spreadsheetId: '1RolesE2eGraduatedSheet00000000000000000',
+        student: {},
+      },
+    ] as const) {
+      const source = await prisma.googleSheetSource.create({
+        data: {
+          generationId: job.generationId,
+          termId: job.termId,
+          spreadsheetId: job.spreadsheetId,
+          status: job.status,
+          label: SHEET_LABEL,
+          createdById: manager.id,
+          lastSyncedAt: now,
+        },
+      });
+      await prisma.syncJob.create({
+        data: {
+          scope: 'SOURCE',
+          sourceId: source.id,
+          termId: job.termId,
+          ...job.student,
+          status: 'SUCCEEDED',
+          requestedById: manager.id,
+          startedAt: now,
+          finishedAt: now,
+        },
+      });
+    }
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 test.beforeAll(async ({ browser }) => {
+  await seed();
   admin = await newPage(browser);
   coordinator = await newPage(browser);
   trainer = await newPage(browser);
@@ -184,21 +369,136 @@ test('4. a username already used is refused in plain words', async () => {
   await expect(form).toHaveCount(0);
 });
 
-test('5. a trainer lands on Follow-up and sees no academic page', async () => {
+test('5. a trainer lands on Follow-up, views the academic pages and changes nothing', async () => {
+  test.setTimeout(180_000); // opens every page twice, on a laptop and on a phone
   const temporary = await createAccount(TRAINER);
   const api = watchApi(trainer);
   await firstSignIn(trainer, TRAINER.username, temporary);
   await expect(trainer).toHaveURL(/\/admin\/followup$/);
   await expect(trainer.getByRole('heading', { name: 'Follow-up', level: 1 })).toBeVisible();
-  await expect(menu(trainer)).toHaveText(['Follow-up', 'Find a student']);
-  for (const path of ['/admin', '/admin/students', '/admin/users', '/student']) {
+  await expect(menu(trainer)).toHaveText([
+    'Dashboard',
+    'Generations',
+    'Students',
+    'Follow-up',
+    'Find a student',
+    'Subject monitoring',
+  ]);
+
+  // Closed to a Trainer: a typed address goes back to Follow-up.
+  for (const path of [
+    '/admin/users',
+    '/admin/student-accounts',
+    '/admin/sync',
+    '/admin/audit',
+    '/admin/sources/00000000-0000-4000-8000-000000000000',
+    '/admin/transcript-settings',
+    '/student',
+  ]) {
     await trainer.goto(path);
     await expect(trainer, path).toHaveURL(/\/admin\/followup$/);
   }
-  await menu(trainer).filter({ hasText: 'Find a student' }).click();
-  await expect(trainer.getByRole('heading', { name: 'Find a student' })).toBeVisible();
+
+  const student = `/admin/students/${studentId}`;
+  const subject = `/admin/monitoring/${generationId}/1/${subjectId}`;
+  const pages: [path: string, heading: string | RegExp][] = [
+    ['/admin', 'Dashboard'],
+    ['/admin/generations', 'Generations'],
+    [`/admin/generations/${generationId}`, new RegExp(GEN.name)],
+    [`/admin/generations/${graduatedId}`, new RegExp(GRADUATED.name)],
+    [`/admin/terms/${termId}`, /classes and students/],
+    ['/admin/students', 'Students'],
+    [student, STUDENT.name],
+    [`/admin/monitoring?generation=${generationId}&term=1`, 'Subject monitoring'],
+    [`/admin/monitoring?generation=${graduatedId}&term=1`, 'Subject monitoring'],
+    [subject, HIDDEN_SUBJECT],
+    ['/admin/followup/students', 'Find a student'],
+  ];
+  const changes =
+    /^(New|Edit|Change|Assign|Archive|Activate|Release|Hide scores|Connect|Sync all|Save|Copy|Approve|Reverse|Delete|Disable|Enable|Issue|Reset|Export)/;
+  const closed = ['sync', 'sources', 'audit', 'users', 'student-accounts', 'transcript-settings'];
+  for (const [path, heading] of pages) {
+    await trainer.goto(path);
+    await expect(trainer.getByRole('heading', { name: heading, level: 1 }), path).toBeVisible();
+    await settled(trainer);
+    await expect(trainer.getByText('Could not load this data'), path).toHaveCount(0);
+    await expect(trainer.getByRole('dialog'), path).toHaveCount(0); // nothing opens by itself
+    await expect(trainer.getByRole('button', { name: changes }), path).toHaveCount(0);
+    await expect(trainer.getByText(SHEET_LABEL), path).toHaveCount(0);
+    for (const area of closed) {
+      await expect(trainer.locator(`a[href^="/admin/${area}"]`), `${path}: ${area}`).toHaveCount(0);
+    }
+  }
+
+  // Recent syncs: how they went and for which term, not whose, from which sheet or by whom.
+  await trainer.goto('/admin');
+  for (const target of [`${GRADUATED.name}, Term 1`, `${GEN.name}, Term 1 · One student`]) {
+    const job = trainer
+      .getByRole('row')
+      .filter({ has: trainer.getByRole('cell', { name: target, exact: true }) });
+    await expect(job, target).toHaveCount(1);
+    await expect(job).toContainText('Succeeded');
+    await expect(job.getByRole('link')).toHaveCount(0);
+    for (const hidden of [SHEET_LABEL, STUDENT.code, `by ${E2E.managerUser}`, 'Registrar']) {
+      await expect(job, hidden).not.toContainText(hidden);
+    }
+  }
+  await trainer.goto(`/admin/monitoring?generation=${graduatedId}&term=1`);
+  await expect(trainer.getByText(/^Last sync/).first()).toBeVisible();
+  await expect(trainer.getByText('Succeeded', { exact: true })).toBeVisible();
+
+  // A program switch is shown, but only a Manager or Coordinator settles it.
+  await trainer.goto(`/admin/terms/${termId}`);
+  const issue = trainer.getByRole('row').filter({ hasText: STUDENT.code });
+  await expect(issue).toContainText('Program switch');
+  await expect(issue).toContainText('GENERAL → SNAC');
+  await expect(issue.getByRole('button')).toHaveCount(0);
+
+  await trainer.goto(`/admin/generations/${graduatedId}`);
+  await expect(trainer.getByText(/^Graduated on/)).toBeVisible();
+  await expect(trainer.getByText(/move the end date/)).toHaveCount(0);
+
+  // The generation says nothing about sheets, and unreleased marks are shown, marked as such.
+  await trainer.goto(`/admin/generations/${generationId}`);
+  await expect(trainer.getByRole('row')).toHaveCount(6); // header + five terms
+  await expect(trainer.getByRole('columnheader', { name: 'Workbook' })).toHaveCount(0);
+  await expect(trainer.getByText(/Connect one workbook|Set an end date/)).toHaveCount(0);
+  await trainer.goto(subject);
+  await expect(trainer.getByText('Not released to students')).toBeVisible();
+  await expect(trainer.getByRole('row').filter({ hasText: STUDENT.code })).toContainText(
+    String(MARK),
+  );
+  await trainer.goto(student);
+  await expect(trainer.getByText(HIDDEN_SUBJECT).first()).toBeVisible();
+  await expect(trainer.getByText('Hidden from student').first()).toBeVisible();
+
+  // The one thing a Trainer may start here; the server says why this term cannot be synced.
+  await trainer.getByRole('button', { name: 'Sync this student in Term 1' }).click();
+  const dialog = trainer.getByRole('dialog');
+  await expect(dialog).toContainText(
+    'This term has no active sheet. Ask a Manager or Coordinator.',
+  );
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+  await expect(dialog).toHaveCount(0);
+
+  // The follow-up pages still show released results only.
+  await trainer.goto(`/admin/followup/students/${studentId}`);
+  await expect(trainer.getByRole('heading', { name: STUDENT.name })).toBeVisible();
   await settled(trainer);
-  expect(api.paths.filter((p) => !p.startsWith('/admin/followup/'))).toEqual([]);
+  await expect(trainer.getByText(HIDDEN_SUBJECT)).toHaveCount(0);
+
+  await trainer.setViewportSize({ width: 390, height: 844 });
+  for (const [path] of pages) {
+    await trainer.goto(path);
+    await expect(trainer.getByRole('heading', { level: 1 })).toBeVisible();
+    await settled(trainer);
+    const width = await trainer.evaluate<number>('document.documentElement.scrollWidth');
+    expect(width, `${path} scrolls sideways`).toBeLessThanOrEqual(390);
+  }
+
+  const asked =
+    /^\/admin\/(sources|sync|term-workbooks|transcript|audit-logs|users|student-accounts)|\/(sources|chat|transcript[a-z-]*|deletion-check|deletion-preview)(\/|$)/;
+  expect(api.paths.filter((p) => asked.test(p))).toEqual([]);
   expect(api.refused).toEqual([]);
 });
 

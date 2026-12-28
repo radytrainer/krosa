@@ -14,7 +14,7 @@ import {
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
-import { Can } from '@/components/app/can';
+import { Can, useCan } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors, onSubmit } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
@@ -63,6 +63,7 @@ import type {
   Term,
   TermDetail,
 } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 /** The calendar day after a `YYYY-MM-DD` end date: the first day a generation is Graduated. */
 function dayAfter(date: string): string {
@@ -524,6 +525,9 @@ function ReleaseButton({
 
 export default function GenerationDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const canManage = useCan('generations.manage');
+  /** Without it: no sources request, no workbook columns and no link to a sheet's page. */
+  const canReadSheets = useCan('sheets.read');
   const {
     data: g,
     error,
@@ -531,7 +535,7 @@ export default function GenerationDetailPage() {
     refetch,
   } = useApi<GenerationDetail>(`/admin/generations/${id}`);
   // Fresh on every visit: a sync may have promoted a waiting sheet since it was last shown.
-  const sources = useFreshApi<Source[]>(`/admin/generations/${id}/sources`);
+  const sources = useFreshApi<Source[]>(canReadSheets ? `/admin/generations/${id}/sources` : null);
   const setStatus = useApiMutation(
     (action: 'archive' | 'activate') =>
       apiFetch<Generation | null>(`/admin/generations/${id}/${action}`, { method: 'POST' }),
@@ -573,7 +577,9 @@ export default function GenerationDetailPage() {
             {' · '}
             {g.endDate
               ? `Academic period ${g.startDate.slice(0, 4)} - ${g.endDate.slice(0, 4)}`
-              : 'Academic period: set an end date for transcripts'}
+              : canManage
+                ? 'Academic period: set an end date for transcripts'
+                : 'Academic period not set'}
             {' · '}
             {g.batchNumber ? `Batch ${g.batchNumber}` : 'Batch not set'}
           </>
@@ -633,14 +639,14 @@ export default function GenerationDetailPage() {
           <GraduationCap aria-hidden />
           <AlertTitle>Graduated on {formatDate(dayAfter(g.endDate))}</AlertTitle>
           <AlertDescription>
-            Read-only: move the end date forward to make changes. Syncing, releasing scores and
-            sheet changes are turned off. Students keep seeing their released results, and
-            transcripts can still be exported.
+            {canManage ? 'Read-only: move the end date forward to make changes.' : 'Read-only.'}{' '}
+            Syncing, releasing scores and sheet changes are turned off. Students keep seeing their
+            released results, and transcripts can still be exported.
           </AlertDescription>
         </Alert>
       ) : null}
 
-      {g.endDateMissing && !archived ? (
+      {g.endDateMissing && !archived && canManage ? (
         <Alert className="mb-6" data-slot="end-date-missing">
           <CalendarX aria-hidden />
           <AlertTitle>Set an end date</AlertTitle>
@@ -652,7 +658,7 @@ export default function GenerationDetailPage() {
       ) : null}
 
       <div className="space-y-8">
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className={cn('grid gap-4', canReadSheets ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
           {[
             {
               label: 'Students',
@@ -666,12 +672,16 @@ export default function GenerationDetailPage() {
               href: '#terms',
               icon: BookOpen,
             },
-            {
-              label: 'Workbooks',
-              value: g.counts.sources,
-              href: '#terms',
-              icon: FileSpreadsheet,
-            },
+            ...(canReadSheets
+              ? [
+                  {
+                    label: 'Workbooks',
+                    value: g.counts.sources,
+                    href: '#terms',
+                    icon: FileSpreadsheet,
+                  },
+                ]
+              : []),
           ].map((s) => (
             <Link
               key={s.label}
@@ -694,7 +704,11 @@ export default function GenerationDetailPage() {
         <div id="terms" className="scroll-mt-20">
           <Section
             title="Terms"
-            description="Connect one workbook per term, confirm its tabs and sync. Scores stay hidden from students until you release the term."
+            description={
+              canReadSheets
+                ? 'Connect one workbook per term, confirm its tabs and sync. Scores stay hidden from students until you release the term.'
+                : 'Scores stay hidden from students until the term is released.'
+            }
           >
             {sources.error ? (
               <ErrorState error={sources.error} onRetry={() => sources.refetch()} />
@@ -705,8 +719,12 @@ export default function GenerationDetailPage() {
                   <TableRow>
                     <TableHead className="w-12">#</TableHead>
                     <TableHead>Name</TableHead>
-                    <TableHead>Workbook</TableHead>
-                    <TableHead className="whitespace-nowrap">Last sync</TableHead>
+                    {canReadSheets ? (
+                      <>
+                        <TableHead>Workbook</TableHead>
+                        <TableHead className="whitespace-nowrap">Last sync</TableHead>
+                      </>
+                    ) : null}
                     <TableHead>Scores</TableHead>
                     <TableHead className="text-right">
                       <span className="sr-only">Actions</span>
@@ -729,62 +747,71 @@ export default function GenerationDetailPage() {
                               : 'No dates'}
                           </span>
                         </TableCell>
-                        <TableCell>
-                          {!own && !sources.error ? (
-                            <span className="loading-delayed block" aria-hidden>
-                              <Skeleton className="h-4 w-32" />
-                            </span>
-                          ) : source ? (
-                            <Link href={`/admin/sources/${source.id}`} className="hover:underline">
-                              {source.label}
-                            </Link>
-                          ) : !own || pending ? null : own.some((s) => s.lastSyncedAt) ? (
-                            <span className="text-muted-foreground">
-                              No sheet connected
-                              <span className="block text-xs">
-                                Scores stay. Connect a new sheet from Edit.
-                              </span>
-                            </span>
-                          ) : (
-                            <Can
-                              permission="sheets.manage"
-                              fallback={
-                                <span className="text-muted-foreground">No sheet connected</span>
-                              }
-                            >
-                              <ConnectWorkbookDialog generation={g} term={t} />
-                            </Can>
-                          )}
-                          {pending ? (
-                            <Link
-                              href={`/admin/sources/${pending.id}`}
-                              className="mt-1 block hover:underline"
-                            >
-                              <StatusPill tone="warning">
-                                New sheet connected, not synced yet
-                              </StatusPill>
-                              <span className="block text-xs text-muted-foreground">
-                                {pending.label}
-                              </span>
-                            </Link>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {!own && !sources.error ? (
-                            <span className="loading-delayed block" aria-hidden>
-                              <Skeleton className="h-4 w-24" />
-                            </span>
-                          ) : source ? (
-                            <Link
-                              href={`/admin/sources/${source.id}`}
-                              className="text-xs text-muted-foreground hover:underline"
-                            >
-                              Last sync {formatDateTime(source.lastSyncedAt)}
-                            </Link>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
+                        {canReadSheets ? (
+                          <>
+                            <TableCell>
+                              {!own && !sources.error ? (
+                                <span className="loading-delayed block" aria-hidden>
+                                  <Skeleton className="h-4 w-32" />
+                                </span>
+                              ) : source ? (
+                                <Link
+                                  href={`/admin/sources/${source.id}`}
+                                  className="hover:underline"
+                                >
+                                  {source.label}
+                                </Link>
+                              ) : !own || pending ? null : own.some((s) => s.lastSyncedAt) ? (
+                                <span className="text-muted-foreground">
+                                  No sheet connected
+                                  <span className="block text-xs">
+                                    Scores stay. Connect a new sheet from Edit.
+                                  </span>
+                                </span>
+                              ) : (
+                                <Can
+                                  permission="sheets.manage"
+                                  fallback={
+                                    <span className="text-muted-foreground">
+                                      No sheet connected
+                                    </span>
+                                  }
+                                >
+                                  <ConnectWorkbookDialog generation={g} term={t} />
+                                </Can>
+                              )}
+                              {pending ? (
+                                <Link
+                                  href={`/admin/sources/${pending.id}`}
+                                  className="mt-1 block hover:underline"
+                                >
+                                  <StatusPill tone="warning">
+                                    New sheet connected, not synced yet
+                                  </StatusPill>
+                                  <span className="block text-xs text-muted-foreground">
+                                    {pending.label}
+                                  </span>
+                                </Link>
+                              ) : null}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {!own && !sources.error ? (
+                                <span className="loading-delayed block" aria-hidden>
+                                  <Skeleton className="h-4 w-24" />
+                                </span>
+                              ) : source ? (
+                                <Link
+                                  href={`/admin/sources/${source.id}`}
+                                  className="text-xs text-muted-foreground hover:underline"
+                                >
+                                  Last sync {formatDateTime(source.lastSyncedAt)}
+                                </Link>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                          </>
+                        ) : null}
                         <TableCell>
                           {t.subjects === 0 ? (
                             <span className="text-muted-foreground">Not synced</span>

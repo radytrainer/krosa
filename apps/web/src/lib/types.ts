@@ -543,6 +543,32 @@ export interface SyncJob {
   finishedAt: string | null;
 }
 
+/** A dashboard job without `sync.read`: no sheet, staff account, student, counts or error text. */
+export type SyncJobSummary = Pick<
+  SyncJob,
+  | 'id'
+  | 'scope'
+  | 'status'
+  | 'phase'
+  | 'progress'
+  | 'errorCount'
+  | 'warningCount'
+  | 'failureCode'
+  | 'generation'
+  | 'termNumber'
+  | 'queuedAt'
+  | 'startedAt'
+  | 'finishedAt'
+> & {
+  source: Pick<NonNullable<SyncJob['source']>, 'generation' | 'term'> | null;
+  /** A one-student sync; whose is not said. */
+  singleStudent: boolean;
+};
+
+/** What a row of the jobs table needs; a whole SyncJob is one too. */
+export type SyncJobRow = Omit<SyncJobSummary, 'singleStudent'> &
+  Partial<Pick<SyncJobSummary, 'singleStudent'> & Pick<SyncJob, 'student' | 'requestedBy'>>;
+
 export interface SyncJobDetail extends SyncJob {
   children: SyncJob[];
 }
@@ -588,7 +614,8 @@ export interface Dashboard {
   sources: { active: number; disabled: number };
   offerings: { total: number; visible: number; withoutPublishedScheme: number };
   jobs: { active: number; failedRecently: number; failedWindowDays: number };
-  recentJobs: SyncJob[];
+  /** Whole jobs with `sync.read`, summaries without it. */
+  recentJobs: SyncJobRow[];
 }
 
 /** Release state of a source's term (decisions.md R1–R5). EMPTY: nothing synced yet. */

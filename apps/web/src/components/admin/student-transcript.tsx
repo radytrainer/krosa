@@ -191,7 +191,7 @@ export function StudyStatusCard({
                       <Field
                         label="Reason"
                         required
-                        hint={`${reason.trim().length} / ${REASON_MAX} characters. Shown to admins only.`}
+                        hint={`${reason.trim().length} / ${REASON_MAX} characters. Managers, Coordinators and Trainers can read it; the student cannot.`}
                         error={errors.reason ?? server['reason']}
                       >
                         {(p) => (

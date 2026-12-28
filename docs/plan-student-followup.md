@@ -26,22 +26,22 @@ Nothing here ships before go-live. Each phase has its own branch, reviews (`task
 
 ## 2. Decisions
 
-| #    | Decision                                                                                                                                                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| SF1  | The outside integration uses the shared **API key**. The bot-user version is removed from the code and stays in Git history (`f4596c3`).                                                         |
-| SF2  | Release posts to an outside system, and the "get one student with marks" route, stay in the code but are **off by default** (decisions.md FU15). The key, student search and both syncs stay on. |
-| SF3  | Every existing `ADMIN` account becomes a **Manager**. Its `users` row is not touched. A separate **Admin** account is created with the command line, as `STAFF`.                                 |
-| SF4  | The Admin account is held by the **IT administrator**, who is not a daily Manager.                                                                                                               |
-| SF5  | The `STAFF` enum value, the 11 tables and the updated grant function are approved in principle. **The exact migration is shown to the owner before it is written.**                              |
-| SF6  | A card has two states: **Open** and **Moved out**. Only boards are archived.                                                                                                                     |
-| SF7  | Trainers see **released** results only, on cards and student pages. The single-student sync preview may show the marks being changed, unreleased ones too (decisions.md RO10).                   |
-| SF8  | Trainers can single-student-sync any student they find through search.                                                                                                                           |
-| SF9  | A student with a card is **protected**: neither a sheet replacement nor the "created by mistake" deletion can delete the account.                                                                |
-| SF10 | A System comment identical to the card's last System comment for the same term is skipped.                                                                                                       |
-| SF11 | A System comment shows the term above the list of failed subjects.                                                                                                                               |
-| SF12 | Managers and Coordinators delete students created by mistake (GL12–GL14), not the Admin.                                                                                                         |
-| SF13 | Archived boards are kept. A Manager reviews them two years after graduation. Nothing is deleted automatically.                                                                                   |
-| SF14 | Files: private S3 bucket, GuardDuty malware scan, 10 MB per file, 20 files per card.                                                                                                             |
+| #    | Decision                                                                                                                                                                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SF1  | The outside integration uses the shared **API key**. The bot-user version is removed from the code and stays in Git history (`f4596c3`).                                                                                                                                 |
+| SF2  | Release posts to an outside system, and the "get one student with marks" route, stay in the code but are **off by default** (decisions.md FU15). The key, student search and both syncs stay on.                                                                         |
+| SF3  | Every existing `ADMIN` account becomes a **Manager**. Its `users` row is not touched. A separate **Admin** account is created with the command line, as `STAFF`.                                                                                                         |
+| SF4  | The Admin account is held by the **IT administrator**, who is not a daily Manager.                                                                                                                                                                                       |
+| SF5  | The `STAFF` enum value, the 11 tables and the updated grant function are approved in principle. **The exact migration is shown to the owner before it is written.**                                                                                                      |
+| SF6  | A card has two states: **Open** and **Moved out**. Only boards are archived.                                                                                                                                                                                             |
+| SF7  | Trainers see **released** results only, on cards and student pages. The single-student sync preview may show the marks being changed, unreleased ones too (decisions.md RO10). Since 2026-12-28 Trainers also view the academic pages, unreleased marks included (RO12). |
+| SF8  | Trainers can single-student-sync any student they find through search.                                                                                                                                                                                                   |
+| SF9  | A student with a card is **protected**: neither a sheet replacement nor the "created by mistake" deletion can delete the account.                                                                                                                                        |
+| SF10 | A System comment identical to the card's last System comment for the same term is skipped.                                                                                                                                                                               |
+| SF11 | A System comment shows the term above the list of failed subjects.                                                                                                                                                                                                       |
+| SF12 | Managers and Coordinators delete students created by mistake (GL12–GL14), not the Admin.                                                                                                                                                                                 |
+| SF13 | Archived boards are kept. A Manager reviews them two years after graduation. Nothing is deleted automatically.                                                                                                                                                           |
+| SF14 | Files: private S3 bucket, GuardDuty malware scan, 10 MB per file, 20 files per card.                                                                                                                                                                                     |
 
 ## 3. Roles and permissions
 
@@ -64,7 +64,8 @@ appears in route code.
   syncs or follow-up. The first Admin can only be created with the command line.
 - **Manager and Coordinator** have different names and share one permission set, so they cannot drift.
 - **Trainer** sees every card in every generation, but cannot move a card, assign a tutor, archive or
-  delete.
+  delete. Since 2026-12-28 the Trainer also holds `generations.read`, `students.read` and
+  `monitoring.read`, view only (decisions.md RO12).
 - **Student** never learns that a card exists: no page, field, count or error mentions it.
 - The one-session rule and the 15-minute idle logout apply to every human role.
 - The role and permissions are read with the session check on each request, never from the token, so a

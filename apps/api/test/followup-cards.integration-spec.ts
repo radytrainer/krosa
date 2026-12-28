@@ -488,7 +488,7 @@ describe('Follow-up boards (integration)', () => {
       expect(all).toBeGreaterThan(0);
       expect(await courses(trainer, url)).toBe(0);
       expect(await courses(manager, url)).toBe(0);
-      await trainer.get(`/api/v1/admin/students/${ids[0]}/results`).expect(403);
+      expect(await courses(trainer, `/api/v1/admin/students/${ids[0]}/results`)).toBe(all);
       await manager.post(`/api/v1/admin/terms/${h.termId}/release`, { visible: true }).expect(200);
       expect(await courses(trainer, url)).toBe(all);
     });

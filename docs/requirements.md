@@ -34,7 +34,7 @@ differ, they win. Rows changed by a decision say so.
 ## 1. Scope
 
 A web application with five roles: Admin (accounts only), Manager and Coordinator (all academic
-work), Trainer and Student (decisions.md RO1–RO11). Where this document says "admin" for academic
+work), Trainer and Student (decisions.md RO1–RO12). Where this document says "admin" for academic
 work, read Manager or Coordinator; for accounts and passwords, read Admin. The Student Follow-up system reads
 students through a read-only integration API with an API key and receives failing students when a
 term is released (off by default; decisions.md FU1–FU15). Staff enter marks in Google Sheets;
@@ -189,7 +189,7 @@ export on the student and generation pages, and transcript settings.
 | FUP-02 | They find a student by ID or name and add them with a reason. One card per student.                                                              |
 | FUP-03 | A card shows the profile, released results, reason, tutor, comments and history. Comments can be edited by their author; earlier texts are kept. |
 | FUP-04 | Only Managers and Coordinators move a card and assign its tutor.                                                                                 |
-| FUP-05 | A Trainer can sync one student from the student's page.                                                                                          |
+| FUP-05 | A Trainer can sync one student from the student's page, and views the academic pages without changing them (RO12).                               |
 | FUP-06 | Students, the Admin and outside systems never learn that a card exists. Reading and changing a card is audited with IDs only.                    |
 
 ### 2.10 Audit & monitoring (OBS)

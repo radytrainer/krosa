@@ -85,13 +85,14 @@ E2E_CHANNEL=msedge pnpm test:e2e
      Dropped out status, never deletion.
 - Rights come only from `user_roles` → `roles` → `permission_set_items`, read on every request, never from
   `users.role` or the token. Every route names its permission with `@RequirePermission`; what a role may
-  do changes only by migration (decisions.md RO1–RO11). "Admin" for academic work below and above means
+  do changes only by migration (decisions.md RO1–RO12). "Admin" for academic work below and above means
   Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
 - Follow-up cards (`/admin/followup`, decisions.md FC1–FC10) are sensitive: only roles with
   `followup.read` see them. No student, integration, Admin or audit response may show that a card
   exists; reasons and comments never go to logs or the audit log. A student with a card is never
-  deleted, except with their archived generation. Trainers see released results only.
+  deleted, except with their archived generation. Follow-up pages show released results only; Trainers
+  may view unreleased marks on the academic pages, never change them (RO12).
 - Teacher comments are plain text; never render them as HTML.
 - Never put real student names in fixtures, logs, test output or reports. Use IDs and counts.
 - Tests use `ssrs_test` only; never point tests at the dev or production database.

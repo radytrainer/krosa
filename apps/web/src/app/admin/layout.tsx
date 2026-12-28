@@ -26,7 +26,7 @@ const NAV: NavItem[] = [
     href: '/admin/followup/students',
     label: 'Find a student',
     icon: Search,
-    insteadOf: '/admin/students',
+    unless: 'students.manage',
   },
   { href: '/admin/monitoring', label: 'Subject monitoring', icon: ChartNoAxesColumn },
   { href: '/admin/sync', label: 'Sync center', icon: RefreshCw },

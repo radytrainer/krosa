@@ -199,11 +199,11 @@ same helper (`packages/shared/src/top-scoring.ts`), so the two never disagree.
 ## 4. Admin (staff)
 
 **Permissions.** Every route names one permission (`@RequirePermission`), read from the database on
-every request (decisions.md RO1–RO11); without it the answer is 403 `FORBIDDEN`. "Admin" in the
+every request (decisions.md RO1–RO12); without it the answer is 403 `FORBIDDEN`. "Admin" in the
 sections below means any account that holds the route's permission. Roles: **Admin** holds
 `users.manage`, `users.credentials.issue` and `audit.accounts.read`; **Manager** and **Coordinator**
-hold all the others; **Trainer**
-holds `students.search`, `students.sync_one` and `followup.read`, `.create`, `.edit`, `.comment`.
+hold all the others; **Trainer** holds `generations.read`, `students.read`, `monitoring.read` (RO12),
+`students.search`, `students.sync_one` and `followup.read`, `.create`, `.edit`, `.comment`.
 
 | Permission                | Routes under `/admin`                                                                                   |
 | ------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -476,7 +476,7 @@ filename="<ascii>"; filename*=UTF-8''<name>` and `Cache-Control: no-store`.
 | Method | Path              | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET    | /admin/audit-logs | ✅ paginated; filters `action` (exact, or a prefix ending in `.`), `actorUserId`, `entityType`, `entityId`, `from`, `to`. Each row has `actorUserId` and `actor`; `actor` is null when that account was deleted. `actor` is `{ id, username, role }`, `role` the role's name or null. With `audit.accounts.read` alone only `auth.*`, `user.*`, `admin.created`, `student.credentials.*`, `student.account.*` and `student.password.reset` are listed and counted, whatever the filters |
-| GET    | /admin/dashboard  | ✅ `{ generations { active, archived }, students { total, pending, active, disabled }, sources { active, disabled }, offerings { total, visible, withoutPublishedScheme }, jobs { active, failedRecently, failedWindowDays }, recentJobs[5] }`                                                                                                                                                                                                                                          |
+| GET    | /admin/dashboard  | ✅ `{ generations { active, archived }, students { total, pending, active, disabled }, sources { active, disabled }, offerings { total, visible, withoutPublishedScheme }, jobs { active, failedRecently, failedWindowDays }, recentJobs[5] }`. Without `sync.read`, `recentJobs` has no sheet, requester, student, counts or error text, only `singleStudent`                                                                                                                          |
 
 `source.connect.blocked`: a sheet refused at `POST /admin/terms/:id/sources` (`route: connect`),
 `/sources/check` (`check`) or `/sources/change` (`change`) because of `_meta` (`META_MISSING` or
@@ -492,7 +492,7 @@ lock). Other refusals (bad link, roster tab missing, not shared) are not audited
 
 ### Subject monitoring
 
-Read-only reporting of how each subject is going (decisions.md, Subject monitoring). Admin only
+Read-only reporting of how each subject is going (decisions.md, Subject monitoring). Needs `monitoring.read`
 (401 without a session, 403 for students), never cached, not audited. Response types:
 `packages/shared/src/monitoring.ts`. Every result is computed by the same code as the results
 views (`apps/api/src/results/course-view.ts`); the level of a result comes from its band's
@@ -544,7 +544,8 @@ Rules:
   PROGRAM_CONFLICT or DUPLICATE_IN_ROSTER (term level, not per subject). `pendingProgramSwitch`: open PROGRAM_SWITCH issues of the students listed.
 - **Last sync.** `lastSync` is the term's ACTIVE sheet: `lastSyncedAt` from the sheet, and
   `jobId`, `jobStatus`, `errorCount`, `warningCount` of its most recent sync job (which may be
-  running or failed); null when the term has no active sheet.
+  running or failed); null when the term has no active sheet. Without `sheets.read` (Trainer) the
+  sheet's id, label and title and the `jobId` are null (RO12).
 - **Marks.** `marks` has a key for every criterion of the published scheme; null is not entered
   (an erased, CLEARED mark too), never zero. `teacherComment` is plain text.
 - **Queries.** A fixed number per request, whatever the number of students: generations 1,

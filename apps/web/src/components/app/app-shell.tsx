@@ -1,5 +1,6 @@
 'use client';
 
+import type { Permission } from '@ssrs/shared';
 import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -11,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAuth, useRequirePortal } from '@/lib/auth';
-import { canOpen, type Portal } from '@/lib/permissions';
+import { can, canOpen, type Portal } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
 export interface NavItem {
@@ -20,8 +21,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Match only the exact path (for portal home links). */
   exact?: boolean;
-  /** Listed only for someone who may not open this other page. */
-  insteadOf?: string;
+  /** Not listed for someone with this permission, who has a fuller page for the same work. */
+  unless?: Permission;
 }
 
 /** Per-browser preference; storage can be unavailable (private mode), so failures are ignored. */
@@ -232,7 +233,7 @@ function Shell({ portal, subtitle, nav, footerNav, children }: AppShellProps) {
     me.student?.studentCode ??
     (portal === 'staff' ? (me.role?.name ?? 'No role yet') : me.username);
   const items = nav.filter(
-    (item) => canOpen(me, item.href) && !(item.insteadOf && canOpen(me, item.insteadOf)),
+    (item) => canOpen(me, item.href) && !(item.unless && can(me, item.unless)),
   );
 
   const toggle = () => collapsedStore.set(!collapsed);

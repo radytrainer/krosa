@@ -115,7 +115,7 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
 
 - Global guards order: IpThrottle → Auth (skipped for `@Public()`) → UserThrottle → Csrf →
   MustChangePassword → Permissions.
-- Every route names the permission it needs with `@RequirePermission` (decisions.md RO1–RO11). A
+- Every route names the permission it needs with `@RequirePermission` (decisions.md RO1–RO12). A
   non-public route that names none is refused, and `apps/api/test/roles.integration-spec.ts` compares
   every live route with every role.
 - The role and its permissions are read from `user_roles`, `roles` and `permission_set_items` together
@@ -235,6 +235,8 @@ Notes about behaviour and personal problems: the most sensitive text in the syst
 
 - Only roles with `followup.read` (Manager, Coordinator, Trainer) read cards; all of them may read
   every card. The Admin, students and the integration get no card data, count or hint.
+- Trainers also view the academic pages, unreleased marks included, without any right to change them
+  (RO12). Follow-up pages show released results only, for every role.
 - Reads and changes are audited with IDs only (FC7). Opening a board is not recorded.
 - Reasons and comments never reach logs, audit rows, URLs or the browser cache. Search text is in the
   API request (`?q=`), redacted in the API log and dropped by Caddy; page addresses never hold it.

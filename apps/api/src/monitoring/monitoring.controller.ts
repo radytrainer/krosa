@@ -6,7 +6,8 @@ import type {
   MonitoringSubjectSummaryView,
   MonitoringTermSubjectsView,
 } from '@ssrs/shared';
-import { RequirePermission } from '../auth/decorators.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import {
   SubjectQueryDto,
   SubjectStudentsQueryDto,
@@ -33,18 +34,23 @@ export class MonitoringController {
     @Param('generationId', ParseUUIDPipe) generationId: string,
     @Param('termNumber', TermNumberPipe) termNumber: number,
     @Query() query: TermSubjectsQueryDto,
+    @CurrentUser() user: AuthUser,
   ): Promise<MonitoringTermSubjectsView> {
     return this.monitoring.termSubjects(
       generationId,
       termNumber,
       query.includeArchived,
       query.sort,
+      user.permissions.has('sheets.read'),
     );
   }
 
   @Get('subjects/summary')
-  subjectSummary(@Query() query: SubjectQueryDto): Promise<MonitoringSubjectSummaryView> {
-    return this.monitoring.subjectSummary(query);
+  subjectSummary(
+    @Query() query: SubjectQueryDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<MonitoringSubjectSummaryView> {
+    return this.monitoring.subjectSummary(query, user.permissions.has('sheets.read'));
   }
 
   @Get('subjects/students')

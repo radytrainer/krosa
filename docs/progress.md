@@ -5,7 +5,24 @@ Last verified: 2026-12-02, branch feature/export-trandscript (sections below car
 Legend: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked · unverified = finished at the time, but the
 code was later removed or changed, so it cannot be checked now
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-28_
+
+## Trainers view the academic pages, RO12 (2026-12-28, built, not deployed)
+
+Dashboard, Generations, Students and Subject monitoring are view-only for Trainers, unreleased marks
+included. Branch `feature/followup-phase1`. Migration `20261228090000_trainer_view_access` applied to
+`ssrs_test` only; `ssrs` and `krosa_beta` wait for approval. Team mode: task-reviewer and
+security-reviewer PASS (low findings fixed or accepted), QA PASS with no product defect.
+
+| Check                  | Result                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                         |
+| unit                   | 726 pass                                                                                                                     |
+| integration            | 1087 pass, 5 skipped                                                                                                         |
+| e2e                    | 90 pass; session-rules (skipped there) 11, Trainer sync 2, `trainer-view.spec` 5 and `student-sync.spec` 7 pass on their own |
+| Way back               | `reverts/20261228090000_trainer_view_access.sql` run on `ssrs_test` through db-guard, then the migration applied again       |
+| Not verified           | the pages with real data or Khmer names                                                                                      |
+| Known, minor           | on a phone, the last columns of three tables need a sideways scroll                                                          |
 
 ## Follow-up boards and cards, Phase 2 (2026-12-26, built, not deployed)
 

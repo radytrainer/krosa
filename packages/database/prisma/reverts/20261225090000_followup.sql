@@ -1,5 +1,5 @@
 -- Way back for 20261225090000_followup. IT DELETES EVERY FOLLOW-UP CARD AND COMMENT: take a backup
--- first. To undo a deployment, go back to the previous version instead and leave the tables in place.
+-- first, and run 20261228090000_trainer_view_access.sql before it. To undo a deployment, go back to the previous version instead and leave the tables in place.
 BEGIN;
 
 -- Run through scripts/db-guard.sh. Stops when there are cards, unless the same session first ran:

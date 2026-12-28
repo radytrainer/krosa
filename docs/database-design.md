@@ -65,7 +65,7 @@ roles, `STAFF` since) gets its rights from `user_roles` only.
 
 ### permission_sets, permission_set_items, roles, user_roles (migration `20261224090100_roles_permissions`)
 
-- `permission_sets`: `code` PK, `description`. `ADMIN`, `ACADEMIC`, `TRAINER` (empty), `STUDENT`.
+- `permission_sets`: `code` PK, `description`. `ADMIN`, `ACADEMIC`, `TRAINER`, `STUDENT`.
 - `permission_set_items`: PK (`set_code` FK, `permission`). The names are `PERMISSIONS` in
   `packages/shared/src/permissions.ts`; a test compares the two.
 - `roles`: `code` PK, `name`, `set_code` FK. `ADMIN`, `MANAGER`, `COORDINATOR` (these two share
@@ -504,7 +504,7 @@ SUCCEEDED, FAILED, EXPIRED).
   confirmed). Credits stay in `credits`.
 - `generations.batch_number` smallint NULL (CHECK > 0).
 - `students`: `study_status` (default ACTIVE), `study_status_date` date, `study_status_reason`
-  (≤ 200). CHECK: date and reason are set exactly when the status is not ACTIVE. Admin only; sync
+  (≤ 200). CHECK: date and reason are set exactly when the status is not ACTIVE. Staff only (RO12); sync
   never reads or writes them.
 - `transcript_settings`: one row (`id` smallint PK, CHECK = 1): `signer_name`, `signer_title`,
   `place` (default `Phnom Penh`), `signature` bytea (PNG, re-encoded), `signature_sha256`
@@ -540,6 +540,10 @@ also redefines `ssrs_grant_app_role()`, `ssrs_student_deletion_block` (`HAS_FOLL
 `ssrs_delete_generation` (deletes and counts cards and comments), and fills the permission sets.
 Way back: `prisma/reverts/20261225090000_followup.sql` deletes every card and refuses to run while
 there are any, unless confirmed; to undo a deployment, redeploy the previous version instead.
+
+Migration `20261228090000_trainer_view_access` (RO12) adds `generations.read`, `students.read` and
+`monitoring.read` to the `TRAINER` set. Going back, run its script
+(`prisma/reverts/20261228090000_trainer_view_access.sql`) before the one above.
 
 ## Generation lifecycle (migration `20261204120000_generation_lifecycle`)
 

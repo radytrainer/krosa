@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { useCan } from '@/components/app/can';
 import { SyncStatusPill } from '@/components/app/status';
 import {
   Table,
@@ -9,15 +10,16 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatDateTime, formatDuration, humanize } from '@/lib/format';
-import type { SyncJob } from '@/lib/types';
+import type { SyncJobRow } from '@/lib/types';
 
-/** "Student <ID>" for a one-student sync ("Sync this student"), otherwise null. */
-export function jobStudentLabel(job: SyncJob): string | null {
-  return job.student ? `Student ${job.student.studentCode}` : null;
+/** "Student <ID>" ("One student" when the ID is left out) for a one-student sync, otherwise null. */
+export function jobStudentLabel(job: SyncJobRow): string | null {
+  if (job.student) return `Student ${job.student.studentCode}`;
+  return job.singleStudent ? 'One student' : null;
 }
 
 /** What a job covered, e.g. "Generation 2027, Term 1" or "Generation 2027, Term 1 · Student X". */
-export function jobTarget(job: SyncJob): string {
+export function jobTarget(job: SyncJobRow): string {
   const student = jobStudentLabel(job);
   if (job.source) {
     const target = `${job.source.generation.name}, ${job.source.term.name}`;
@@ -31,9 +33,11 @@ export function SyncJobsTable({
   jobs,
   showTarget = true,
 }: {
-  jobs: SyncJob[];
+  jobs: SyncJobRow[];
   showTarget?: boolean;
 }) {
+  /** The job's own page needs it; without it the rows are only shown. */
+  const canOpenJob = useCan('sync.read');
   return (
     <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
       <Table>
@@ -44,9 +48,11 @@ export function SyncJobsTable({
             <TableHead className="hidden md:table-cell">Issues</TableHead>
             <TableHead className="hidden sm:table-cell">Requested</TableHead>
             <TableHead className="hidden lg:table-cell">Duration</TableHead>
-            <TableHead className="text-right">
-              <span className="sr-only">Details</span>
-            </TableHead>
+            {canOpenJob ? (
+              <TableHead className="text-right">
+                <span className="sr-only">Details</span>
+              </TableHead>
+            ) : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -61,7 +67,7 @@ export function SyncJobsTable({
                       {job.progress.current}/{job.progress.total}
                     </span>
                   ) : null}
-                  {!showTarget && job.student ? (
+                  {!showTarget && jobStudentLabel(job) ? (
                     <span className="text-xs font-medium">{jobStudentLabel(job)}</span>
                   ) : null}
                   {job.failureCode ? (
@@ -80,19 +86,24 @@ export function SyncJobsTable({
               </TableCell>
               <TableCell className="hidden text-muted-foreground sm:table-cell">
                 {formatDateTime(job.queuedAt)}
-                <span className="block text-xs">by {job.requestedBy.username}</span>
+                {job.requestedBy ? (
+                  <span className="block text-xs">by {job.requestedBy.username}</span>
+                ) : null}
               </TableCell>
               <TableCell className="hidden tabular-nums lg:table-cell">
                 {formatDuration(job.startedAt, job.finishedAt)}
               </TableCell>
-              <TableCell className="text-right">
-                <Link
-                  href={`/admin/sync/${job.id}`}
-                  className="text-sm font-medium underline-offset-4 hover:underline"
-                >
-                  View<span className="sr-only"> sync job from {formatDateTime(job.queuedAt)}</span>
-                </Link>
-              </TableCell>
+              {canOpenJob ? (
+                <TableCell className="text-right">
+                  <Link
+                    href={`/admin/sync/${job.id}`}
+                    className="text-sm font-medium underline-offset-4 hover:underline"
+                  >
+                    View
+                    <span className="sr-only"> sync job from {formatDateTime(job.queuedAt)}</span>
+                  </Link>
+                </TableCell>
+              ) : null}
             </TableRow>
           ))}
         </TableBody>
