@@ -156,7 +156,7 @@ async function seedGeneration(code: string, n: number): Promise<Gen> {
   };
 }
 
-/** A follow-up card with a file, two history rows and one edited comment. Returns the file's id. */
+/** A follow-up card with a file, a label, three history rows and one edited comment. Returns the file's id. */
 const addCard = async (studentId: string): Promise<string> => {
   const card = await app.followupCard.create({
     data: {
@@ -179,6 +179,15 @@ const addCard = async (studentId: string): Promise<string> => {
       uploadedBy: adminId,
       events: { create: { type: 'FILE_ADDED', actorId: adminId, cardId: card.id } },
     },
+  });
+  const label = await app.followupLabel.create({
+    data: { name: studentId, color: 'red', createdBy: adminId },
+  });
+  await app.followupCardLabel.create({
+    data: { cardId: card.id, labelId: label.id, addedBy: adminId },
+  });
+  await app.followupCardEvent.create({
+    data: { type: 'LABEL_ADDED', actorId: adminId, cardId: card.id, labelId: label.id },
   });
   return file.id;
 };
@@ -204,6 +213,7 @@ async function snapshot(generationId: string): Promise<string> {
       'commentVersions', (SELECT json_agg(v ORDER BY v.id) FROM followup_comment_versions v JOIN followup_comments m ON m.id = v.comment_id JOIN followup_cards c ON c.id = m.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
       'cardEvents', (SELECT json_agg(e ORDER BY e.id) FROM followup_card_events e JOIN followup_cards c ON c.id = e.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
       'files', (SELECT json_agg(a ORDER BY a.id) FROM followup_attachments a JOIN followup_cards c ON c.id = a.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
+      'cardLabels', (SELECT json_agg(l ORDER BY l.card_id, l.label_id) FROM followup_card_labels l JOIN followup_cards c ON c.id = l.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
       'bands', (SELECT json_agg(b ORDER BY b.id) FROM grade_bands b JOIN grade_scales s ON s.id = b.scale_id WHERE s.generation_id = ${generationId}::uuid)
     )::text AS t`;
   return rows[0]!.t;

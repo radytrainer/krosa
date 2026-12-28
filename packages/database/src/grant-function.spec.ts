@@ -107,3 +107,19 @@ describe('ssrs_grant_app_role() in 20261229090100_followup_files', () => {
     ]);
   });
 });
+
+describe('ssrs_grant_app_role() in 20261229100100_followup_labels', () => {
+  const files = grantFunction('20261229090100_followup_files');
+  const labels = grantFunction('20261229100100_followup_labels');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(labels.filter((l) => files.includes(l))).toEqual(files);
+  });
+
+  it('adds only the DELETE revoke on the label rows', () => {
+    expect(labels.filter((l) => !files.includes(l))).toEqual([
+      '-- Labels: the row of a label is never deleted, only marked: the card history names it.',
+      `EXECUTE format('REVOKE DELETE ON TABLE "followup_labels" FROM %I', app_role);`,
+    ]);
+  });
+});

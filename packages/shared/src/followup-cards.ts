@@ -15,6 +15,8 @@ export const FOLLOWUP_EVENT_TYPES = [
   'FILE_ADDED',
   'FILE_DELETED',
   'FILE_RESTORED',
+  'LABEL_ADDED',
+  'LABEL_REMOVED',
 ] as const;
 export type FollowupEventType = (typeof FOLLOWUP_EVENT_TYPES)[number];
 
@@ -22,9 +24,9 @@ export const FOLLOWUP_REASON_MAX = 1000;
 export const FOLLOWUP_COMMENT_MAX = 10_000;
 
 /**
- * Comments are Markdown with bold, italic, lists, line breaks and links only. These micromark
- * constructs are switched off when the server checks and when the browser shows a comment, so
- * `# x`, `> x`, `<b>` or an image is ordinary text on both sides.
+ * Comments written before the formatted editor (`doc` null) are Markdown with bold, italic, lists, line breaks and links only. These micromark
+ * constructs are switched off when the browser shows one, so `# x`, `> x`, `<b>` or an image is
+ * ordinary text.
  */
 export const FOLLOWUP_MARKDOWN_DISABLED = [
   'blockQuote',
@@ -40,7 +42,7 @@ export const FOLLOWUP_MARKDOWN_DISABLED = [
   'thematicBreak',
 ] as const;
 
-/** Every node a comment may hold; anything else is refused by the server. */
+/** Every node such a comment may hold. */
 export const FOLLOWUP_MARKDOWN_NODES = [
   'root',
   'paragraph',
@@ -54,6 +56,85 @@ export const FOLLOWUP_MARKDOWN_NODES = [
 ] as const;
 
 export const FOLLOWUP_LINK_PROTOCOLS = ['http', 'https', 'mailto'] as const;
+
+// Formatted comments: a small document, the shape the editor (Tiptap) gives. Never HTML.
+/** Colours have names; the page decides how each looks. */
+export const FOLLOWUP_TEXT_COLORS = ['red', 'orange', 'green', 'blue', 'purple', 'gray'] as const;
+export type FollowupTextColor = (typeof FOLLOWUP_TEXT_COLORS)[number];
+
+export type FollowupMark =
+  | { type: 'bold' | 'italic' | 'underline' | 'strike' | 'highlight' }
+  | { type: 'textColor'; attrs: { color: FollowupTextColor } }
+  /** An absolute address with one of FOLLOWUP_LINK_PROTOCOLS. */
+  | { type: 'link'; attrs: { href: string } };
+export type FollowupInline =
+  { type: 'text'; text: string; marks?: FollowupMark[] } | { type: 'hardBreak' };
+export type FollowupBlock =
+  | { type: 'paragraph'; content?: FollowupInline[] }
+  | { type: 'heading'; attrs: { level: 1 | 2 | 3 }; content?: FollowupInline[] }
+  | { type: 'bulletList'; content: FollowupListItem[] }
+  | { type: 'orderedList'; attrs?: { start: number }; content: FollowupListItem[] };
+/** First a paragraph, then paragraphs and lists. */
+export interface FollowupListItem {
+  type: 'listItem';
+  content: FollowupBlock[];
+}
+export interface FollowupDoc {
+  type: 'doc';
+  content: FollowupBlock[];
+}
+/** Nodes and marks together; lists inside lists; one address; the stored document. */
+export const FOLLOWUP_DOC_LIMITS = {
+  nodes: 5_000,
+  listDepth: 6,
+  href: 2_000,
+  bytes: 150_000,
+} as const;
+
+// Labels.
+export const FOLLOWUP_LABEL_COLORS = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+  'pink',
+  'brown',
+  'gray',
+] as const;
+export type FollowupLabelColor = (typeof FOLLOWUP_LABEL_COLORS)[number];
+export const FOLLOWUP_LABEL_NAME_MAX = 40;
+/** Labels that exist at the same time, and on one card. */
+export const FOLLOWUP_LABELS_MAX = 100;
+export const FOLLOWUP_CARD_LABELS_MAX = 10;
+
+export interface FollowupLabel {
+  id: string;
+  name: string;
+  color: FollowupLabelColor;
+}
+
+/** `GET /admin/followup/labels` (followup.read): every label that is not deleted, by name. */
+export interface FollowupLabelItem extends FollowupLabel {
+  /** The cards that lose it when it is deleted: those of boards that are not read-only. */
+  cards: number;
+}
+
+/**
+ * `POST /admin/followup/labels` (followup.labels) → 201 FollowupLabel. 409 LABEL_EXISTS (with
+ * `labelId`; names compare without capitals and outer or double spaces), LABEL_LIMIT.
+ * `DELETE /admin/followup/labels/:id?cards=<n>` (followup.labels) → 204. `cards` is the number the
+ * user saw (FollowupLabelItem.cards); 409 LABEL_CHANGED when it is another now, and nothing changes. Takes it off every card whose board is
+ * not read-only, each with a LABEL_REMOVED event. Read-only boards keep showing it.
+ * `PUT` and `DELETE /admin/followup/cards/:id/labels/:labelId` (followup.labels) → 204. Doing it
+ * again changes nothing. PUT: 404 for a deleted label, 409 LABEL_LIMIT.
+ */
+export interface CreateFollowupLabelBody {
+  name: string;
+  color: FollowupLabelColor;
+}
 
 export interface FollowupPerson {
   id: string;
@@ -99,6 +180,8 @@ export interface FollowupCardSummary {
   comments: number;
   /** The latest comment, or when the card was added. */
   lastActivityAt: string;
+  /** By name. */
+  labels: FollowupLabel[];
   /** The current photo once it is CLEAN, for its thumbnail. */
   photoId: string | null;
 }
@@ -125,23 +208,28 @@ export interface FollowupCard {
   createdAt: string;
   updatedAt: string;
   readOnly: boolean;
+  /** By name. */
+  labels: FollowupLabel[];
 }
 
 /** `GET /admin/followup/cards/:id/comments?page=&pageSize=` (followup.read), newest first. */
 export interface FollowupComment {
   id: string;
   author: FollowupPerson;
+  /** The plain text; Markdown when `doc` is null (a comment from before the formatted editor). */
   body: string;
+  doc: FollowupDoc | null;
   createdAt: string;
   editedAt: string | null;
   /** Written by the signed-in user, who may edit it. */
   isOwn: boolean;
 }
 
-/** `GET /admin/followup/comments/:id/versions` (followup.read): earlier texts, newest first. */
+/** `GET /admin/followup/comments/:id/versions` (followup.read): the 50 latest earlier texts, newest first. */
 export interface FollowupCommentVersion {
   id: string;
   body: string;
+  doc: FollowupDoc | null;
   replacedAt: string;
 }
 
@@ -155,6 +243,8 @@ export interface FollowupCardEvent {
   newTutor: FollowupPerson | null;
   /** Only for the FILE_ events. */
   file: { id: string; kind: FollowupFileKind; name: string } | null;
+  /** Only for the LABEL_ events; also of a label deleted since. */
+  label: FollowupLabel | null;
   createdAt: string;
 }
 
@@ -202,9 +292,13 @@ export interface MoveFollowupCardBody {
 export interface AssignFollowupTutorBody {
   tutorId: string | null;
 }
-/** `POST .../cards/:id/comments` → 201, `PATCH /admin/followup/comments/:id` (followup.comment). */
+/**
+ * `POST .../cards/:id/comments` → 201, `PATCH /admin/followup/comments/:id` (followup.comment). The
+ * server checks the document and takes the plain text from it: 1 to FOLLOWUP_COMMENT_MAX characters.
+ * COMMENT_FORMAT_NOT_ALLOWED for anything the types above do not allow or over FOLLOWUP_DOC_LIMITS.
+ */
 export interface FollowupCommentBody {
-  body: string;
+  doc: FollowupDoc;
 }
 
 // Photo and files (Phase 3).

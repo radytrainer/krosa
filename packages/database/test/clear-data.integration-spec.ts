@@ -127,6 +127,12 @@ describe('scripts/clear-data-keep-staff.sql', () => {
         events: { create: { type: 'FILE_ADDED', actorId: staffId, cardId: card.id } },
       },
     });
+    const label = await owner.followupLabel.create({
+      data: { name: 'Invented label', color: 'red', createdBy: staffId },
+    });
+    await owner.followupCardLabel.create({
+      data: { cardId: card.id, labelId: label.id, addedBy: staffId },
+    });
     await owner.auditLog.create({ data: { action: 'test.seeded', actorType: 'SYSTEM' } });
     return id;
   }

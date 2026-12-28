@@ -69,28 +69,31 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  student              Student?
-  sessions             AuthSession[]
-  sourcesCreated       GoogleSheetSource[]
-  syncJobsRequested    SyncJob[]
-  schemesCreated       GradingScheme[]           @relation("SchemeCreatedBy")
-  schemesPublished     GradingScheme[]           @relation("SchemePublishedBy")
-  scoresUpdated        AssessmentScore[]
-  scoreRevisions       AssessmentScoreRevision[]
-  tabMappingsConfirmed SheetTabMapping[]
-  previewsRun          SheetPreview[]            @relation("PreviewRunBy")
-  previewsConfirmed    SheetPreview[]            @relation("PreviewConfirmedBy")
-  gradeScalesConfirmed GradeScale[]
-  termIssuesResolved   StudentTermIssue[]
-  staffRole            UserRoleAssignment?
-  followupTutorOf      FollowupCard[]            @relation("FollowupTutor")
-  followupCardsAdded   FollowupCard[]            @relation("FollowupCreatedBy")
-  followupComments     FollowupComment[]
-  followupEvents       FollowupCardEvent[]       @relation("FollowupEventActor")
-  followupOldTutorIn   FollowupCardEvent[]       @relation("FollowupEventOldTutor")
-  followupNewTutorIn   FollowupCardEvent[]       @relation("FollowupEventNewTutor")
-  followupFilesAdded   FollowupAttachment[]      @relation("FollowupFileUploadedBy")
-  followupFilesDeleted FollowupAttachment[]      @relation("FollowupFileDeletedBy")
+  student               Student?
+  sessions              AuthSession[]
+  sourcesCreated        GoogleSheetSource[]
+  syncJobsRequested     SyncJob[]
+  schemesCreated        GradingScheme[]           @relation("SchemeCreatedBy")
+  schemesPublished      GradingScheme[]           @relation("SchemePublishedBy")
+  scoresUpdated         AssessmentScore[]
+  scoreRevisions        AssessmentScoreRevision[]
+  tabMappingsConfirmed  SheetTabMapping[]
+  previewsRun           SheetPreview[]            @relation("PreviewRunBy")
+  previewsConfirmed     SheetPreview[]            @relation("PreviewConfirmedBy")
+  gradeScalesConfirmed  GradeScale[]
+  termIssuesResolved    StudentTermIssue[]
+  staffRole             UserRoleAssignment?
+  followupTutorOf       FollowupCard[]            @relation("FollowupTutor")
+  followupCardsAdded    FollowupCard[]            @relation("FollowupCreatedBy")
+  followupComments      FollowupComment[]
+  followupEvents        FollowupCardEvent[]       @relation("FollowupEventActor")
+  followupOldTutorIn    FollowupCardEvent[]       @relation("FollowupEventOldTutor")
+  followupNewTutorIn    FollowupCardEvent[]       @relation("FollowupEventNewTutor")
+  followupFilesAdded    FollowupAttachment[]      @relation("FollowupFileUploadedBy")
+  followupFilesDeleted  FollowupAttachment[]      @relation("FollowupFileDeletedBy")
+  followupLabelsCreated FollowupLabel[]           @relation("FollowupLabelCreatedBy")
+  followupLabelsDeleted FollowupLabel[]           @relation("FollowupLabelDeletedBy")
+  followupLabelsAdded   FollowupCardLabel[]
 
   @@index([role, status])
   @@map("users")
@@ -1300,6 +1303,8 @@ enum FollowupEventType {
   FILE_ADDED
   FILE_DELETED
   FILE_RESTORED
+  LABEL_ADDED
+  LABEL_REMOVED
 }
 
 enum FollowupAttachmentKind {
@@ -1336,17 +1341,20 @@ model FollowupCard {
   comments FollowupComment[]
   events   FollowupCardEvent[]
   files    FollowupAttachment[]
+  labels   FollowupCardLabel[]
 
   @@index([tutorId])
   @@map("followup_cards")
 }
 
-/// Markdown, checked against the allowed subset before it is stored. Never deleted.
+/// body: the plain text. richBody: the checked document with the formatting (FollowupDoc); null for a
+/// comment from before, whose body is Markdown. Never deleted.
 model FollowupComment {
   id        String    @id @default(uuid(7)) @db.Uuid
   cardId    String    @map("card_id") @db.Uuid
   authorId  String    @map("author_id") @db.Uuid
   body      String
+  richBody  Json?     @map("rich_body")
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
 
@@ -1363,6 +1371,7 @@ model FollowupCommentVersion {
   id         String   @id @default(uuid(7)) @db.Uuid
   commentId  String   @map("comment_id") @db.Uuid
   body       String
+  richBody   Json?    @map("rich_body")
   replacedAt DateTime @default(now()) @map("replaced_at") @db.Timestamptz(3)
 
   comment FollowupComment @relation(fields: [commentId], references: [id], onDelete: Restrict)
@@ -1384,6 +1393,8 @@ model FollowupCardEvent {
   newTutorId   String?           @map("new_tutor_id") @db.Uuid
   /// The FILE_ events only.
   attachmentId String?           @map("attachment_id") @db.Uuid
+  /// The LABEL_ events only.
+  labelId      String?           @map("label_id") @db.Uuid
   createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   card       FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
@@ -1391,9 +1402,48 @@ model FollowupCardEvent {
   oldTutor   User?               @relation("FollowupEventOldTutor", fields: [oldTutorId], references: [id], onDelete: Restrict)
   newTutor   User?               @relation("FollowupEventNewTutor", fields: [newTutorId], references: [id], onDelete: Restrict)
   attachment FollowupAttachment? @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
+  label      FollowupLabel?      @relation(fields: [labelId], references: [id], onDelete: Restrict)
 
   @@index([cardId, createdAt])
   @@map("followup_card_events")
+}
+
+/// A label for follow-up cards, one list for all boards. Never deleted (grants), only marked: the card
+/// history names it. One name at a time whatever its capitals: a partial unique index in the
+/// migration, which Prisma cannot express.
+model FollowupLabel {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  /// 1-40 characters. Sensitive like a reason: never in logs or audit.
+  name      String
+  /// One of FOLLOWUP_LABEL_COLORS (CHECK in the migration).
+  color     String
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedBy String?   @map("deleted_by") @db.Uuid
+
+  creator User                @relation("FollowupLabelCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  deleter User?               @relation("FollowupLabelDeletedBy", fields: [deletedBy], references: [id], onDelete: Restrict)
+  cards   FollowupCardLabel[]
+  events  FollowupCardEvent[]
+
+  @@map("followup_labels")
+}
+
+/// The labels a card has now. Goes with its card.
+model FollowupCardLabel {
+  cardId  String   @map("card_id") @db.Uuid
+  labelId String   @map("label_id") @db.Uuid
+  addedBy String   @map("added_by") @db.Uuid
+  addedAt DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
+
+  card  FollowupCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  label FollowupLabel @relation(fields: [labelId], references: [id], onDelete: Restrict)
+  adder User          @relation(fields: [addedBy], references: [id], onDelete: Restrict)
+
+  @@id([cardId, labelId])
+  @@index([labelId])
+  @@map("followup_card_labels")
 }
 
 /// The photo or a file of a card; the bytes are in private storage under this id. Never deleted

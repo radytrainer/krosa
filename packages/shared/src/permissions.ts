@@ -34,6 +34,7 @@ export const PERMISSIONS = [
   'followup.files.upload',
   'followup.files.download',
   'followup.files.delete',
+  'followup.labels',
   'results.own.read',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
