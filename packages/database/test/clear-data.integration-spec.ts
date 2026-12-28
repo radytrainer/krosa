@@ -19,6 +19,9 @@ const SCRIPT = readFileSync(
 
 const KEPT = ['users', 'user_roles', 'roles', 'permission_sets', 'permission_set_items'];
 
+/** Waits for its removal since an earlier generation deletion. */
+const QUEUED_FILE = '00000000-0000-4000-8000-00000000000f';
+
 async function run(sql = SCRIPT): Promise<void> {
   const client = new Client({
     connectionString: assertTestDatabaseUrl(process.env['TEST_DATABASE_URL']),
@@ -59,7 +62,8 @@ describe('scripts/clear-data-keep-staff.sql', () => {
       },
     });
 
-  async function seedAcademicData(): Promise<void> {
+  /** Returns the id of the follow-up file that is in storage. */
+  async function seedAcademicData(): Promise<string> {
     const generation = await owner.generation.create({
       data: {
         code: 'GEN2099',
@@ -92,7 +96,7 @@ describe('scripts/clear-data-keep-staff.sql', () => {
     const { id: staffId } = await owner.user.findFirstOrThrow({
       where: { role: { not: 'STUDENT' } },
     });
-    await owner.followupCard.create({
+    const card = await owner.followupCard.create({
       data: {
         studentId: student.id,
         reason: 'Invented reason',
@@ -104,7 +108,27 @@ describe('scripts/clear-data-keep-staff.sql', () => {
         },
       },
     });
+    const file = {
+      cardId: card.id,
+      kind: 'FILE' as const,
+      fileName: 'invented.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 1,
+      uploadedBy: staffId,
+    };
+    // Its bytes are gone already.
+    await owner.followupAttachment.create({
+      data: { ...file, status: 'FAILED', purgedAt: new Date() },
+    });
+    await owner.followupFileDeletion.create({ data: { attachmentId: QUEUED_FILE } });
+    const { id } = await owner.followupAttachment.create({
+      data: {
+        ...file,
+        events: { create: { type: 'FILE_ADDED', actorId: staffId, cardId: card.id } },
+      },
+    });
     await owner.auditLog.create({ data: { action: 'test.seeded', actorType: 'SYSTEM' } });
+    return id;
   }
 
   async function rowsOf(table: string): Promise<string[]> {
@@ -137,7 +161,7 @@ describe('scripts/clear-data-keep-staff.sql', () => {
     await staff('trainer-off', 'TRAINER', { status: 'DISABLED' });
     await staff('admin-off', 'ADMIN', { status: 'DISABLED' });
     await staff('no-role', null, { role: 'ADMIN' });
-    await seedAcademicData();
+    const fileId = await seedAcademicData();
     const before = await snapshot();
     expect(before['users']).toHaveLength(6);
     expect(before['user_roles']).toHaveLength(5);
@@ -146,7 +170,12 @@ describe('scripts/clear-data-keep-staff.sql', () => {
 
     expect(await snapshot()).toEqual(before);
     expect(await owner.user.count({ where: { role: 'STUDENT' } })).toBe(0);
-    expect(await filledTables()).toEqual([...KEPT, '_prisma_migrations'].toSorted());
+    expect(await filledTables()).toEqual(
+      [...KEPT, '_prisma_migrations', 'followup_file_deletions'].toSorted(),
+    );
+    // The worker removes the stored files later.
+    const queued = await owner.followupFileDeletion.findMany();
+    expect(queued.map((q) => q.attachmentId).toSorted()).toEqual([fileId, QUEUED_FILE].toSorted());
   });
 
   it.each(['krosa_beta', 'postgres', 'ssrsx'])(

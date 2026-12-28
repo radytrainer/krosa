@@ -91,3 +91,19 @@ describe('ssrs_grant_app_role() in 20261224090100_roles_permissions', () => {
     ]);
   });
 });
+
+describe('ssrs_grant_app_role() in 20261229090100_followup_files', () => {
+  const followup = grantFunction('20261225090000_followup');
+  const files = grantFunction('20261229090100_followup_files');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(files.filter((l) => followup.includes(l))).toEqual(followup);
+  });
+
+  it('adds only the DELETE revoke on the file rows', () => {
+    expect(files.filter((l) => !followup.includes(l))).toEqual([
+      '-- Phase 3: the row of a file is never deleted, only marked.',
+      `EXECUTE format('REVOKE DELETE ON TABLE "followup_attachments" FROM %I', app_role);`,
+    ]);
+  });
+});

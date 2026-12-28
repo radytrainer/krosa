@@ -14,3 +14,4 @@ export * from './student-sync.js';
 export * from './followup.js';
 export * from './permissions.js';
 export * from './followup-cards.js';
+export * from './followup-files-env.js';

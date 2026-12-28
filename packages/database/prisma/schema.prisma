@@ -89,6 +89,8 @@ model User {
   followupEvents       FollowupCardEvent[]       @relation("FollowupEventActor")
   followupOldTutorIn   FollowupCardEvent[]       @relation("FollowupEventOldTutor")
   followupNewTutorIn   FollowupCardEvent[]       @relation("FollowupEventNewTutor")
+  followupFilesAdded   FollowupAttachment[]      @relation("FollowupFileUploadedBy")
+  followupFilesDeleted FollowupAttachment[]      @relation("FollowupFileDeletedBy")
 
   @@index([role, status])
   @@map("users")
@@ -1295,6 +1297,22 @@ enum FollowupEventType {
   MOVED_OUT
   MOVED_BACK
   TUTOR_CHANGED
+  FILE_ADDED
+  FILE_DELETED
+  FILE_RESTORED
+}
+
+enum FollowupAttachmentKind {
+  PHOTO
+  FILE
+}
+
+enum FollowupAttachmentStatus {
+  UPLOADING
+  SCANNING
+  CLEAN
+  BLOCKED
+  FAILED
 }
 
 /// Student Follow-up (docs/plan-student-followup.md): one card per student, for ever. The board is
@@ -1312,11 +1330,12 @@ model FollowupCard {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  student  Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  tutor    User?               @relation("FollowupTutor", fields: [tutorId], references: [id], onDelete: Restrict)
-  creator  User                @relation("FollowupCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  student  Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  tutor    User?                @relation("FollowupTutor", fields: [tutorId], references: [id], onDelete: Restrict)
+  creator  User                 @relation("FollowupCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   comments FollowupComment[]
   events   FollowupCardEvent[]
+  files    FollowupAttachment[]
 
   @@index([tutorId])
   @@map("followup_cards")
@@ -1354,22 +1373,63 @@ model FollowupCommentVersion {
 
 /// Card history. Append-only (grants).
 model FollowupCardEvent {
-  id         String            @id @default(uuid(7)) @db.Uuid
-  cardId     String            @map("card_id") @db.Uuid
-  type       FollowupEventType
-  actorId    String            @map("actor_id") @db.Uuid
+  id           String            @id @default(uuid(7)) @db.Uuid
+  cardId       String            @map("card_id") @db.Uuid
+  type         FollowupEventType
+  actorId      String            @map("actor_id") @db.Uuid
   /// REASON_CHANGED only.
-  oldReason  String?           @map("old_reason")
+  oldReason    String?           @map("old_reason")
   /// TUTOR_CHANGED only; null: no tutor.
-  oldTutorId String?           @map("old_tutor_id") @db.Uuid
-  newTutorId String?           @map("new_tutor_id") @db.Uuid
-  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  oldTutorId   String?           @map("old_tutor_id") @db.Uuid
+  newTutorId   String?           @map("new_tutor_id") @db.Uuid
+  /// The FILE_ events only.
+  attachmentId String?           @map("attachment_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  card     FollowupCard @relation(fields: [cardId], references: [id], onDelete: Restrict)
-  actor    User         @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)
-  oldTutor User?        @relation("FollowupEventOldTutor", fields: [oldTutorId], references: [id], onDelete: Restrict)
-  newTutor User?        @relation("FollowupEventNewTutor", fields: [newTutorId], references: [id], onDelete: Restrict)
+  card       FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  actor      User                @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  oldTutor   User?               @relation("FollowupEventOldTutor", fields: [oldTutorId], references: [id], onDelete: Restrict)
+  newTutor   User?               @relation("FollowupEventNewTutor", fields: [newTutorId], references: [id], onDelete: Restrict)
+  attachment FollowupAttachment? @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
 
   @@index([cardId, createdAt])
   @@map("followup_card_events")
+}
+
+/// The photo or a file of a card; the bytes are in private storage under this id. Never deleted
+/// (grants), only marked, except with an archived generation. At most one current photo per card: a
+/// partial unique index in the migration, which Prisma cannot express.
+model FollowupAttachment {
+  id          String                   @id @default(uuid(7)) @db.Uuid
+  cardId      String                   @map("card_id") @db.Uuid
+  kind        FollowupAttachmentKind
+  status      FollowupAttachmentStatus @default(UPLOADING)
+  /// Sensitive like a reason: never in logs or audit.
+  fileName    String                   @map("file_name")
+  contentType String                   @map("content_type")
+  sizeBytes   Int                      @map("size_bytes")
+  uploadedBy  String                   @map("uploaded_by") @db.Uuid
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  scannedAt   DateTime?                @map("scanned_at") @db.Timestamptz(3)
+  /// Hidden from then on; can be restored for 30 days.
+  deletedAt   DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  deletedBy   String?                  @map("deleted_by") @db.Uuid
+  /// The bytes are gone from storage.
+  purgedAt    DateTime?                @map("purged_at") @db.Timestamptz(3)
+
+  card     FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  uploader User                @relation("FollowupFileUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  deleter  User?               @relation("FollowupFileDeletedBy", fields: [deletedBy], references: [id], onDelete: Restrict)
+  events   FollowupCardEvent[]
+
+  @@index([cardId, createdAt])
+  @@map("followup_attachments")
+}
+
+/// Stored files without a row (a deleted generation), still to remove by the worker.
+model FollowupFileDeletion {
+  attachmentId String   @id @map("attachment_id") @db.Uuid
+  queuedAt     DateTime @default(now()) @map("queued_at") @db.Timestamptz(3)
+
+  @@map("followup_file_deletions")
 }

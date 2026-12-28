@@ -12,6 +12,9 @@ export const FOLLOWUP_EVENT_TYPES = [
   'MOVED_OUT',
   'MOVED_BACK',
   'TUTOR_CHANGED',
+  'FILE_ADDED',
+  'FILE_DELETED',
+  'FILE_RESTORED',
 ] as const;
 export type FollowupEventType = (typeof FOLLOWUP_EVENT_TYPES)[number];
 
@@ -148,6 +151,8 @@ export interface FollowupCardEvent {
   oldReason: string | null;
   oldTutor: FollowupPerson | null;
   newTutor: FollowupPerson | null;
+  /** Only for the FILE_ events. */
+  file: { id: string; kind: FollowupFileKind; name: string } | null;
   createdAt: string;
 }
 
@@ -198,4 +203,98 @@ export interface AssignFollowupTutorBody {
 /** `POST .../cards/:id/comments` → 201, `PATCH /admin/followup/comments/:id` (followup.comment). */
 export interface FollowupCommentBody {
   body: string;
+}
+
+// Photo and files (Phase 3).
+export const FOLLOWUP_FILE_KINDS = ['PHOTO', 'FILE'] as const;
+export type FollowupFileKind = (typeof FOLLOWUP_FILE_KINDS)[number];
+
+/** Only a CLEAN file can be opened. BLOCKED: the scan found a threat. FAILED: not stored or not scanned. */
+export const FOLLOWUP_FILE_STATUSES = [
+  'UPLOADING',
+  'SCANNING',
+  'CLEAN',
+  'BLOCKED',
+  'FAILED',
+] as const;
+export type FollowupFileStatus = (typeof FOLLOWUP_FILE_STATUSES)[number];
+
+export const FOLLOWUP_FILE_MAX_BYTES = 10 * 1024 * 1024;
+/** Per card, the photo, deleted, blocked and failed files not counted. */
+export const FOLLOWUP_FILES_MAX = 20;
+export const FOLLOWUP_FILE_NAME_MAX = 200;
+export const FOLLOWUP_FILE_RESTORE_DAYS = 30;
+
+/** Type to extension. The server decides the type from the content, never from the name. */
+export const FOLLOWUP_FILE_TYPES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+} as const;
+export type FollowupFileType = keyof typeof FOLLOWUP_FILE_TYPES;
+
+export interface FollowupFile {
+  id: string;
+  kind: FollowupFileKind;
+  status: FollowupFileStatus;
+  name: string;
+  contentType: FollowupFileType;
+  sizeBytes: number;
+  uploadedBy: FollowupPerson;
+  createdAt: string;
+}
+
+export interface FollowupDeletedFile extends FollowupFile {
+  deletedBy: FollowupPerson;
+  deletedAt: string;
+  /** Can be restored until then. */
+  restorableUntil: string;
+}
+
+/** `GET /admin/followup/cards/:id/files` (followup.read; audited like the card's comments). */
+export interface FollowupFiles {
+  /** False: no storage is set up on this server; the lists are empty and the page hides the section. */
+  enabled: boolean;
+  /** The current photo, in any status but BLOCKED and FAILED. */
+  photo: FollowupFile | null;
+  /** Newest first. BLOCKED and FAILED uploads (a photo too) are listed here until someone deletes them. */
+  files: FollowupFile[];
+  /** Restorable files, latest deletion first. Always empty without followup.files.delete. */
+  deleted: FollowupDeletedFile[];
+}
+
+/**
+ * `POST /admin/followup/cards/:id/files?kind=PHOTO|FILE&replace=true` (followup.files.upload),
+ * multipart field `file` → 201 FollowupFile, status SCANNING. `replace` (PHOTO only) also needs
+ * followup.files.delete and deletes the current photo, which can be restored.
+ * 413 FILE_TOO_LARGE; 422 FILE_TYPE_NOT_ALLOWED, FILE_HAS_MACROS, FILE_INVALID;
+ * 409 FILE_LIMIT, PHOTO_EXISTS; 503 FILES_OFF, STORAGE_UNAVAILABLE.
+ *
+ * `GET /admin/followup/files/:id/photo` (followup.files.download): the image itself, CLEAN only.
+ * `DELETE /admin/followup/files/:id` (followup.files.delete) → 204.
+ * `POST /admin/followup/files/:id/restore` (followup.files.delete) → 200 FollowupFile.
+ * 409 FILE_LIMIT, PHOTO_EXISTS, FILE_NOT_RESTORABLE.
+ */
+export const FOLLOWUP_FILE_ERROR_CODES = [
+  'FILE_TOO_LARGE',
+  'FILE_TYPE_NOT_ALLOWED',
+  'FILE_HAS_MACROS',
+  'FILE_INVALID',
+  'FILE_LIMIT',
+  'PHOTO_EXISTS',
+  'FILE_NOT_READY',
+  'FILE_NOT_RESTORABLE',
+  'FILES_OFF',
+  'STORAGE_UNAVAILABLE',
+] as const;
+export type FollowupFileErrorCode = (typeof FOLLOWUP_FILE_ERROR_CODES)[number];
+
+/**
+ * `POST /admin/followup/files/:id/download` (followup.files.download) → 200. Each one is audited.
+ * The url is valid for 60 seconds and always downloads, never opens in the page. 409 FILE_NOT_READY.
+ */
+export interface FollowupFileLink {
+  url: string;
 }

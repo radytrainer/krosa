@@ -1,5 +1,6 @@
 -- Clears all application data from a LOCAL database. Keeps every staff account with its role, the
 -- roles and permissions, and the migration history. Run it through scripts/db-guard.sh.
+-- Stored follow-up files are queued: the worker removes them when it runs again.
 -- Stop `pnpm dev` first. This cannot be undone without a backup.
 \set ON_ERROR_STOP on
 
@@ -22,12 +23,21 @@ BEGIN
     RAISE EXCEPTION 'No active account with the role Admin: nothing was cleared';
   END IF;
 
+  -- The rows go, the files are still in storage. The queue itself is never cleared here. The tables
+  -- are missing in a database without the follow-up files migration.
+  IF to_regclass('public.followup_file_deletions') IS NOT NULL THEN
+    INSERT INTO followup_file_deletions (attachment_id)
+    SELECT id FROM followup_attachments WHERE purged_at IS NULL
+    ON CONFLICT DO NOTHING;
+  END IF;
+
   SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
     INTO tables
     FROM pg_tables
    WHERE schemaname = 'public'
      AND tablename NOT IN ('users', 'user_roles', 'roles', 'permission_sets',
-                           'permission_set_items', '_prisma_migrations');
+                           'permission_set_items', 'followup_file_deletions',
+                           '_prisma_migrations');
 
   -- No CASCADE: a table that still points at a cleared one must fail, not be emptied silently.
   -- TRUNCATE does not fire the row triggers that make audit_logs and score history append-only.

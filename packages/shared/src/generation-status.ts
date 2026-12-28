@@ -73,6 +73,7 @@ export interface GenerationDeletionCounts {
   transcriptExports: number;
   followupCards: number;
   followupComments: number;
+  followupFiles: number;
 }
 
 // GET /admin/generations/:id/deletion-preview
