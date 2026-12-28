@@ -1,4 +1,11 @@
-import { envFields, followupConfigStatus, parseEnv } from '@ssrs/shared';
+import {
+  envFields,
+  followupConfigStatus,
+  followupFilesConfig,
+  followupFilesEnvFields,
+  parseEnv,
+  requireNodeEnvForLocalFiles,
+} from '@ssrs/shared';
 import { z } from 'zod';
 
 /** Blank means "not set" (env files and Compose pass empty strings). */
@@ -130,6 +137,7 @@ export const apiEnvSchema = z
       }),
     /** GET /integration/students/:studentId (marks). Off by default: it answers 404 (FU15). */
     INTEGRATION_STUDENT_RESULTS_ENABLED: envFields.optInFlag,
+    ...followupFilesEnvFields,
   })
   .superRefine((env, ctx) => {
     if (env.SESSION_HEARTBEAT_INTERVAL_SECONDS * 3 > env.SESSION_IDLE_TIMEOUT_SECONDS) {
@@ -164,8 +172,10 @@ export const apiEnvSchema = z
       });
     }
   })
-  .transform(({ COOKIE_SECURE, FOLLOWUP_PASSWORD, ...env }) => ({
+  .transform(({ COOKIE_SECURE, FOLLOWUP_PASSWORD, ...env }, ctx) => ({
     ...env,
+    /** Null: follow-up photos and files are off. */
+    followupFiles: followupFilesConfig(env, ctx),
     // Only whether Follow-up is on (and why not) is kept; never the password.
     followup: followupConfigStatus({ ...env, FOLLOWUP_PASSWORD }),
     COOKIE_SECURE:
@@ -201,7 +211,9 @@ export const apiEnvSchema = z
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 
 export function loadApiEnv(source: Record<string, string | undefined> = process.env): ApiEnv {
-  return parseEnv(apiEnvSchema, source);
+  const env = parseEnv(apiEnvSchema, source);
+  requireNodeEnvForLocalFiles(env.followupFiles, source);
+  return env;
 }
 
 export const API_ENV = Symbol('API_ENV');

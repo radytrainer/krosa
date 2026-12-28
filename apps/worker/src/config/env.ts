@@ -1,4 +1,11 @@
-import { envFields, followupConfigStatus, parseEnv } from '@ssrs/shared';
+import {
+  envFields,
+  followupConfigStatus,
+  followupFilesConfig,
+  followupFilesEnvFields,
+  parseEnv,
+  requireNodeEnvForLocalFiles,
+} from '@ssrs/shared';
 import { z } from 'zod';
 
 export const TELEGRAM_DEFAULT_API_BASE = 'https://api.telegram.org';
@@ -82,6 +89,7 @@ export const workerEnvSchema = z
     FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
     FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
     FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
+    ...followupFilesEnvFields,
   })
   .refine((env) => !(env.SHEETS_TEST_MODE && env.NODE_ENV === 'production'), {
     path: ['SHEETS_TEST_MODE'],
@@ -112,12 +120,19 @@ export const workerEnvSchema = z
       }
     }
   })
-  .transform((env) => ({ ...env, followup: followupConfigStatus(env) }));
+  .transform((env, ctx) => ({
+    ...env,
+    followup: followupConfigStatus(env),
+    /** Null: follow-up photos and files are off. */
+    followupFiles: followupFilesConfig(env, ctx),
+  }));
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 export function loadWorkerEnv(source: Record<string, string | undefined> = process.env): WorkerEnv {
-  return parseEnv(workerEnvSchema, source);
+  const env = parseEnv(workerEnvSchema, source);
+  requireNodeEnvForLocalFiles(env.followupFiles, source);
+  return env;
 }
 
 export const WORKER_ENV = Symbol('WORKER_ENV');

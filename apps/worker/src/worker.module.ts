@@ -1,10 +1,12 @@
 import { Logger, Module, type DynamicModule } from '@nestjs/common';
 import { createSheetsReader } from '@ssrs/sheets';
+import { createStorage } from '@ssrs/storage';
 import { SofficeConverter } from '@ssrs/transcript';
 import { LoggerModule } from 'nestjs-pino';
 import { WORKER_ENV, type WorkerEnv } from './config/env.js';
 import { FollowupQueue } from './followup/followup-queue.js';
 import { FollowupProcessor } from './followup/followup.processor.js';
+import { FILE_STORAGE, FollowupFilesTask } from './followup-files/followup-files.task.js';
 import { HeartbeatService } from './heartbeat/heartbeat.service.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
@@ -66,6 +68,18 @@ export class WorkerModule {
           useFactory: () => new SofficeConverter({ bin: env.SOFFICE_BIN }),
         },
         TranscriptsProcessor,
+        {
+          provide: FILE_STORAGE,
+          useFactory: () => {
+            if (env.followupFiles?.driver === 'local') {
+              new Logger('FollowupFiles').warn(
+                'Files are in a local folder with a simulated virus scan',
+              );
+            }
+            return createStorage(env.followupFiles);
+          },
+        },
+        FollowupFilesTask,
       ],
       exports: [WORKER_ENV, PrismaService, RedisService],
     };

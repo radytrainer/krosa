@@ -150,3 +150,21 @@ describe('session settings (decisions.md SR2, SR5)', () => {
     ).toThrow(EnvValidationError);
   });
 });
+
+describe('loadApiEnv: follow-up files', () => {
+  it('starts with a local folder only outside production, and with S3 only when complete', () => {
+    expect(loadApiEnv(base).followupFiles).toBeNull();
+    const local = { FOLLOWUP_FILES_STORAGE: 'local', FOLLOWUP_FILES_DIR: '/tmp/files' };
+    expect(loadApiEnv({ ...base, NODE_ENV: 'test', ...local }).followupFiles).toEqual({
+      driver: 'local',
+      dir: '/tmp/files',
+    });
+    // Unset would read as development.
+    expect(() => loadApiEnv({ ...base, ...local })).toThrow(/NODE_ENV: must be set/);
+    const production = { ...base, NODE_ENV: 'production', WEB_ORIGIN: 'https://example.org' };
+    expect(() => loadApiEnv({ ...production, ...local })).toThrow(/FOLLOWUP_FILES_STORAGE/);
+    expect(() => loadApiEnv({ ...production, FOLLOWUP_FILES_STORAGE: 's3' })).toThrow(
+      /FOLLOWUP_FILES_BUCKET/,
+    );
+  });
+});

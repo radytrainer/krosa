@@ -1,0 +1,395 @@
+import type { Readable } from 'node:stream';
+import {
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { FollowupAttachment, Prisma } from '@ssrs/database';
+import {
+  FOLLOWUP_FILE_RESTORE_DAYS,
+  FOLLOWUP_FILES_MAX,
+  type FollowupFile,
+  type FollowupFileKind,
+  type FollowupFileLink,
+  type FollowupFiles,
+  type FollowupFileType,
+} from '@ssrs/shared';
+import type { FileStorage } from '@ssrs/storage';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { attachmentDisposition } from '../common/content-disposition.js';
+import type { RequestMeta } from '../common/request-meta.js';
+import { Slots } from '../common/slots.js';
+import { PrismaService } from '../infra/prisma.service.js';
+import { FOLLOWUP_TX, FollowupCardsService, type LockedCard } from './followup-cards.service.js';
+import { checkFile } from './followup-file-check.js';
+import { FollowupViewAudit } from './followup-view-audit.js';
+import { followupNotFound, PERSON_SELECT, toPerson } from './followup-view.js';
+
+/** The storage of photos and files; null when the feature is off. */
+export const FOLLOWUP_STORAGE = Symbol('FOLLOWUP_STORAGE');
+
+const LINK_SECONDS = 60;
+const RESTORE_MS = FOLLOWUP_FILE_RESTORE_DAYS * 24 * 60 * 60_000;
+/** One file at a time: decoding an image takes much of the server's memory. */
+const MAX_CHECKS = 1;
+
+/** Not stored or not safe: never opened, never restored, and does not count towards the limits. */
+const DEAD = ['BLOCKED', 'FAILED'] as const;
+const isDead = (f: { status: string }) => (DEAD as readonly string[]).includes(f.status);
+
+const FILE_INCLUDE = {
+  uploader: { select: PERSON_SELECT },
+  deleter: { select: PERSON_SELECT },
+} satisfies Prisma.FollowupAttachmentInclude;
+type FileRow = Prisma.FollowupAttachmentGetPayload<{ include: typeof FILE_INCLUDE }>;
+
+const toFile = (f: FileRow): FollowupFile => ({
+  id: f.id,
+  kind: f.kind,
+  status: f.status,
+  name: f.fileName,
+  contentType: f.contentType as FollowupFileType,
+  sizeBytes: f.sizeBytes,
+  uploadedBy: toPerson(f.uploader),
+  createdAt: f.createdAt.toISOString(),
+});
+
+export const filesOff = () =>
+  new ServiceUnavailableException({
+    code: 'FILES_OFF',
+    message: 'Files are not set up on this server.',
+  });
+const storageUnavailable = () =>
+  new ServiceUnavailableException({
+    code: 'STORAGE_UNAVAILABLE',
+    message: 'The file storage is not available. Try again later.',
+  });
+const conflict = (code: string, message: string) => new ConflictException({ code, message });
+const notReady = () => conflict('FILE_NOT_READY', 'This file cannot be used yet.');
+const notRestorable = () => conflict('FILE_NOT_RESTORABLE', 'This file can no longer be restored.');
+
+/**
+ * The photo and files of a card (docs/plan-student-followup.md §7). The rows are in the database,
+ * the bytes in private storage under the row's id. A file opens only when its virus scan was clean
+ * and it is not deleted. File names never reach a log or the audit log.
+ */
+@Injectable()
+export class FollowupFilesService {
+  private readonly logger = new Logger(FollowupFilesService.name);
+  private readonly checks = new Slots(MAX_CHECKS);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cards: FollowupCardsService,
+    private readonly audit: AuditService,
+    private readonly views: FollowupViewAudit,
+    @Inject(FOLLOWUP_STORAGE) private readonly storage: FileStorage | null,
+  ) {}
+
+  async list(cardId: string, viewer: AuthUser, meta: RequestMeta): Promise<FollowupFiles> {
+    await this.views.record(cardId, viewer, meta);
+    if (!this.storage) return { enabled: false, photo: null, files: [], deleted: [] };
+    const rows = await this.prisma.client.followupAttachment.findMany({
+      where: { cardId, OR: [{ deletedAt: null }, this.restorable()] },
+      include: FILE_INCLUDE,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    const current = rows.filter((f) => !f.deletedAt);
+    const photo = current.find((f) => f.kind === 'PHOTO' && !isDead(f));
+    const deleted = viewer.permissions.has('followup.files.delete') ? rows : [];
+    return {
+      enabled: true,
+      photo: photo ? toFile(photo) : null,
+      files: current.filter((f) => f !== photo).map(toFile),
+      deleted: deleted
+        .flatMap((f) =>
+          f.deletedAt && f.deleter
+            ? [
+                {
+                  ...toFile(f),
+                  deletedBy: toPerson(f.deleter),
+                  deletedAt: f.deletedAt.toISOString(),
+                  restorableUntil: new Date(f.deletedAt.getTime() + RESTORE_MS).toISOString(),
+                },
+              ]
+            : [],
+        )
+        .toSorted((a, b) => b.deletedAt.localeCompare(a.deletedAt)),
+    };
+  }
+
+  async upload(
+    cardId: string,
+    { kind, replace }: { kind: FollowupFileKind; replace: boolean },
+    file: { buffer: Buffer; originalname: string },
+    actor: AuthUser,
+    meta: RequestMeta,
+  ): Promise<FollowupFile> {
+    const storage = this.on();
+    if (replace && !actor.permissions.has('followup.files.delete')) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
+    }
+    const checked = await this.checks.run(() => checkFile(file.buffer, file.originalname, kind));
+
+    const row = await this.prisma.client.$transaction(async (tx) => {
+      const locked = await this.cards.lockCard(tx, cardId);
+      const current = kind === 'PHOTO' && replace ? await this.currentPhoto(tx, cardId) : null;
+      if (current) await this.softDelete(tx, locked, current, actor, meta);
+      await this.assertRoom(tx, cardId, kind);
+      const created = await tx.followupAttachment.create({
+        data: {
+          cardId,
+          kind,
+          fileName: checked.name,
+          contentType: checked.contentType,
+          sizeBytes: checked.bytes.length,
+          uploadedBy: actor.userId,
+        },
+        include: FILE_INCLUDE,
+      });
+      await this.record(tx, locked, created, 'uploaded', actor, meta);
+      return created;
+    }, FOLLOWUP_TX);
+
+    // Without a transaction: a slow storage must not hold the card.
+    const { id } = row;
+    try {
+      await storage.put(id, checked.bytes, checked.contentType);
+    } catch (err) {
+      this.storageFailed('store', id, err);
+      if (!(await this.leaveUploading(id, 'FAILED'))) await this.queueRemoval(id);
+      throw storageUnavailable();
+    }
+    if (await this.leaveUploading(id, 'SCANNING')) return toFile({ ...row, status: 'SCANNING' });
+    // The generation was deleted, or the worker gave the upload up: nothing refers to the bytes.
+    await this.queueRemoval(id);
+    const left = await this.prisma.client.followupAttachment.count({ where: { id } });
+    throw left > 0 ? storageUnavailable() : followupNotFound('Card');
+  }
+
+  async delete(id: string, actor: AuthUser, meta: RequestMeta): Promise<void> {
+    this.on();
+    await this.change(id, async (tx, locked, file) => {
+      if (file.deletedAt) throw followupNotFound('File');
+      await this.softDelete(tx, locked, file, actor, meta);
+    });
+  }
+
+  async restore(id: string, actor: AuthUser, meta: RequestMeta): Promise<FollowupFile> {
+    this.on();
+    return this.change(id, async (tx, locked, file) => {
+      if (!file.deletedAt || file.purgedAt || isDead(file)) throw notRestorable();
+      await this.assertRoom(tx, file.cardId, file.kind);
+      // The worker may be removing the bytes now: this waits for its row lock and then finds nothing.
+      const { count } = await tx.followupAttachment.updateMany({
+        where: { id, ...this.restorable() },
+        data: { deletedAt: null, deletedBy: null },
+      });
+      if (count === 0) throw notRestorable();
+      await this.record(tx, locked, file, 'restored', actor, meta);
+      return toFile(
+        await tx.followupAttachment.findUniqueOrThrow({ where: { id }, include: FILE_INCLUDE }),
+      );
+    });
+  }
+
+  /** The audit entry is written first; when that fails there is no link. */
+  async download(id: string, actor: AuthUser, meta: RequestMeta): Promise<FollowupFileLink> {
+    const storage = this.on();
+    const file = await this.openable(id);
+    const { studentId, student } = file.card;
+    // With a client given, a failure is thrown instead of logged.
+    await this.audit.record(
+      {
+        action: 'followup.file.downloaded',
+        actorUserId: actor.userId,
+        entityType: 'followup_card',
+        entityId: file.cardId,
+        metadata: {
+          studentId,
+          generationId: student.generationId,
+          cardId: file.cardId,
+          attachmentId: id,
+          kind: file.kind,
+        },
+        context: meta,
+      },
+      this.prisma.client,
+    );
+    if (!storage.signedUrl) return { url: `/api/v1/admin/followup/files/${id}/content` };
+    try {
+      const url = await storage.signedUrl(id, {
+        contentDisposition: attachmentDisposition(file.fileName),
+        contentType: file.contentType,
+        expiresSeconds: LINK_SECONDS,
+      });
+      return { url };
+    } catch (err) {
+      this.storageFailed('link', id, err);
+      throw storageUnavailable();
+    }
+  }
+
+  /** What `download` links to when the storage is a folder (development and tests). */
+  async content(id: string): Promise<{ file: FollowupAttachment; stream: Readable }> {
+    if (!this.storage || this.storage.signedUrl) throw followupNotFound('File');
+    const file = await this.openable(id);
+    return { file, stream: await this.read(this.storage, id) };
+  }
+
+  async photo(
+    id: string,
+    viewer: AuthUser,
+    meta: RequestMeta,
+  ): Promise<{ file: FollowupAttachment; stream: Readable }> {
+    const storage = this.on();
+    const file = await this.openable(id);
+    if (file.kind !== 'PHOTO') throw followupNotFound('Photo');
+    await this.views.record(file.cardId, viewer, meta);
+    return { file, stream: await this.read(storage, id) };
+  }
+
+  private on(): FileStorage {
+    if (!this.storage) throw filesOff();
+    return this.storage;
+  }
+
+  /** The only way to a file that is opened: scanned clean and not deleted. */
+  private async openable(id: string) {
+    const file = await this.prisma.client.followupAttachment.findUnique({
+      where: { id },
+      include: {
+        card: { select: { studentId: true, student: { select: { generationId: true } } } },
+      },
+    });
+    if (!file || file.deletedAt || file.purgedAt) throw followupNotFound('File');
+    if (file.status !== 'CLEAN') throw notReady();
+    return file;
+  }
+
+  private async read(storage: FileStorage, id: string): Promise<Readable> {
+    try {
+      return await storage.read(id);
+    } catch (err) {
+      this.storageFailed('read', id, err);
+      throw storageUnavailable();
+    }
+  }
+
+  private restorable() {
+    return {
+      deletedAt: { gt: new Date(Date.now() - RESTORE_MS) },
+      purgedAt: null,
+      status: { notIn: [...DEAD] },
+    } satisfies Prisma.FollowupAttachmentWhereInput;
+  }
+
+  /** One change of a file under the lock of its card, with the file as it is then. */
+  private change<T>(
+    id: string,
+    apply: (
+      tx: Prisma.TransactionClient,
+      locked: LockedCard,
+      file: FollowupAttachment,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.client.$transaction(async (tx) => {
+      const found = await tx.followupAttachment.findUnique({
+        where: { id },
+        select: { cardId: true },
+      });
+      if (!found) throw followupNotFound('File');
+      const locked = await this.cards.lockCard(tx, found.cardId);
+      return apply(tx, locked, await tx.followupAttachment.findUniqueOrThrow({ where: { id } }));
+    }, FOLLOWUP_TX);
+  }
+
+  private currentPhoto(tx: Prisma.TransactionClient, cardId: string) {
+    return tx.followupAttachment.findFirst({
+      where: { cardId, kind: 'PHOTO', deletedAt: null, status: { notIn: [...DEAD] } },
+    });
+  }
+
+  /** Room for one more under the card's lock. */
+  private async assertRoom(
+    tx: Prisma.TransactionClient,
+    cardId: string,
+    kind: FollowupFileKind,
+  ): Promise<void> {
+    if (kind === 'PHOTO') {
+      if (await this.currentPhoto(tx, cardId)) {
+        throw conflict('PHOTO_EXISTS', 'This card already has a photo.');
+      }
+      return;
+    }
+    const files = await tx.followupAttachment.count({
+      where: { cardId, kind, deletedAt: null, status: { notIn: [...DEAD] } },
+    });
+    if (files >= FOLLOWUP_FILES_MAX) {
+      throw conflict('FILE_LIMIT', `A card can have at most ${FOLLOWUP_FILES_MAX} files.`);
+    }
+  }
+
+  private async softDelete(
+    tx: Prisma.TransactionClient,
+    locked: LockedCard,
+    file: FollowupAttachment,
+    actor: AuthUser,
+    meta: RequestMeta,
+  ): Promise<void> {
+    if (file.status === 'UPLOADING') throw notReady();
+    await tx.followupAttachment.update({
+      where: { id: file.id },
+      data: { deletedAt: new Date(), deletedBy: actor.userId },
+    });
+    await this.record(tx, locked, file, 'deleted', actor, meta);
+  }
+
+  private record(
+    tx: Prisma.TransactionClient,
+    locked: LockedCard,
+    file: { id: string; kind: FollowupFileKind },
+    what: 'uploaded' | 'deleted' | 'restored',
+    actor: AuthUser,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const type = (
+      { uploaded: 'FILE_ADDED', deleted: 'FILE_DELETED', restored: 'FILE_RESTORED' } as const
+    )[what];
+    return this.cards.recordChange(tx, locked, actor, meta, {
+      action: `followup.file.${what}`,
+      event: { type, attachmentId: file.id },
+      metadata: { attachmentId: file.id, kind: file.kind },
+    });
+  }
+
+  /** False when the row is gone or no longer waits for its upload. */
+  private async leaveUploading(id: string, status: 'SCANNING' | 'FAILED'): Promise<boolean> {
+    const { count } = await this.prisma.client.followupAttachment.updateMany({
+      where: { id, status: 'UPLOADING' },
+      data: { status },
+    });
+    return count > 0;
+  }
+
+  /**
+   * The worker removes the bytes. An update, not "do nothing", when the id is already queued: it
+   * waits for a worker that is removing it right now, whose removal may have come before our put.
+   */
+  private async queueRemoval(id: string): Promise<void> {
+    await this.prisma.client.$executeRaw`
+      INSERT INTO followup_file_deletions (attachment_id) VALUES (${id}::uuid)
+      ON CONFLICT (attachment_id) DO UPDATE SET queued_at = now()`;
+  }
+
+  /** The id and the kind of error only: a storage error can name addresses. */
+  private storageFailed(what: string, id: string, err: unknown): void {
+    this.logger.error(
+      `File storage failed (${what}) for ${id}: ${err instanceof Error ? err.name : 'Error'}`,
+    );
+  }
+}

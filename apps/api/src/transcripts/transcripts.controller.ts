@@ -18,10 +18,11 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { SIGNATURE_MAX_BYTES, asciiFileName } from '@ssrs/shared';
+import { SIGNATURE_MAX_BYTES } from '@ssrs/shared';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, RequirePermission } from '../auth/decorators.js';
+import { attachmentDisposition } from '../common/content-disposition.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
   ExportTranscriptDto,
@@ -31,17 +32,10 @@ import {
 } from './transcripts.dto.js';
 import { TranscriptsService } from './transcripts.service.js';
 
-/** `attachment` with an ASCII fallback and the UTF-8 name (RFC 6266 / 5987); never cached. */
+/** A download, never cached. */
 export function sendFile(res: Response, fileName: string, contentType: string): void {
-  const encoded = encodeURIComponent(fileName).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
   res.setHeader('Content-Type', contentType);
-  res.setHeader(
-    'Content-Disposition',
-    `attachment; filename="${asciiFileName(fileName)}"; filename*=UTF-8''${encoded}`,
-  );
+  res.setHeader('Content-Disposition', attachmentDisposition(fileName));
   res.setHeader('Cache-Control', 'no-store');
 }
 

@@ -7,6 +7,7 @@ import {
   createHarness,
   fillPath,
   liveRoutes,
+  localFiles,
   sheetUrl,
   V1,
   type Harness,
@@ -30,14 +31,20 @@ describe('QA G: robustness', () => {
   let h: Harness;
   let ctx: TestContext;
   let source: string;
+  let files: Awaited<ReturnType<typeof localFiles>>;
 
   beforeAll(async () => {
-    h = await createHarness();
+    // Without a storage the file routes answer 503 before they read anything.
+    files = await localFiles();
+    h = await createHarness({ env: files.env });
     ctx = h.ctx;
     await h.reset();
     source = await h.importSheet();
   });
-  afterAll(async () => h.close());
+  afterAll(async () => {
+    await h.close();
+    await files.remove();
+  });
 
   const send = (method: string, path: string) =>
     call(h.session.agent, method, path)

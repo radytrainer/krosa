@@ -16,6 +16,8 @@ import {
   call,
   createHarness,
   liveRoutes,
+  localFiles,
+  seedPhoto,
   SHEET_A,
   type Api,
   type Harness,
@@ -59,6 +61,8 @@ describe('QA follow-up cards', () => {
   let s2: string;
   let card: FollowupCard;
   let comment: FollowupComment;
+  let photo: string;
+  let files: Awaited<ReturnType<typeof localFiles>>;
 
   /** Everything a refused call could have written. */
   const state = async () => {
@@ -67,6 +71,7 @@ describe('QA follow-up cards', () => {
       await p.followupCard.findMany({ orderBy: { id: 'asc' } }),
       await p.followupComment.findMany({ orderBy: { id: 'asc' } }),
       await p.followupCommentVersion.count(),
+      await p.followupAttachment.findMany({ orderBy: { id: 'asc' } }),
       await p.followupCardEvent.count(),
       await p.auditLog.count({ where: { action: { startsWith: 'followup.' } } }),
       await p.syncJob.count(),
@@ -74,9 +79,13 @@ describe('QA follow-up cards', () => {
   };
 
   beforeAll(async () => {
-    h = await createHarness();
+    files = await localFiles();
+    h = await createHarness({ env: files.env });
   });
-  afterAll(async () => h.close());
+  afterAll(async () => {
+    await h.close();
+    await files.remove();
+  });
   beforeEach(async () => {
     await h.reset();
     await h.importSheet(undefined, { release: false });
@@ -88,6 +97,7 @@ describe('QA follow-up cards', () => {
       .body;
     comment = (await trainer.as.post(`${URL}/cards/${card.id}/comments`, { body: COMMENT })).body;
     expect(comment.id).toBeTruthy();
+    photo = await seedPhoto(h.ctx, card.id, trainer.id);
   });
 
   /** Every live follow-up route with real ids and a valid body. */
@@ -111,8 +121,11 @@ describe('QA follow-up cards', () => {
             .replace(':generationId', h.generationId)
             .replace('cards/:id', `cards/${card.id}`)
             .replace('comments/:id', `comments/${comment.id}`)
+            .replace('files/:id', `files/${photo}`)
             .replace('students/:id', `students/${s1}`)
-            .replace(':jobId', ZERO) + (path.endsWith('/students') ? '?q=PNC2027' : ''),
+            .replace(':jobId', ZERO) +
+          (path.endsWith('/students') ? '?q=PNC2027' : '') +
+          (method === 'post' && path.endsWith('/files') ? '?kind=FILE' : ''),
       }));
   };
   const send = (session: LoggedIn, method: string, path: string, body?: object) => {
@@ -356,7 +369,7 @@ describe('QA follow-up cards', () => {
     const user = await h.ctx.prisma.user.findUniqueOrThrow({ where: { username: S1 } });
     const student = await insertSession(h.ctx, user.id);
     const routes = everyRoute();
-    expect(routes).toHaveLength(17);
+    expect(routes).toHaveLength(24);
     const before = await state();
     for (const r of routes) {
       for (const [who, session] of [
@@ -367,7 +380,10 @@ describe('QA follow-up cards', () => {
         expect([who, r.route, ...codeOf(real)]).toEqual([who, r.route, 403, 'FORBIDDEN']);
         expect(real.text).not.toMatch(/card|follow|Zq-/i);
         // The same words for an id that does not exist: no way to test for a card.
-        const none = r.path.replaceAll(new RegExp([card.id, comment.id, s1].join('|'), 'g'), ZERO);
+        const none = r.path.replaceAll(
+          new RegExp([card.id, comment.id, photo, s1].join('|'), 'g'),
+          ZERO,
+        );
         const unknown = await send(session, r.method, none, r.body);
         const { requestId: _a, ...a } = real.body.error;
         const { requestId: _b, ...b } = unknown.body.error;

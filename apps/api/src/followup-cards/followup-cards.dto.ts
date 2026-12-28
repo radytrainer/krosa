@@ -1,16 +1,18 @@
-import { ApiProperty, PickType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import {
   FOLLOWUP_CARD_STATUSES,
   FOLLOWUP_COMMENT_MAX,
+  FOLLOWUP_FILE_KINDS,
   FOLLOWUP_REASON_MAX,
   type AssignFollowupTutorBody,
   type CreateFollowupCardBody,
   type FollowupCardStatus,
   type FollowupCommentBody,
+  type FollowupFileKind,
   type MoveFollowupCardBody,
   type UpdateFollowupCardBody,
 } from '@ssrs/shared';
-import { IsIn, IsUUID, ValidateBy, ValidateIf } from 'class-validator';
+import { IsIn, IsOptional, IsUUID, ValidateBy, ValidateIf } from 'class-validator';
 import { Trim } from '../common/validation.js';
 import { SearchStudentsQueryDto } from '../integration/integration.dto.js';
 
@@ -63,4 +65,18 @@ export class FollowupCommentDto implements FollowupCommentBody {
   @Trim()
   @TextUpTo(FOLLOWUP_COMMENT_MAX)
   body!: string;
+}
+
+export class UploadFollowupFileQueryDto {
+  @ApiProperty({ enum: FOLLOWUP_FILE_KINDS })
+  @IsIn(FOLLOWUP_FILE_KINDS)
+  kind!: FollowupFileKind;
+
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    description: 'A photo only: delete the current one',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  replace?: 'true' | 'false';
 }

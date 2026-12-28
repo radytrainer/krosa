@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { PERMISSIONS, ROLE_CODES, type Permission } from '@ssrs/shared';
 import { SignJWT } from 'jose';
 import request from 'supertest';
@@ -164,6 +165,13 @@ const ROUTES: Record<string, Policy> = {
   'POST /admin/followup/cards/:id/comments': 'followup.comment',
   'PATCH /admin/followup/comments/:id': 'followup.comment',
   'GET /admin/followup/comments/:id/versions': 'followup.read',
+  'GET /admin/followup/cards/:id/files': 'followup.read',
+  'POST /admin/followup/cards/:id/files': 'followup.files.upload',
+  'GET /admin/followup/files/:id/photo': 'followup.files.download',
+  'POST /admin/followup/files/:id/download': 'followup.files.download',
+  'GET /admin/followup/files/:id/content': 'followup.files.download',
+  'DELETE /admin/followup/files/:id': 'followup.files.delete',
+  'POST /admin/followup/files/:id/restore': 'followup.files.delete',
   'GET /admin/followup/students': 'students.search',
   'GET /admin/followup/students/:id': 'students.search',
   'GET /admin/followup/students/:id/results': 'students.search',
@@ -175,6 +183,9 @@ const ACADEMIC = [
   'followup.comment',
   'followup.create',
   'followup.edit',
+  'followup.files.delete',
+  'followup.files.download',
+  'followup.files.upload',
   'followup.move',
   'followup.read',
   'followup.tutor.assign',
@@ -206,6 +217,8 @@ const ROLES = {
     'followup.comment',
     'followup.create',
     'followup.edit',
+    'followup.files.download',
+    'followup.files.upload',
     'followup.read',
     'generations.read',
     'monitoring.read',
@@ -255,7 +268,14 @@ describe('roles and permissions', () => {
   let ctx: TestContext;
 
   beforeAll(async () => {
-    ctx = await createTestApp({ env: { INTEGRATION_API_KEY_HASHES: hashApiKey(KEY) } });
+    ctx = await createTestApp({
+      env: {
+        INTEGRATION_API_KEY_HASHES: hashApiKey(KEY),
+        // On, so the file routes answer for themselves. No test here stores a file.
+        FOLLOWUP_FILES_STORAGE: 'local',
+        FOLLOWUP_FILES_DIR: tmpdir(),
+      },
+    });
   });
   afterAll(async () => ctx.close());
   beforeEach(async () => resetState(ctx));

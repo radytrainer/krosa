@@ -329,9 +329,22 @@ describe('Generation lifecycle (integration)', () => {
       const job = await ctx.prisma.syncJob.create({
         data: { scope: 'GENERATION', generationId, requestedById: adminId },
       });
+      const file = {
+        cardId: card.body.id as string,
+        kind: 'FILE' as const,
+        fileName: 'invented.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1,
+        uploadedBy: card.body.createdBy.id as string,
+      };
+      const kept = await ctx.prisma.followupAttachment.create({ data: file });
+      // Already gone from storage: not counted, not queued.
+      await ctx.prisma.followupAttachment.create({
+        data: { ...file, status: 'FAILED', purgedAt: new Date() },
+      });
+      const followup = { followupCards: 1, followupComments: 1, followupFiles: 1 };
       const preview = await a.get(`${V1}/generations/${generationId}/deletion-preview`).expect(200);
       expect(preview.body).toMatchObject({ code: 'GEN2026', archived: true, busy: true });
-      const followup = { followupCards: 1, followupComments: 1 };
       expect(preview.body.counts).toMatchObject({
         terms: 1,
         students: 1,
@@ -354,6 +367,10 @@ describe('Generation lifecycle (integration)', () => {
         counts: { students: 1, terms: 1, ...followup },
       });
       expect(await ctx.prisma.followupCard.count()).toBe(0);
+      expect(await ctx.prisma.followupAttachment.count()).toBe(0);
+      expect((await ctx.prisma.followupFileDeletion.findMany()).map((d) => d.attachmentId)).toEqual(
+        [kept.id],
+      );
       expect(await ctx.prisma.generation.count({ where: { id: generationId } })).toBe(0);
       expect(await ctx.prisma.student.count()).toBe(0);
       expect(await ctx.prisma.auditLog.count({ where: { action: 'generation.deleted' } })).toBe(1);

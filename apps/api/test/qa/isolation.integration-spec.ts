@@ -84,7 +84,7 @@ describe('QA B: authorization and data isolation', () => {
     ];
     it('sanity: the live route list matches the documented 129 routes', () => {
       const routes = liveRoutes(ctx);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(111);
+      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(118);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
       const integration = routes.filter((r) => r.path.startsWith('/api/v1/integration'));
       expect(integration.map((r) => `${r.method} ${r.path}`).toSorted()).toEqual([
@@ -93,7 +93,7 @@ describe('QA B: authorization and data isolation', () => {
         'get /api/v1/integration/students/:studentId',
         'get /api/v1/integration/students/:studentId/sync',
       ]);
-      expect(routes).toHaveLength(129);
+      expect(routes).toHaveLength(136);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);
@@ -155,7 +155,9 @@ describe('QA B: authorization and data isolation', () => {
       for (const route of liveRoutes(ctx)) {
         if (route.path.startsWith('/api/v1/integration')) continue;
         if (route.path.startsWith('/api/v1/health')) continue;
-        if (['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout'].includes(route.path))
+        if (
+          ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout'].includes(route.path)
+        )
           continue;
         const req = call(request(ctx.app.getHttpServer()), route.method, fillPath(route.path))
           .set('Origin', WEB_ORIGIN)
@@ -173,9 +175,7 @@ describe('QA B: authorization and data isolation', () => {
 
     it('B-02s student and admin sessions are refused (401) on every integration route', async () => {
       for (const route of liveRoutes(ctx).filter((r) => r.path.startsWith('/api/v1/integration'))) {
-        const path = route.path
-          .replace(':generationCode', 'GEN2027')
-          .replace(':studentId', CODE_A);
+        const path = route.path.replace(':generationCode', 'GEN2027').replace(':studentId', CODE_A);
         // Each refusal counts toward the per-address limit (10 a minute; B-02 used it up).
         await clearRateLimits(ctx);
         const asStudent = await aAgent().get(`${path}?q=PNC2027`).set('Origin', WEB_ORIGIN);

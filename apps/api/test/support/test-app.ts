@@ -59,6 +59,8 @@ function testEnv(overrides: Record<string, string> = {}): ApiEnv {
     JWT_ACCESS_SECRET: testSecret('jwt'),
     SWAGGER_ENABLED: 'false',
     COOKIE_SECURE: 'false',
+    // Off unless a suite sets a folder of its own.
+    FOLLOWUP_FILES_STORAGE: '',
     // High enough that ordinary suites never hit the global limit; throttling tests lower it.
     RATE_LIMIT_PER_MINUTE: '10000',
     ...overrides,

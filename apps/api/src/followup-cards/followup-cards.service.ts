@@ -217,6 +217,7 @@ export class FollowupCardsService {
           actor: { select: PERSON_SELECT },
           oldTutor: { select: PERSON_SELECT },
           newTutor: { select: PERSON_SELECT },
+          attachment: { select: { id: true, kind: true, fileName: true } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         ...skipTake(query),
@@ -231,6 +232,11 @@ export class FollowupCardsService {
         oldReason: e.oldReason,
         oldTutor: e.oldTutor && toPerson(e.oldTutor),
         newTutor: e.newTutor && toPerson(e.newTutor),
+        file: e.attachment && {
+          id: e.attachment.id,
+          kind: e.attachment.kind,
+          name: e.attachment.fileName,
+        },
         createdAt: e.createdAt.toISOString(),
       })),
       total,
@@ -390,7 +396,7 @@ export class FollowupCardsService {
   }
 
   /** The history row and the audit entry of one card change. */
-  private async recordChange(
+  async recordChange(
     tx: Prisma.TransactionClient,
     { card, generationId }: LockedCard,
     actor: AuthUser,

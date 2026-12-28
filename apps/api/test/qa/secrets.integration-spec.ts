@@ -11,6 +11,8 @@ import {
   createHarness,
   editedFixture,
   liveRoutes,
+  localFiles,
+  seedPhoto,
   SHEET_A,
   STUDENT_PASSWORD,
   V1,
@@ -27,10 +29,13 @@ const INTEGRATION_KEY = generateApiKey();
 describe('QA A-25: no hash or token in any response', () => {
   let h: Harness;
   let ctx: TestContext;
+  let files: Awaited<ReturnType<typeof localFiles>>;
 
   beforeAll(async () => {
+    files = await localFiles();
     h = await createHarness({
       env: {
+        ...files.env,
         INTEGRATION_API_KEY_HASHES: hashApiKey(INTEGRATION_KEY),
         INTEGRATION_STUDENT_RESULTS_ENABLED: 'true',
       },
@@ -39,7 +44,10 @@ describe('QA A-25: no hash or token in any response', () => {
     await h.reset();
     await h.importSheet();
   });
-  afterAll(async () => h.close());
+  afterAll(async () => {
+    await h.close();
+    await files.remove();
+  });
 
   it('every GET route, as admin and as student', async () => {
     await h.activate('PNC2027-001');
@@ -90,6 +98,9 @@ describe('QA A-25: no hash or token in any response', () => {
       },
     });
 
+    // For the two routes that send a file's bytes.
+    const photo = await seedPhoto(ctx, card.body.id, admin.id);
+
     // Routes whose query is required: called with a valid one.
     const queries: Record<string, string> = {
       '/api/v1/admin/sources/release': `?ids=${source.id}`,
@@ -104,6 +115,7 @@ describe('QA A-25: no hash or token in any response', () => {
         .replace('boards/:generationId', `boards/${h.generationId}`)
         .replace('cards/:id', `cards/${card.body.id}`)
         .replace('comments/:id', `comments/${comment.body.id}`)
+        .replace('files/:id', `files/${photo}`)
         .replace('student-syncs/:jobId', `student-syncs/${studentJob.id}`)
         .replace('generations/:id', `generations/${h.generationId}`)
         .replace(':generationId/:termNumber', `${h.generationId}/1`)
@@ -148,8 +160,10 @@ describe('QA A-25: no hash or token in any response', () => {
         : call(agent, 'get', path));
       if (absent.has(route.path)) expect(res.status, path).toBe(404);
       else expect(res.status, path).toBeLessThan(400);
-      expect(res.text, path).not.toMatch(SECRET);
-      for (const token of tokens) expect(res.text, path).not.toContain(token);
+      // An image has no text, only bytes.
+      const answer = res.text ?? String(res.body);
+      expect(answer, path).not.toMatch(SECRET);
+      for (const token of tokens) expect(answer, path).not.toContain(token);
       checked++;
     }
     expect(checked).toBeGreaterThanOrEqual(24);
