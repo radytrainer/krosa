@@ -7,9 +7,11 @@ interface PageHeaderProps {
   description?: ReactNode;
   actions?: ReactNode;
   back?: { href: string; label: string };
+  /** Shown beside the title, for example a photo. */
+  media?: ReactNode;
 }
 
-export function PageHeader({ title, description, actions, back }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, back, media }: PageHeaderProps) {
   return (
     <header className="mb-6 space-y-2">
       {back ? (
@@ -22,9 +24,12 @@ export function PageHeader({ title, description, actions, back }: PageHeaderProp
         </Link>
       ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight break-words">{title}</h1>
-          {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+        <div className="flex min-w-0 items-start gap-4">
+          {media}
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight break-words">{title}</h1>
+            {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+          </div>
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </div>

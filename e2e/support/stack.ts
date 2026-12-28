@@ -22,6 +22,9 @@ export const E2E = {
 export const WEB_URL = `http://localhost:${E2E.webPort}`;
 export const API_URL = `http://localhost:${E2E.apiPort}`;
 
+/** Follow-up photos and files under test: a folder, never S3. The virus scan is simulated. */
+export const FOLLOWUP_FILES_DIR = path.join(ROOT, 'e2e', 'test-results', 'followup-files');
+
 /** Environment shared by the API and worker under test: test database, fixture Sheets. */
 export function serviceEnv(): NodeJS.ProcessEnv {
   // API and worker connect as the restricted role (TEST_APP_DATABASE_URL), like production.
@@ -53,6 +56,11 @@ export function serviceEnv(): NodeJS.ProcessEnv {
     ACCESS_TOKEN_TTL_SECONDS: process.env['E2E_ACCESS_TOKEN_TTL_SECONDS'] ?? '900',
     // Serve the fixture workbook; takes precedence over any Google credentials in .env.
     SHEETS_TEST_MODE: 'fixtures',
+    // Never the storage set in .env.
+    FOLLOWUP_FILES_STORAGE: 'local',
+    FOLLOWUP_FILES_DIR,
+    FOLLOWUP_FILES_BUCKET: '',
+    FOLLOWUP_FILES_REGION: '',
     // Telegram group notices: the bot username only. The token and the fake server's address go
     // to the worker alone (global-setup.ts), as in production.
     TELEGRAM_BOT_USERNAME: TELEGRAM.botUsername,

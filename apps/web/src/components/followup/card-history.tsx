@@ -9,6 +9,8 @@ import { qs, useApi } from '@/lib/query';
 import type { Paginated } from '@/lib/types';
 
 function eventText(e: FollowupCardEvent): string {
+  const file = e.file?.kind === 'PHOTO' ? 'Photo' : 'File';
+  const fileName = e.file ? `: ${e.file.name}` : '';
   switch (e.type) {
     case 'ADDED':
       return 'Added to follow-up';
@@ -20,6 +22,12 @@ function eventText(e: FollowupCardEvent): string {
       return 'Moved back';
     case 'TUTOR_CHANGED':
       return `Tutor changed from ${e.oldTutor?.name ?? 'no tutor'} to ${e.newTutor?.name ?? 'no tutor'}`;
+    case 'FILE_ADDED':
+      return `${file} added${fileName}`;
+    case 'FILE_DELETED':
+      return `${file} deleted${fileName}`;
+    case 'FILE_RESTORED':
+      return `${file} restored${fileName}`;
   }
 }
 

@@ -8,11 +8,14 @@ import {
   EditReasonButton,
   MoveCardButton,
 } from '@/components/followup/card-actions';
+import { CardFiles, UploadStatus } from '@/components/followup/card-files';
+import { CardPhoto } from '@/components/followup/card-photo';
 import { CardHistory } from '@/components/followup/card-history';
 import { Comments } from '@/components/followup/comments';
 import { CardStatusPill, ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
 import { ReleasedResults } from '@/components/followup/released-results';
 import { studentLine } from '@/components/followup/text';
+import { useCardFiles, useFileUpload } from '@/components/followup/use-card-files';
 import { Can, useCan } from '@/components/app/can';
 import { PageSkeleton, useLoading } from '@/components/app/loading';
 import { PageHeader, Section } from '@/components/app/page-header';
@@ -32,6 +35,8 @@ export default function FollowupCardPage() {
     error,
     refetch,
   } = useFreshApi<FollowupCard>(`/admin/followup/cards/${cardId}`, { refetchOnReconnect: false });
+  const files = useCardFiles(cardId);
+  const photoUpload = useFileUpload(cardId, 'PHOTO');
   const loading = useLoading(!card);
 
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
@@ -45,6 +50,11 @@ export default function FollowupCardPage() {
           href: `/admin/followup/${student.generationId}`,
           label: `Follow-up ${student.generationCode}`,
         }}
+        media={
+          files.data?.enabled ? (
+            <CardPhoto card={card} photo={files.data.photo} upload={photoUpload} />
+          ) : null
+        }
         title={student.fullName}
         description={
           <>
@@ -67,6 +77,7 @@ export default function FollowupCardPage() {
           </>
         }
       />
+      <UploadStatus upload={photoUpload} className="mb-6" />
       {readOnly ? <ReadOnlyNotice /> : null}
 
       <div className="space-y-8">
@@ -124,6 +135,7 @@ export default function FollowupCardPage() {
           </Card>
         </div>
 
+        <CardFiles key={`files-${card.id}`} card={card} files={files} />
         <Section title="Comments">
           <Comments key={card.id} cardId={card.id} canWrite={canComment && !readOnly} />
         </Section>

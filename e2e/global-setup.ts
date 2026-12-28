@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepareTestDatabase } from '@ssrs/database/testing';
 import { loadRootEnv } from '@ssrs/shared/node';
 import {
   API_URL,
   E2E,
+  FOLLOWUP_FILES_DIR,
   ROOT,
   WEB_URL,
   assertPortFree,
@@ -49,6 +50,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (flush.status !== 0) throw new Error(`Redis flush failed: ${flush.stderr}`);
 
   createStaff(env);
+  mkdirSync(FOLLOWUP_FILES_DIR, { recursive: true });
 
   // The fake Telegram server runs before the worker, which checks the bot with getMe at start.
   const stopTelegram = await startFakeTelegram();

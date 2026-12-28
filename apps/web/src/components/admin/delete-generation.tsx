@@ -62,6 +62,7 @@ const LABELS: [keyof GenerationDeletionCounts, string][] = [
   ['transcriptExports', 'Transcript exports'],
   ['followupCards', 'Follow-up cards'],
   ['followupComments', 'Follow-up comments'],
+  ['followupFiles', 'Follow-up files'],
 ];
 
 type FieldErrorKey = 'confirmCode' | 'password' | 'form';

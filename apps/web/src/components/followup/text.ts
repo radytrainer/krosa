@@ -1,10 +1,38 @@
-import type { FollowupStudent } from '@ssrs/shared';
+import {
+  FOLLOWUP_FILES_MAX,
+  FOLLOWUP_FILE_RESTORE_DAYS,
+  type FollowupFileErrorCode,
+  type FollowupStudent,
+} from '@ssrs/shared';
 import { tooManyAttemptsMessage } from '@/components/admin/deletion-counts';
 import { errorMessage } from '@/components/app/states';
-import { ApiError } from '@/lib/api';
+import { ApiError, UPLOAD_INTERRUPTED } from '@/lib/api';
+
+export const FILE_RULES = `Word .docx, Excel .xlsx, PDF, JPEG or PNG, up to 10 MB, ${FOLLOWUP_FILES_MAX} files`;
+
+const FILE_REFUSALS: Record<FollowupFileErrorCode, string> = {
+  FILE_TOO_LARGE:
+    'The file is too large: over 10 MB, or an image with too many pixels. Choose a smaller one, or save an image as JPEG.',
+  FILE_TYPE_NOT_ALLOWED:
+    'This type of file is not allowed. Use Word .docx, Excel .xlsx, PDF, JPEG or PNG. Files protected with a password and old .doc or .xls files are refused too.',
+  FILE_HAS_MACROS:
+    'This file contains macros or links to outside content that could be unsafe. Save a copy without them and try again.',
+  FILE_INVALID: 'This file cannot be read. It may be empty, damaged or not what its name says.',
+  FILE_LIMIT: `This card already has ${FOLLOWUP_FILES_MAX} files. Delete one that is no longer needed first.`,
+  PHOTO_EXISTS: 'This card already has a photo.',
+  FILE_NOT_READY:
+    'This file is not ready: it is still being stored or checked, or the check refused it.',
+  FILE_NOT_RESTORABLE: `This file can no longer be restored. That is possible for ${FOLLOWUP_FILE_RESTORE_DAYS} days.`,
+  FILES_OFF: 'Photos and files are switched off on this server.',
+  STORAGE_UNAVAILABLE:
+    'The file storage does not answer, so nothing could be stored or opened. Try again in a few minutes.',
+};
 
 /** What the API refuses, in words staff can act on. */
 const REFUSALS: Record<string, string> = {
+  ...FILE_REFUSALS,
+  [UPLOAD_INTERRUPTED]:
+    'The connection was lost before the upload finished. Check the list of files, then try again.',
   CARD_EXISTS: 'This student already has a follow-up card.',
   STUDENT_BUSY: 'This student’s sheet is being synced. Try again in a few minutes.',
   STUDENT_NOT_ACTIVE:
@@ -21,6 +49,8 @@ const REFUSALS: Record<string, string> = {
 export function followupError(error: unknown): string {
   if (!(error instanceof ApiError)) return errorMessage(error);
   if (error.status === 429) return tooManyAttemptsMessage(error);
+  // Also when a proxy in front of the API refused the size.
+  if (error.status === 413) return FILE_REFUSALS.FILE_TOO_LARGE;
   return REFUSALS[error.code] ?? error.message;
 }
 

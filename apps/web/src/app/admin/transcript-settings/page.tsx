@@ -2,7 +2,8 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ImageOff, Trash2, Upload } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { BlobImage } from '@/components/app/blob-image';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors } from '@/components/app/form';
 import { useCan } from '@/components/app/can';
@@ -128,12 +129,7 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
   );
 }
 
-/**
- * The stored signature, fetched with the session (never a public URL). The Blob URL is made when
- * the image element attaches and revoked by the ref cleanup: when a new signature replaces it
- * (new blob, new ref callback), when it is removed (this component unmounts) and when the page
- * closes. Strict Mode's detach/attach makes a fresh URL, so a revoked one is never shown.
- */
+/** The stored signature, fetched with the session (never a public URL). */
 function SignaturePreview({ version }: { version: string }) {
   const image = useQuery({
     queryKey: ['transcript-signature-preview', version],
@@ -143,25 +139,12 @@ function SignaturePreview({ version }: { version: string }) {
     staleTime: 0,
   });
   const blob = image.data ?? null;
-  const attach = useCallback(
-    (img: HTMLImageElement | null) => {
-      if (!img || !blob) return undefined;
-      const url = URL.createObjectURL(blob);
-      img.src = url;
-      return () => {
-        img.removeAttribute('src');
-        URL.revokeObjectURL(url);
-      };
-    },
-    [blob],
-  );
 
   if (image.error) return <ErrorState error={image.error} onRetry={() => image.refetch()} />;
   if (!blob) return <Skeleton className="h-24 w-32" aria-label="Loading the signature" />;
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a local Blob URL, not an optimizable asset
-    <img
-      ref={attach}
+    <BlobImage
+      blob={blob}
       alt="Current signature"
       className="h-24 max-w-full rounded-md bg-white object-contain p-1 ring-1 ring-foreground/10"
     />
