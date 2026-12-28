@@ -125,7 +125,15 @@ export class FollowupCardsService {
         where: { generationId },
         select: {
           ...STUDENT_SELECT,
-          followupCard: { include: { tutor: { select: TUTOR_SELECT } } },
+          followupCard: {
+            include: {
+              tutor: { select: TUTOR_SELECT },
+              files: {
+                where: { kind: 'PHOTO', status: 'CLEAN', deletedAt: null },
+                select: { id: true },
+              },
+            },
+          },
         },
         orderBy: { studentCode: 'asc' },
       }),
@@ -155,6 +163,7 @@ export class FollowupCardsService {
             tutor: card.tutor && toTutor(card.tutor),
             comments: comments?._count ?? 0,
             lastActivityAt: (comments?._max.createdAt ?? card.createdAt).toISOString(),
+            photoId: card.files[0]?.id ?? null,
           },
         ];
       })

@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FileStorage } from '@ssrs/storage';
+import sharp from 'sharp';
 import { FOLLOWUP_STORAGE } from '../../src/followup-cards/followup-files.service.js';
 import { createHash } from 'node:crypto';
 import {
@@ -303,7 +304,11 @@ export async function localFiles() {
 
 /** A photo that passed its virus scan, without the upload route. Needs `localFiles`. */
 export async function seedPhoto(ctx: TestContext, cardId: string, uploadedBy: string) {
-  const bytes = Buffer.from('made-up image');
+  const bytes = await sharp({
+    create: { width: 30, height: 20, channels: 3, background: '#336699' },
+  })
+    .jpeg()
+    .toBuffer();
   const { id } = await ctx.prisma.followupAttachment.create({
     data: {
       cardId,

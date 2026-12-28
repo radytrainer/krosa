@@ -99,6 +99,8 @@ export interface FollowupCardSummary {
   comments: number;
   /** The latest comment, or when the card was added. */
   lastActivityAt: string;
+  /** The current photo once it is CLEAN, for its thumbnail. */
+  photoId: string | null;
 }
 
 /**
@@ -273,6 +275,8 @@ export interface FollowupFiles {
  * 409 FILE_LIMIT, PHOTO_EXISTS; 503 FILES_OFF, STORAGE_UNAVAILABLE.
  *
  * `GET /admin/followup/files/:id/photo` (followup.files.download): the image itself, CLEAN only.
+ * `GET /admin/followup/files/:id/thumbnail` (followup.files.download): the photo as a small square
+ * JPEG for the board, CLEAN only. Not audited, like the board itself; `photo` is a view of the card.
  * `DELETE /admin/followup/files/:id` (followup.files.delete) → 204.
  * `POST /admin/followup/files/:id/restore` (followup.files.delete) → 200 FollowupFile.
  * 409 FILE_LIMIT, PHOTO_EXISTS, FILE_NOT_RESTORABLE.

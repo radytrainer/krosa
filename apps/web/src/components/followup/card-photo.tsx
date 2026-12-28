@@ -3,6 +3,7 @@
 import { FOLLOWUP_FILE_RESTORE_DAYS, type FollowupCard, type FollowupFile } from '@ssrs/shared';
 import { useQuery } from '@tanstack/react-query';
 import { UserRound } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { DeleteFileButton, PickFileButton } from '@/components/followup/file-buttons';
 import type { FileUpload } from '@/components/followup/use-card-files';
 import { BlobImage } from '@/components/app/blob-image';
@@ -25,8 +26,8 @@ export function CardPhoto({
   const canUpload = useCan('followup.files.upload') && !card.readOnly;
   const canDelete = useCan('followup.files.delete') && !card.readOnly;
   return (
-    <div className="w-32 shrink-0 space-y-2">
-      <div className="flex size-32 items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10">
+    <div className="w-40 shrink-0 space-y-2 sm:w-56">
+      <div className="flex size-40 items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10 sm:size-56">
         {photo?.status === 'CLEAN' && canView ? (
           <PhotoImage key={photo.id} photo={photo} alt={`Photo of ${card.student.fullName}`} />
         ) : (
@@ -34,7 +35,7 @@ export function CardPhoto({
             role="status"
             className="flex flex-col items-center gap-1 p-2 text-center text-xs text-muted-foreground"
           >
-            <UserRound className="size-10" aria-hidden />
+            <UserRound className="size-14" aria-hidden />
             {!photo
               ? 'No photo'
               : photo.status === 'UPLOADING'
@@ -72,6 +73,54 @@ export function CardPhoto({
         ) : null}
         {canDelete && photo ? <DeleteFileButton cardId={card.id} file={photo} size="xs" /> : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The photo on a board card, loaded once the card comes into view: a board can have a hundred, and
+ * everyone on one network shares a request limit. The page works without it, so a failure shows the
+ * placeholder.
+ */
+export function BoardPhoto({ photoId, name }: { photoId: string | null; name: string }) {
+  const canView = useCan('followup.files.download');
+  const box = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!box.current) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      setSeen(true);
+      observer.disconnect();
+    });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+  const image = useQuery({
+    queryKey: ['followup-thumbnail', photoId],
+    queryFn: async () =>
+      (
+        await apiDownload(`/admin/followup/files/${photoId}/thumbnail`, {
+          headers: { Accept: 'image/jpeg' },
+        })
+      ).blob,
+    enabled: seen && photoId !== null && canView,
+    // Kept shortly, so a change of filter does not load every photo again.
+    gcTime: 60_000,
+    staleTime: Infinity,
+  });
+  return (
+    <div
+      ref={box}
+      className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground ring-1 ring-foreground/10"
+    >
+      {image.data ? (
+        <BlobImage blob={image.data} alt={`Photo of ${name}`} className="size-full object-cover" />
+      ) : image.isLoading ? (
+        <Skeleton className="size-full" />
+      ) : (
+        <UserRound className="size-8" aria-hidden />
+      )}
     </div>
   );
 }

@@ -121,6 +121,14 @@ async function rewriteImage(
   return written;
 }
 
+const THUMBNAIL_SIDE = 192;
+/** A stored photo (already checked and written by `checkFile`) as a small square for the board. */
+export const thumbnail = (photo: Buffer): Promise<Buffer> =>
+  sharp(photo)
+    .resize({ width: THUMBNAIL_SIDE, height: THUMBNAIL_SIDE, fit: 'cover' })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+
 const SAMPLE_BYTES: Partial<Record<string, number>> = { uchar: 1, char: 1, ushort: 2, short: 2 };
 /** A progressive image is also held as two-byte values until its last pass has been read. */
 const decodedBytes = (meta: Metadata) =>

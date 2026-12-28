@@ -139,6 +139,18 @@ export class FollowupFilesController {
     });
   }
 
+  /** The photo on a board card: small, and like the board not audited. */
+  @Get('files/:id/thumbnail')
+  @RequirePermission('followup.files.download')
+  async thumbnail(@Param('id', ParseUUIDPipe) id: string) {
+    const bytes = await this.files.thumbnail(id);
+    return new StreamableFile(bytes, {
+      type: 'image/jpeg',
+      length: bytes.length,
+      disposition: 'inline',
+    });
+  }
+
   @Post('files/:id/download')
   @RequirePermission('followup.files.download')
   @HttpCode(HttpStatus.OK)

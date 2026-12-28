@@ -5,10 +5,12 @@ import type { Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import type { FollowupAttachmentStatus, Prisma } from '@ssrs/database';
 import { createOwnerTestClient } from '@ssrs/database/testing';
 import {
   FOLLOWUP_FILE_MAX_BYTES,
+  type FollowupBoard,
   type FollowupCard,
   type FollowupFile,
   type FollowupFiles,
@@ -607,6 +609,41 @@ describe('Follow-up files (integration)', () => {
       expect((await trainer.as.get(`${URL}/files/${file}/photo`)).status).toBe(404);
     });
 
+    it('gives the board a small photo, without a view of the card', async () => {
+      const board = async () =>
+        (
+          (await trainer.as.get(`${URL}/boards/${h.generationId}`).expect(200))
+            .body as FollowupBoard
+        ).cards.map((c) => c.photoId);
+      await seed('CLEAN', { kind: 'PHOTO', deletedDaysAgo: 1 });
+      const file = await seed();
+      const checking = await seed('SCANNING', { kind: 'PHOTO' });
+      expect(await board()).toEqual([null]);
+      await h.ctx.prisma.followupAttachment.update({
+        where: { id: checking },
+        data: { status: 'CLEAN' },
+      });
+      expect(await board()).toEqual([checking]);
+
+      const res = await trainer.as
+        .get(`${URL}/files/${checking}/thumbnail`)
+        .buffer(true)
+        .expect(200);
+      expect(await sharp(res.body as Buffer).metadata()).toMatchObject({
+        format: 'jpeg',
+        width: 192,
+        height: 192,
+      });
+      expect(res.headers).toMatchObject({
+        'content-type': 'image/jpeg',
+        'content-disposition': 'inline',
+        'cache-control': 'no-store',
+      });
+      expect((await trainer.as.get(`${URL}/files/${file}/thumbnail`)).status).toBe(404);
+      expect(await audits('followup.card.viewed')).toEqual([]);
+      expect(await audits()).toEqual([]);
+    });
+
     it('opens nothing that is not clean, is deleted or does not exist', async () => {
       const cases = [
         [await seed('UPLOADING', { kind: 'PHOTO' }), 409],
@@ -621,6 +658,7 @@ describe('Follow-up files (integration)', () => {
           await manager.as.post(`${URL}/files/${id}/download`),
           await manager.as.get(`${URL}/files/${id}/content`),
           await manager.as.get(`${URL}/files/${id}/photo`),
+          await manager.as.get(`${URL}/files/${id}/thumbnail`),
         ]) {
           expect(codeOf(res)).toEqual([status, status === 409 ? 'FILE_NOT_READY' : 'NOT_FOUND']);
         }
@@ -641,7 +679,22 @@ describe('Follow-up files (integration)', () => {
     it('answers 503 when the storage cannot be read', async () => {
       const id = await seed('CLEAN', { kind: 'PHOTO' });
       await rm(stored(id));
-      expect(codeOf(await trainer.as.get(`${URL}/files/${id}/photo`))).toEqual([
+      for (const path of ['photo', 'thumbnail']) {
+        expect(codeOf(await trainer.as.get(`${URL}/files/${id}/${path}`))).toEqual([
+          503,
+          'STORAGE_UNAVAILABLE',
+        ]);
+      }
+    });
+
+    it('gives up a thumbnail when the storage stops in the middle of the photo', async () => {
+      const id = await seed('CLEAN', { kind: 'PHOTO' });
+      const short = AbortSignal.timeout(100);
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(short);
+      const stalled = new Readable({ read: () => undefined });
+      stalled.push('x');
+      vi.spyOn(storage, 'read').mockResolvedValue(stalled);
+      expect(codeOf(await trainer.as.get(`${URL}/files/${id}/thumbnail`))).toEqual([
         503,
         'STORAGE_UNAVAILABLE',
       ]);
@@ -730,6 +783,7 @@ describe('Follow-up files (integration)', () => {
         ['get', `cards/${id === ZERO ? ZERO : cardId}/files`],
         ['post', `cards/${id === ZERO ? ZERO : cardId}/files?kind=FILE`],
         ['get', `files/${id}/photo`],
+        ['get', `files/${id}/thumbnail`],
         ['get', `files/${id}/content`],
         ['post', `files/${id}/download`],
         ['post', `files/${id}/restore`],
@@ -775,6 +829,7 @@ describe('Follow-up files (integration)', () => {
       expect(codeOf(await upload({ id: '', session, as }, 'kind=FILE', pdf()))).toEqual(off503);
       expect(codeOf(await as.post(`${URL}/files/${id}/download`))).toEqual(off503);
       expect(codeOf(await as.get(`${URL}/files/${id}/photo`))).toEqual(off503);
+      expect(codeOf(await as.get(`${URL}/files/${id}/thumbnail`))).toEqual(off503);
       expect(codeOf(await as.delete(`${URL}/files/${id}`))).toEqual(off503);
       expect(codeOf(await as.post(`${URL}/files/${id}/restore`))).toEqual(off503);
       expect((await as.get(`${URL}/files/${id}/content`)).status).toBe(404);

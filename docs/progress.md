@@ -17,6 +17,10 @@ and, with the owner's approval after a restore-tested backup, to the local `ssrs
 missing or has a long path were refused as "contains macros". Left as it is: "Last changed" on a card
 does not count comments or files.
 
+After the owner tried it (2026-12-28): the board cards show the photo (a thumbnail route, loaded when in
+view) and the photo on the card page is bigger. Both reviews PASS, findings fixed; the affected API
+files and `followup-files.spec` (6) pass, the full suites were not run again.
+
 | Check                  | Result                                                                                                                                                                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | lint, typecheck, build | pass                                                                                                                                                                                                                              |

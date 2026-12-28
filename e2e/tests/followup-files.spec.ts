@@ -251,14 +251,23 @@ test('3. a manager replaces the photo, deletes a file and restores it', async ()
   await expect(history).toContainText('Photo deleted');
 });
 
-test('4. the card with a photo and long names fits a phone', async () => {
+test('4. the board shows the photo, and board and card fit a phone', async ({}, info) => {
+  await manager.goto(`/admin/followup/${generationId}`);
+  await expect(photo(manager)).toBeVisible();
+  await expect(photo(manager)).toHaveJSProperty('naturalWidth', 192);
+  await manager.screenshot({ path: info.outputPath('board-laptop.png') });
   await manager.setViewportSize({ width: 390, height: 844 });
+  await expect(photo(manager)).toBeVisible();
+  const width = () => manager.evaluate<number>('document.documentElement.scrollWidth');
+  expect(await width()).toBeLessThanOrEqual(390);
+  await manager.screenshot({ path: info.outputPath('board-phone.png') });
   await manager.goto(`/admin/followup/cards/${cardId}`);
   await expect(photo(manager)).toBeVisible();
   await expect(row(files(manager), PLAN)).toBeVisible();
-  const width = await manager.evaluate<number>('document.documentElement.scrollWidth');
-  expect(width).toBeLessThanOrEqual(390);
+  expect(await width()).toBeLessThanOrEqual(390);
+  await manager.screenshot({ path: info.outputPath('card-phone.png') });
   await manager.setViewportSize({ width: 1280, height: 720 });
+  await manager.screenshot({ path: info.outputPath('card-laptop.png') });
 });
 
 test('5. the student sees nothing of it', async ({ browser }) => {
@@ -292,6 +301,7 @@ test('5. the student sees nothing of it', async ({ browser }) => {
       for (const [method, path] of [
         ['GET', `/admin/followup/cards/${cardId}/files`],
         ['GET', `/admin/followup/files/${current.id}/photo`],
+        ['GET', `/admin/followup/files/${current.id}/thumbnail`],
         ['POST', `/admin/followup/files/${current.id}/download`],
       ] as const) {
         expect((await api(page, method, path)).status(), `${method} ${path}`).toBe(403);

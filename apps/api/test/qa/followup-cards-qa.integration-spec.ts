@@ -369,7 +369,7 @@ describe('QA follow-up cards', () => {
     const user = await h.ctx.prisma.user.findUniqueOrThrow({ where: { username: S1 } });
     const student = await insertSession(h.ctx, user.id);
     const routes = everyRoute();
-    expect(routes).toHaveLength(24);
+    expect(routes).toHaveLength(25);
     const before = await state();
     for (const r of routes) {
       for (const [who, session] of [

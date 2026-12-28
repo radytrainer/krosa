@@ -1,4 +1,5 @@
-import type { Readable } from 'node:stream';
+import { addAbortSignal, type Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import {
   ConflictException,
   ForbiddenException,
@@ -25,7 +26,7 @@ import type { RequestMeta } from '../common/request-meta.js';
 import { Slots } from '../common/slots.js';
 import { PrismaService } from '../infra/prisma.service.js';
 import { FOLLOWUP_TX, FollowupCardsService, type LockedCard } from './followup-cards.service.js';
-import { checkFile } from './followup-file-check.js';
+import { checkFile, thumbnail } from './followup-file-check.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 import { followupNotFound, PERSON_SELECT, toPerson } from './followup-view.js';
 
@@ -36,6 +37,10 @@ const LINK_SECONDS = 60;
 const RESTORE_MS = FOLLOWUP_FILE_RESTORE_DAYS * 24 * 60 * 60_000;
 /** One file at a time: decoding an image takes much of the server's memory. */
 const MAX_CHECKS = 1;
+/** A board asks for many at once. */
+const MAX_THUMBNAILS = 2;
+/** A storage that stops in the middle of a photo must not keep a slot. */
+const THUMBNAIL_READ_MS = 15_000;
 
 /** Not stored or not safe: never opened, never restored, and does not count towards the limits. */
 const DEAD = ['BLOCKED', 'FAILED'] as const;
@@ -81,6 +86,7 @@ const notRestorable = () => conflict('FILE_NOT_RESTORABLE', 'This file can no lo
 export class FollowupFilesService {
   private readonly logger = new Logger(FollowupFilesService.name);
   private readonly checks = new Slots(MAX_CHECKS);
+  private readonly thumbnails = new Slots(MAX_THUMBNAILS);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -247,10 +253,26 @@ export class FollowupFilesService {
     meta: RequestMeta,
   ): Promise<{ file: FollowupAttachment; stream: Readable }> {
     const storage = this.on();
-    const file = await this.openable(id);
-    if (file.kind !== 'PHOTO') throw followupNotFound('Photo');
+    const file = await this.openablePhoto(id);
     await this.views.record(file.cardId, viewer, meta);
     return { file, stream: await this.read(storage, id) };
+  }
+
+  /** For the board, which shows many: not a view of the card, as opening a board is not (FC7). */
+  async thumbnail(id: string): Promise<Buffer> {
+    const storage = this.on();
+    return this.thumbnails.run(async () => {
+      // After the wait: the photo may have been deleted meanwhile.
+      await this.openablePhoto(id);
+      try {
+        const stream = await storage.read(id);
+        addAbortSignal(AbortSignal.timeout(THUMBNAIL_READ_MS), stream);
+        return await thumbnail(await buffer(stream));
+      } catch (err) {
+        this.storageFailed('thumbnail', id, err);
+        throw storageUnavailable();
+      }
+    });
   }
 
   private on(): FileStorage {
@@ -268,6 +290,12 @@ export class FollowupFilesService {
     });
     if (!file || file.deletedAt || file.purgedAt) throw followupNotFound('File');
     if (file.status !== 'CLEAN') throw notReady();
+    return file;
+  }
+
+  private async openablePhoto(id: string) {
+    const file = await this.openable(id);
+    if (file.kind !== 'PHOTO') throw followupNotFound('Photo');
     return file;
   }
 

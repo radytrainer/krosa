@@ -5,6 +5,7 @@ import { ClipboardList, MessageSquare } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useUrlState } from '@/components/admin/use-url-state';
+import { BoardPhoto } from '@/components/followup/card-photo';
 import { ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
 import { NewFollowupButton } from '@/components/followup/new-followup';
 import { Can } from '@/components/app/can';
@@ -210,18 +211,21 @@ function BoardCard({ card, movedOut }: { card: FollowupCardSummary; movedOut: bo
   const { student } = card;
   return (
     <li className="space-y-2 rounded-lg bg-card p-3 text-sm ring-1 ring-foreground/10">
-      <div>
-        <Link
-          href={`/admin/followup/cards/${card.id}`}
-          className="font-medium break-words hover:underline"
-        >
-          {student.fullName}
-        </Link>
-        <p className="text-xs text-muted-foreground">
-          <span className="font-mono">{student.studentCode}</span>
-          {student.program ? ` · ${student.program}` : ''}
-          {movedOut ? ` · ${classColumn(student.className).label}` : ''}
-        </p>
+      <div className="flex items-start gap-3">
+        <BoardPhoto photoId={card.photoId} name={student.fullName} />
+        <div className="min-w-0">
+          <Link
+            href={`/admin/followup/cards/${card.id}`}
+            className="font-medium break-words hover:underline"
+          >
+            {student.fullName}
+          </Link>
+          <p className="text-xs text-muted-foreground">
+            <span className="font-mono">{student.studentCode}</span>
+            {student.program ? ` · ${student.program}` : ''}
+            {movedOut ? ` · ${classColumn(student.className).label}` : ''}
+          </p>
+        </div>
       </div>
       <p className="break-words whitespace-pre-wrap">{card.reason}</p>
       <div className="text-xs">
