@@ -35,9 +35,7 @@ function useCardChange(cardId: string, success: string) {
     mutationFn: ({ route = '', init }) => apiFetch<FollowupCard>(`${path}${route}`, init),
     onSuccess: (card) => {
       queryClient.setQueryData(apiKey(path), card);
-      for (const p of [`${path}/events`, '/admin/followup/boards']) {
-        void queryClient.invalidateQueries({ queryKey: apiKey(p) });
-      }
+      void queryClient.invalidateQueries({ queryKey: apiKey('/admin/followup/boards') });
       toast.success(success);
     },
   });
@@ -67,8 +65,8 @@ export function MoveCardButton({ card }: { card: FollowupCard }) {
       }
       description={
         out
-          ? 'The card goes to the “Moved out” column. Its reason, tutor, comments and history are kept, and it can be moved back.'
-          : 'The card goes back to the column of the student’s class, with its reason, tutor, comments and history.'
+          ? 'The card goes to the “Moved out” column. Its reason, tutor, comments and files are kept, and it can be moved back.'
+          : 'The card goes back to the column of the student’s class, with its reason, tutor, comments and files.'
       }
       confirmLabel={out ? 'Move out' : 'Move back'}
       onConfirm={() =>
@@ -98,7 +96,7 @@ export function EditReasonButton({ card }: { card: FollowupCard }) {
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Edit the reason</DialogTitle>
-            <DialogDescription>The earlier reason stays in the card’s history.</DialogDescription>
+            <DialogDescription>The new reason replaces this one on the card.</DialogDescription>
           </DialogHeader>
           <ReasonForm
             initial={{ doc: card.reasonDoc, body: card.reason }}

@@ -63,7 +63,7 @@ export function useLabelChanges(cardId: string) {
     },
     // After a refusal too: someone else may have created or deleted the label.
     onSettled: () => {
-      for (const path of [LABELS, `${cardPath}/events`, '/admin/followup/boards']) {
+      for (const path of [LABELS, '/admin/followup/boards']) {
         void queryClient.invalidateQueries({ queryKey: apiKey(path) });
       }
     },

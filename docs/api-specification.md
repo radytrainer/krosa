@@ -552,7 +552,7 @@ Rules:
 - **Queries.** A fixed number per request, whatever the number of students: generations 1,
   page 1 4 (for every subject of the term together), summary 5, students 4.
 
-### Follow-up (decisions.md FC1–FC10, FL1–FL9, LB1–LB9)
+### Follow-up (decisions.md FC1–FC10, FL1–FL9, LB1–LB10)
 
 Shapes: `packages/shared/src/followup-cards.ts`. All under `/admin/followup`. Changes to a graduated
 or archived generation: 409 as elsewhere. A change to the value it already has: 200, no

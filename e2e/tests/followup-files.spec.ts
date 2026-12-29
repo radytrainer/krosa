@@ -176,10 +176,6 @@ test('1. a trainer adds a photo and files, and downloads one once it is checked'
   await pick(trainer, uploadButton(trainer), BIG, pdf({ bytes: FOLLOWUP_FILE_MAX_BYTES }));
   await expect(row(files(trainer), BIG)).toContainText('10.0 MB');
 
-  const history = trainer.getByRole('list', { name: 'History' });
-  await expect(history).toContainText('Photo added');
-  await expect(history).toContainText(`File added: ${PLAN}`);
-
   // Deleting and replacing are the Manager's and the Coordinator's.
   await expect(trainer.getByRole('button', { name: /^(Delete|Replace|Restore)/ })).toHaveCount(0);
   const list = (await (
@@ -248,10 +244,6 @@ test('3. a manager replaces the photo, deletes a file and restores it', async ()
   await confirm.getByRole('button', { name: 'Delete file' }).click();
   await expect(infected).toHaveCount(0);
   await expect(row(deletedFiles(manager), INFECTED)).toHaveCount(0);
-
-  const history = manager.getByRole('list', { name: 'History' });
-  await expect(history).toContainText(`File restored: ${PLAN}`);
-  await expect(history).toContainText('Photo deleted');
 });
 
 test('4. the board shows the photo, and board and card fit a phone', async ({}, info) => {

@@ -321,8 +321,7 @@ function DeleteLabelDialog({
           <AlertDialogTitle>Delete this label everywhere?</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
             “{shown?.name}” is taken off {plural(shown?.cards ?? 0, 'card')} and can no longer be
-            chosen. This cannot be undone. The history of each card keeps it, and boards that are
-            read-only still show it.
+            chosen. This cannot be undone. Boards that are read-only still show it.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

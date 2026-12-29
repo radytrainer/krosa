@@ -31,15 +31,10 @@ export function useCardFiles(cardId: string) {
 }
 export type CardFilesQuery = ReturnType<typeof useCardFiles>;
 
-/** Loads the files and the history again. Never the card itself: that is one more opening. */
+/** Loads the files again. Never the card itself: that is one more opening. */
 function useRefresh(cardId: string) {
   const queryClient = useQueryClient();
-  return () =>
-    Promise.all(
-      ['files', 'events'].map((part) =>
-        queryClient.invalidateQueries({ queryKey: apiKey(`${cardPath(cardId)}/${part}`) }),
-      ),
-    );
+  return () => queryClient.invalidateQueries({ queryKey: apiKey(`${cardPath(cardId)}/files`) });
 }
 
 const PHOTO_TYPES = ['jpg', 'jpeg', 'png'];

@@ -11,7 +11,6 @@ import {
 import { CardFiles, UploadStatus } from '@/components/followup/card-files';
 import { CardLabels } from '@/components/followup/card-labels';
 import { CardPhoto } from '@/components/followup/card-photo';
-import { CardHistory } from '@/components/followup/card-history';
 import { Comments } from '@/components/followup/comments';
 import { CardStatusPill, ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
 import { ReasonText } from '@/components/followup/reason-text';
@@ -20,7 +19,7 @@ import { studentLine } from '@/components/followup/text';
 import { useCardFiles, useFileUpload } from '@/components/followup/use-card-files';
 import { Can, useCan } from '@/components/app/can';
 import { PageSkeleton, useLoading } from '@/components/app/loading';
-import { PageHeader, Section } from '@/components/app/page-header';
+import { PageHeader } from '@/components/app/page-header';
 import { ErrorState } from '@/components/app/states';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -149,9 +148,6 @@ export default function FollowupCardPage() {
         </div>
       </div>
       <ReleasedResults key={student.id} studentId={student.id} />
-      <Section title="History">
-        <CardHistory key={card.id} cardId={card.id} />
-      </Section>
     </div>
   );
 }

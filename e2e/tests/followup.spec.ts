@@ -205,7 +205,7 @@ test('2. a trainer adds a student from the board, once', async () => {
   await expect(dialog.getByRole('button', { name: `Choose ${name(1)}` })).toHaveCount(0);
 });
 
-test('2b. a formatted reason: on the card, in the history and behind "See more"', async () => {
+test('2b. a formatted reason: on the card and behind "See more"', async () => {
   await trainer.goto(cardUrl);
   await trainer.getByRole('button', { name: 'Edit reason' }).click();
   const dialog = trainer.getByRole('dialog', { name: 'Edit the reason' });
@@ -230,9 +230,7 @@ test('2b. a formatted reason: on the card, in the history and behind "See more"'
   await save.click();
   await expect(dialog).toHaveCount(0);
   await expect(trainer.locator('strong:visible', { hasText: 'Urgent' })).toHaveCount(1);
-  const history = trainer.getByRole('list', { name: 'History' });
-  await expect(history).toContainText('Earlier reason:');
-  await expect(history).not.toContainText('Urgent');
+  await expect(trainer.getByRole('heading', { name: 'History' })).toHaveCount(0); // LB10
 
   await trainer.goto(`/admin/followup/${generationId}`);
   const card = trainer.getByRole('region', { name: 'Class A' }).getByRole('listitem').first();
@@ -403,9 +401,6 @@ test('3c. labels: created, put on, filtered on the board, deleted everywhere', a
   await add.click();
   await choice.click();
   await expect(onCard).toContainText('FUP Late');
-  const history = trainer.getByRole('list', { name: 'History' });
-  await expect(history).toContainText('Label added: FUP Late');
-  await expect(history).toContainText('Label removed: FUP Late');
 
   await trainer.goto(`/admin/followup/${generationId}`);
   const card = trainer.getByRole('region', { name: 'Class A' }).getByRole('listitem').first();
@@ -452,15 +447,13 @@ test('4. a manager assigns the tutor and moves the card; each opening asks once'
   await dialog.getByLabel('Tutor').selectOption({ label: TRAINER.name });
   await dialog.getByRole('button', { name: 'Save tutor' }).click();
   await expect(dialog).toHaveCount(0);
-  const history = manager.getByRole('list', { name: 'History' });
-  await expect(history).toContainText(`Tutor changed from no tutor to ${TRAINER.name}`);
+  await expect(manager.locator('dl:visible', { hasText: 'Tutor' })).toContainText(TRAINER.name);
 
   await manager.getByRole('button', { name: 'Move out' }).click();
   const confirm = manager.getByRole('alertdialog');
   await confirm.getByRole('button', { name: 'Move out' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(manager.getByRole('button', { name: 'Move back' })).toBeVisible();
-  await expect(history).toContainText('Moved out');
 
   // One opening is one audit entry: the changes above never ask for the card again.
   const cardId = cardUrl.split('/').at(-1);
