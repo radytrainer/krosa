@@ -21,10 +21,8 @@ import { requestMeta } from '../common/request-meta.js';
 import { Throttle, type ThrottleOptions } from '../common/throttle.js';
 import {
   AssignFollowupTutorDto,
-  CreateFollowupCardDto,
   FollowupSearchQueryDto,
   MoveFollowupCardDto,
-  UpdateFollowupCardDto,
 } from './followup-cards.dto.js';
 import { FollowupCardsService } from './followup-cards.service.js';
 import { FollowupCommentsService } from './followup-comments.service.js';
@@ -36,12 +34,22 @@ const COMMENT_LIMIT: ThrottleOptions = {
   perUser: { limit: 30, windowSeconds: 60 },
 };
 
-/** `body: unknown`, not a DTO: only followup-doc.ts reads the document, which may be deeply nested. */
-const COMMENT_BODY: ApiBodyOptions = {
+/** Adding a card and changing a reason: each earlier reason is kept for good. */
+const REASON_LIMIT: ThrottleOptions = {
+  bucket: 'followup-reasons',
+  perUser: { limit: 30, windowSeconds: 60 },
+};
+
+/** `body: unknown`, not a DTO: only followup-doc.ts reads a document, which may be deeply nested. */
+const DOC_SCHEMA = { type: 'object', description: 'FollowupDoc of @ssrs/shared' };
+const DOC_BODY: ApiBodyOptions = {
+  schema: { type: 'object', required: ['doc'], properties: { doc: DOC_SCHEMA } },
+};
+const CARD_BODY: ApiBodyOptions = {
   schema: {
     type: 'object',
-    required: ['doc'],
-    properties: { doc: { type: 'object', description: 'FollowupDoc of @ssrs/shared' } },
+    required: ['studentId', 'doc'],
+    properties: { studentId: { type: 'string', format: 'uuid' }, doc: DOC_SCHEMA },
   },
 };
 
@@ -78,8 +86,10 @@ export class FollowupCardsController {
 
   @Post('cards')
   @RequirePermission('followup.create')
-  create(@Body() dto: CreateFollowupCardDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
-    return this.cards.create(dto, user, requestMeta(req));
+  @Throttle(REASON_LIMIT)
+  @ApiBody(CARD_BODY)
+  create(@Body() body: unknown, @CurrentUser() user: AuthUser, @Req() req: Request) {
+    return this.cards.create(body, user, requestMeta(req));
   }
 
   @Get('cards/:id')
@@ -89,13 +99,15 @@ export class FollowupCardsController {
 
   @Patch('cards/:id')
   @RequirePermission('followup.edit')
+  @Throttle(REASON_LIMIT)
+  @ApiBody(DOC_BODY)
   update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateFollowupCardDto,
+    @Body() body: unknown,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ) {
-    return this.cards.updateReason(id, dto.reason, user, requestMeta(req));
+    return this.cards.updateReason(id, body, user, requestMeta(req));
   }
 
   @Post('cards/:id/move')
@@ -144,7 +156,7 @@ export class FollowupCardsController {
   @Post('cards/:id/comments')
   @RequirePermission('followup.comment')
   @Throttle(COMMENT_LIMIT)
-  @ApiBody(COMMENT_BODY)
+  @ApiBody(DOC_BODY)
   addComment(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
@@ -157,7 +169,7 @@ export class FollowupCardsController {
   @Patch('comments/:id')
   @RequirePermission('followup.comment')
   @Throttle(COMMENT_LIMIT)
-  @ApiBody(COMMENT_BODY)
+  @ApiBody(DOC_BODY)
   editComment(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,

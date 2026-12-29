@@ -1,4 +1,10 @@
-import type { FollowupBoard, FollowupCard, FollowupComment } from '@ssrs/shared';
+import type {
+  FollowupBoard,
+  FollowupCard,
+  FollowupComment,
+  FollowupDoc,
+  FollowupMark,
+} from '@ssrs/shared';
 import { createOwnerTestClient } from '@ssrs/database/testing';
 import request, { type Response } from 'supertest';
 import { AuditService } from '../src/audit/audit.service.js';
@@ -6,7 +12,13 @@ import { generateApiKey, hashApiKey } from '../src/integration/integration-key.j
 import { createHarness, type Api, type Harness } from './qa/support.js';
 import { textDoc } from './support/comment-doc.js';
 import { installQueryCounter } from './support/query-counter.js';
-import { api, insertSession, seedUser, type SeedUserOptions } from './support/test-app.js';
+import {
+  api,
+  insertSession,
+  seedUser,
+  WEB_ORIGIN,
+  type SeedUserOptions,
+} from './support/test-app.js';
 
 /**
  * Follow-up boards, cards and comments (docs/plan-student-followup.md, decisions.md SF1–SF14).
@@ -20,6 +32,15 @@ const COMMENT = 'Zq-comment-91bd';
 const ZERO = '00000000-0000-4000-8000-000000000000';
 const KEY = generateApiKey();
 
+/** One paragraph with one mark. */
+const formatted = (text: string, mark: FollowupMark): FollowupDoc => ({
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text, marks: [mark] }] }],
+});
+const emptyParagraphs = (n: number): FollowupDoc => ({
+  type: 'doc',
+  content: Array.from({ length: n }, () => ({ type: 'paragraph' as const })),
+});
 const codeOf = (res: Response) => [
   res.status,
   (res.body as { error?: { code: string } }).error?.code,
@@ -52,7 +73,8 @@ describe('Follow-up boards (integration)', () => {
     return { id: user.id, as: api(await insertSession(h.ctx, user.id)) };
   };
   const add = async (studentId = ids[0]!, as = manager) =>
-    (await as.post(`${URL}/cards`, { studentId, reason: REASON }).expect(201)).body as FollowupCard;
+    (await as.post(`${URL}/cards`, { studentId, doc: textDoc(REASON) }).expect(201))
+      .body as FollowupCard;
   const board = async (as = manager) =>
     (await as.get(`${URL}/boards/${h.generationId}`).expect(200)).body as FollowupBoard;
   const find = (q: string) => trainer.get(`${URL}/students?q=${encodeURIComponent(q)}`);
@@ -75,7 +97,7 @@ describe('Follow-up boards (integration)', () => {
     const card = await add(studentId);
     const c = await comment(card.id, manager);
     await manager.patch(`${URL}/comments/${c.id}`, { doc: textDoc('changed') }).expect(200);
-    await manager.patch(`${URL}/cards/${card.id}`, { reason: 'changed' }).expect(200);
+    await manager.patch(`${URL}/cards/${card.id}`, { doc: textDoc('changed') }).expect(200);
     const paths = [
       `cards/${card.id}`,
       `cards/${card.id}/comments`,
@@ -150,7 +172,7 @@ describe('Follow-up boards (integration)', () => {
     });
 
     it('keeps one card per student: 409 with its id, also for two at once', async () => {
-      const body = { studentId: ids[0], reason: REASON };
+      const body = { studentId: ids[0], doc: textDoc(REASON) };
       const both = await Promise.all([
         manager.post(`${URL}/cards`, body),
         trainer.post(`${URL}/cards`, body),
@@ -171,7 +193,7 @@ describe('Follow-up boards (integration)', () => {
             data: { studentId: ids[0]!, reason: REASON, createdBy: trainerId },
           });
           const waiting = manager
-            .post(`${URL}/cards`, { studentId: ids[0], reason: REASON })
+            .post(`${URL}/cards`, { studentId: ids[0], doc: textDoc(REASON) })
             .then((r) => r);
           await new Promise((r) => setTimeout(r, 700));
           return { createdId: other.id, pending: { waiting } };
@@ -185,7 +207,7 @@ describe('Follow-up boards (integration)', () => {
     });
 
     it('gives up after 5 seconds when a sync holds the student: 409 STUDENT_BUSY, no card', async () => {
-      const body = { studentId: ids[0], reason: REASON };
+      const body = { studentId: ids[0], doc: textDoc(REASON) };
       await h.ctx.prisma.$transaction(
         async (tx) => {
           await tx.$queryRaw`SELECT id FROM students WHERE id = ${ids[0]}::uuid FOR UPDATE`;
@@ -208,29 +230,145 @@ describe('Follow-up boards (integration)', () => {
           studyStatusReason: 'Invented',
         },
       });
-      const refused = await manager.post(`${URL}/cards`, { studentId: ids[1], reason: 'x' });
+      const refused = await manager.post(`${URL}/cards`, { studentId: ids[1], doc: textDoc('x') });
       expect(codeOf(refused)).toEqual([422, 'STUDENT_NOT_ACTIVE']);
       await comment(card.id, trainer);
       expect((await board()).cards[0]!.student.studyStatus).toBe('WITHDRAWN');
-      const missing = await manager.post(`${URL}/cards`, { studentId: ZERO, reason: 'x' });
+      const missing = await manager.post(`${URL}/cards`, { studentId: ZERO, doc: textDoc('x') });
       expect(codeOf(missing)).toEqual([404, 'NOT_FOUND']);
     });
 
     it('checks the reason in characters: 1000 emoji fit, 1001 do not, blank and NUL refused', async () => {
       const { id } = await add();
-      const patch = (reason: unknown) => manager.patch(`${URL}/cards/${id}`, { reason });
+      const patch = (reason: string) =>
+        manager.patch(`${URL}/cards/${id}`, { doc: textDoc(reason) });
       expect((await patch(`  ${'😀'.repeat(1000)}  `)).status).toBe(200);
       // U+FE0F counts for PostgreSQL, so it counts here.
-      for (const bad of ['😀'.repeat(1001), '❤️'.repeat(501), '', ' \n ', 'a\u0000b', 5, null]) {
+      for (const bad of ['😀'.repeat(1001), '❤️'.repeat(501), '', ' \n ', 'a\u0000b']) {
         expect(codeOf(await patch(bad))).toEqual([400, 'VALIDATION_FAILED']);
       }
-      expect((await patch('half \ud83d emoji')).status).toBe(200);
+      expect(codeOf(await patch('half \ud83d emoji'))).toEqual([422, 'COMMENT_FORMAT_NOT_ALLOWED']);
+    });
+
+    it('keeps the format of a reason on the card, the board and in the history', async () => {
+      const first = formatted('one', { type: 'bold' });
+      const added = await trainer
+        .post(`${URL}/cards`, { studentId: ids[0], doc: first })
+        .expect(201);
+      const { id } = added.body as FollowupCard;
+      expect(added.body).toMatchObject({ reason: 'one', reasonDoc: first });
+      const patch = (doc: FollowupDoc) => trainer.patch(`${URL}/cards/${id}`, { doc }).expect(200);
+      await patch(first);
+      expect(await events(id)).toHaveLength(1);
+
+      // The same text in another format is a change.
+      const second = formatted('one', { type: 'textColor', attrs: { color: 'red' } });
+      expect((await patch(second)).body).toMatchObject({ reason: 'one', reasonDoc: second });
+      await patch(textDoc('two'));
+      expect((await board()).cards[0]).toMatchObject({ reason: 'two', reasonDoc: textDoc('two') });
+      expect(await events(id)).toMatchObject([
+        { type: 'REASON_CHANGED', oldReason: 'one', oldReasonDoc: second },
+        { type: 'REASON_CHANGED', oldReason: 'one', oldReasonDoc: first },
+        { type: 'ADDED', oldReason: null, oldReasonDoc: null },
+      ]);
+    });
+
+    it('a reason of before is plain text without a document, also in the history', async () => {
+      const old = 'plain *text* # of before';
+      const { id } = await h.ctx.prisma.followupCard.create({
+        data: { studentId: ids[0]!, reason: old, createdBy: trainerId },
+      });
+      const card = (await manager.get(`${URL}/cards/${id}`).expect(200)).body as FollowupCard;
+      expect(card).toMatchObject({ reason: old, reasonDoc: null });
+      expect((await board()).cards[0]).toMatchObject({ reason: old, reasonDoc: null });
+
+      // An older version of the API changed the text and left the document: the text counts.
+      await h.ctx.prisma.followupCard.updateMany({
+        data: { richReason: { type: 'doc', content: [] } },
+      });
+      expect((await board()).cards[0]).toMatchObject({ reason: old, reasonDoc: null });
+      await manager.patch(`${URL}/cards/${id}`, { doc: textDoc('new') }).expect(200);
+      expect((await events(id))[0]).toMatchObject({ oldReason: old, oldReasonDoc: null });
+    });
+
+    it('refuses a format, link, size or key that is not allowed, on adding and editing', async () => {
+      const { id } = await add();
+      const before = await h.ctx.prisma.followupCard.findMany();
+      const long = { type: 'link' as const, attrs: { href: `https://x.org/${'a'.repeat(1900)}` } };
+      const heavy: FollowupDoc = {
+        type: 'doc',
+        content: Array.from({ length: 16 }, () => formatted('a', long).content[0]!),
+      };
+      for (const [body, status, code] of [
+        [{}, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [{ doc: 'text' }, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [{ doc: { type: 'doc', content: [{ type: 'image' }] } }, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [
+          { doc: formatted('x', { type: 'link', attrs: { href: 'javascript:alert(1)' } }) },
+          422,
+          'COMMENT_FORMAT_NOT_ALLOWED',
+        ],
+        [{ doc: emptyParagraphs(1001) }, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [{ doc: heavy }, 422, 'COMMENT_FORMAT_NOT_ALLOWED'],
+        [{ doc: emptyParagraphs(1000) }, 400, 'VALIDATION_FAILED'],
+        [{ reason: 'x' }, 400, 'VALIDATION_FAILED'],
+        [{ doc: textDoc('x'), reason: 'x' }, 400, 'VALIDATION_FAILED'],
+      ] as const) {
+        const added = await manager.post(`${URL}/cards`, { studentId: ids[1], ...body });
+        const edited = await manager.patch(`${URL}/cards/${id}`, body);
+        expect([codeOf(added), codeOf(edited)]).toEqual([
+          [status, code],
+          [status, code],
+        ]);
+      }
+      for (const studentId of [undefined, 5, 'nope', [ids[1]]]) {
+        const res = await manager.post(`${URL}/cards`, { studentId, doc: textDoc('x') });
+        expect(codeOf(res)).toEqual([400, 'VALIDATION_FAILED']);
+      }
+      expect(await h.ctx.prisma.followupCard.findMany()).toEqual(before);
+    });
+
+    it('refuses a deeply nested reason with 422, not 500', async () => {
+      const { id } = await add();
+      const user = await h.ctx.prisma.user.findUniqueOrThrow({ where: { id: trainerId } });
+      const session = await insertSession(h.ctx, user.id);
+      const deep = `${'['.repeat(45_000)}${']'.repeat(45_000)}`;
+      const send = (req: request.Test, start: string) =>
+        req
+          .set('Origin', WEB_ORIGIN)
+          .set('X-CSRF-Token', session.csrf)
+          .set('Content-Type', 'application/json')
+          .send(`{${start}"doc":{"type":"doc","content":${deep}}}`);
+      for (const res of [
+        await send(session.agent.patch(`${URL}/cards/${id}`), ''),
+        await send(session.agent.post(`${URL}/cards`), `"studentId":"${ids[1]}",`),
+      ]) {
+        expect(codeOf(res)).toEqual([422, 'COMMENT_FORMAT_NOT_ALLOWED']);
+      }
+    });
+
+    it('the database holds an object only, and an earlier format only for a changed reason', async () => {
+      const { id } = await add();
+      const { prisma } = h.ctx;
+      await expect(
+        prisma.followupCard.update({ where: { id }, data: { richReason: ['x'] } }),
+      ).rejects.toThrow('followup_cards_rich_reason_check');
+      const event = { cardId: id, actorId: trainerId };
+      const doc = { type: 'doc', content: [] };
+      await expect(
+        prisma.followupCardEvent.create({
+          data: { ...event, type: 'MOVED_OUT', oldRichReason: doc },
+        }),
+      ).rejects.toThrow('followup_card_events_old_rich_reason_check');
+      await prisma.followupCardEvent.create({
+        data: { ...event, type: 'REASON_CHANGED', oldReason: 'x', oldRichReason: doc },
+      });
     });
 
     it('moves, edits and assigns with history and audit; the same value again writes nothing', async () => {
       const { id } = await add();
       const steps = [
-        () => manager.patch(`${URL}/cards/${id}`, { reason: 'Second text' }),
+        () => manager.patch(`${URL}/cards/${id}`, { doc: textDoc('Second text') }),
         () => manager.put(`${URL}/cards/${id}/tutor`, { tutorId: trainerId }),
         () => manager.post(`${URL}/cards/${id}/move`, { to: 'MOVED_OUT' }),
       ];
@@ -298,8 +436,8 @@ describe('Follow-up boards (integration)', () => {
       const { id: commentId } = await comment(id, manager);
       const count = (await audits()).length;
       const changes = [
-        () => manager.post(`${URL}/cards`, { studentId: ids[1], reason: 'x' }),
-        () => manager.patch(`${URL}/cards/${id}`, { reason: 'x' }),
+        () => manager.post(`${URL}/cards`, { studentId: ids[1], doc: textDoc('x') }),
+        () => manager.patch(`${URL}/cards/${id}`, { doc: textDoc('x') }),
         () => manager.post(`${URL}/cards/${id}/move`, { to: 'MOVED_OUT' }),
         () => manager.put(`${URL}/cards/${id}/tutor`, { tutorId: null }),
         () => manager.post(`${URL}/cards/${id}/comments`, { doc: textDoc('x') }),
@@ -337,7 +475,7 @@ describe('Follow-up boards (integration)', () => {
         async (tx) => {
           await tx.$queryRaw`SELECT ssrs_delete_student(${student.id}::uuid, ${trainerId}::uuid, NULL, NULL, NULL)`;
           pending = manager
-            .post(`${URL}/cards`, { studentId: student.id, reason: REASON })
+            .post(`${URL}/cards`, { studentId: student.id, doc: textDoc(REASON) })
             .then((r) => r);
           await new Promise((r) => setTimeout(r, 500));
         },
@@ -569,7 +707,7 @@ describe('Follow-up boards (integration)', () => {
       const { cardId } = await readable();
       const card = `${URL}/cards/${cardId}`;
       const same = [
-        () => manager.patch(card, { reason: 'changed' }),
+        () => manager.patch(card, { doc: textDoc('changed') }),
         () => manager.post(`${card}/move`, { to: 'OPEN' }),
         () => manager.put(`${card}/tutor`, { tutorId: null }),
       ];

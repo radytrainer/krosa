@@ -323,7 +323,7 @@ describe('Generation lifecycle (integration)', () => {
         .expect(403);
 
       const card = await a
-        .post(`${V1}/followup/cards`, { studentId, reason: 'Invented reason' })
+        .post(`${V1}/followup/cards`, { studentId, doc: textDoc('Invented reason') })
         .expect(201);
       await a
         .post(`${V1}/followup/cards/${card.body.id}/comments`, { doc: textDoc('x') })
@@ -438,7 +438,9 @@ describe('Generation lifecycle (integration)', () => {
 
     it('refuses a student with a follow-up card, saying no more than that', async () => {
       const a = await admin();
-      await a.post(`${V1}/followup/cards`, { studentId, reason: 'Invented reason' }).expect(201);
+      await a
+        .post(`${V1}/followup/cards`, { studentId, doc: textDoc('Invented reason') })
+        .expect(201);
       const check = await a.get(`${V1}/students/${studentId}/deletion-check`).expect(200);
       expect(check.body).toMatchObject({ allowed: false, reason: 'HAS_FOLLOWUP_CARD' });
       const res = await a

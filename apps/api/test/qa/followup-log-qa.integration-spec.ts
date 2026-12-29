@@ -66,11 +66,12 @@ describe('QA follow-up: the API log', () => {
     ).map((s) => s.id);
     lines.length = 0;
 
-    const card = (await t.post(`${URL}/cards`, { studentId: s1, reason: REASON }).expect(201)).body;
+    const card = (await t.post(`${URL}/cards`, { studentId: s1, doc: textDoc(REASON) }).expect(201))
+      .body;
     const comments = `${URL}/cards/${card.id}/comments`;
     const c = (await t.post(comments, { doc: textDoc(COMMENT) }).expect(201)).body;
     await t.patch(`${URL}/comments/${c.id}`, { doc: textDoc(`${COMMENT} edited`) }).expect(200);
-    await t.patch(`${URL}/cards/${card.id}`, { reason: `${REASON} edited` }).expect(200);
+    await t.patch(`${URL}/cards/${card.id}`, { doc: textDoc(`${REASON} edited`) }).expect(200);
     await t.get(`${URL}/cards/${card.id}`).expect(200);
     await t.get(comments).expect(200);
     await t.get(`${URL}/students?q=${COMMENT}`).expect(200);
@@ -82,9 +83,9 @@ describe('QA follow-up: the API log', () => {
     await t.get(`${URL}/labels`).expect(200);
     await t.delete(`${URL}/labels/${labelId}?cards=1`).expect(204);
     // Refused: too long, a node that is not allowed, a second card.
-    await t.patch(`${URL}/cards/${card.id}`, { reason: REASON.repeat(100) }).expect(400);
+    await t.patch(`${URL}/cards/${card.id}`, { doc: textDoc(REASON.repeat(100)) }).expect(400);
     await t.post(comments, { doc: { type: COMMENT, content: [] } }).expect(422);
-    await t.post(`${URL}/cards`, { studentId: s1, reason: REASON }).expect(409);
+    await t.post(`${URL}/cards`, { studentId: s1, doc: textDoc(REASON) }).expect(409);
     // A body that is not JSON: the parser's own message quotes it.
     const broken = await session.agent
       .post(comments)
@@ -106,8 +107,8 @@ describe('QA follow-up: the API log', () => {
       for (const res of [
         await t.post(comments, { doc: textDoc(`${COMMENT} DBFAIL`) }),
         await t.patch(`${URL}/comments/${c.id}`, { doc: textDoc(`${COMMENT} DBFAIL`) }),
-        await t.post(`${URL}/cards`, { studentId: s2, reason: `${REASON} DBFAIL` }),
-        await t.patch(`${URL}/cards/${card.id}`, { reason: `${REASON} DBFAIL` }),
+        await t.post(`${URL}/cards`, { studentId: s2, doc: textDoc(`${REASON} DBFAIL`) }),
+        await t.patch(`${URL}/cards/${card.id}`, { doc: textDoc(`${REASON} DBFAIL`) }),
       ]) {
         expect(codeOf(res)).toEqual([500, 'INTERNAL_ERROR']);
         expect(res.text).not.toContain('Zq-');

@@ -6,6 +6,7 @@ import {
 } from '@ssrs/sheets/testing';
 import { lockReplacementCandidates, runSourceSync } from '@ssrs/sync';
 import { confirmAllTabs } from '@ssrs/sync/testing';
+import { textDoc } from './support/comment-doc.js';
 import {
   accountAdmin,
   api,
@@ -900,7 +901,7 @@ describe('Changing the sheet of a term (integration)', () => {
   });
 
   const addCard = (studentId: string) =>
-    admin.post(`${V1}/followup/cards`, { studentId, reason: 'Invented reason' }).expect(201);
+    admin.post(`${V1}/followup/cards`, { studentId, doc: textDoc('Invented reason') }).expect(201);
   async function replace(sheet: ReturnType<typeof sheetB>, beforeSync?: () => Promise<unknown>) {
     reader.set(SHEET_B, sheet);
     const source = (await change(SHEET_B).expect(201)).body as { id: string };

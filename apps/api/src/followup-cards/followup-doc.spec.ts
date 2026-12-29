@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
-import { FOLLOWUP_DOC_LIMITS, type FollowupDoc } from '@ssrs/shared';
-import { followupPlainText, parseCommentBody, parseFollowupDoc } from './followup-doc.js';
+import { FOLLOWUP_DOC_LIMITS, FOLLOWUP_REASON_DOC_LIMITS, type FollowupDoc } from '@ssrs/shared';
+import { docOf, followupPlainText, parseFollowupDoc } from './followup-doc.js';
 
 const text = (value: string, marks?: unknown[]) => ({
   type: 'text',
@@ -33,6 +33,7 @@ const refusal = (input: unknown): { code: string } | null => {
 };
 const codeOf = (input: unknown) => refusal(input)?.code ?? null;
 const plain = (input: unknown) => followupPlainText(parseFollowupDoc(input));
+const parseReason = (input: unknown) => parseFollowupDoc(input, FOLLOWUP_REASON_DOC_LIMITS);
 const REFUSED = 'COMMENT_FORMAT_NOT_ALLOWED';
 
 /** Every node and mark of the contract. */
@@ -218,11 +219,22 @@ describe('parseFollowupDoc', () => {
     expect(codeOf(doc(p(text('ក'.repeat(room / 3 + 1)))))).toBe(REFUSED);
   });
 
+  it('takes smaller limits for a reason', () => {
+    const { nodes, bytes } = FOLLOWUP_REASON_DOC_LIMITS;
+    const texts = (n: number) => doc(p(...Array.from({ length: n }, () => text('a'))));
+    expect(parseReason(texts(nodes - 1))).toEqual(texts(nodes - 1));
+    expect(() => parseReason(texts(nodes))).toThrow('Only headings');
+    expect(codeOf(texts(nodes))).toBeNull();
+    const large = doc(p(text('a'.repeat(bytes))));
+    expect(() => parseReason(large)).toThrow('Only headings');
+    expect(codeOf(large)).toBeNull();
+  });
+
   it('takes a body with the document only', () => {
     const input = doc(p(text('x')));
-    expect(parseCommentBody({ doc: input })).toEqual(input);
-    for (const body of [{}, { body: 'x' }, { doc: input, body: 'x' }, { doc: null }, undefined]) {
-      expect(() => parseCommentBody(body)).toThrow('Only headings');
+    expect(docOf({ doc: input })).toBe(input);
+    for (const body of [{}, { body: 'x' }, { doc: input, body: 'x' }, [], null, undefined]) {
+      expect(() => docOf(body)).toThrow('Only headings');
     }
   });
 });

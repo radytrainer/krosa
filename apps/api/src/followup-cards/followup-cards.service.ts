@@ -1,6 +1,14 @@
-import { ConflictException, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import type { FollowupCard as CardRow, Prisma } from '@ssrs/database';
 import {
+  FOLLOWUP_REASON_DOC_LIMITS,
+  FOLLOWUP_REASON_MAX,
   generationStatus,
   type FollowupBoard,
   type FollowupBoardItem,
@@ -10,6 +18,7 @@ import {
   type FollowupTutor,
 } from '@ssrs/shared';
 import { latestStudentTerms } from '@ssrs/sync';
+import { isUUID } from 'class-validator';
 import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -22,6 +31,7 @@ import {
 import { isLockTimeout, isUniqueViolation } from '../common/prisma-errors.js';
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
+import { storedDoc, toRichText } from './followup-rich-text.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 import {
   CARD_LABELS,
@@ -50,6 +60,23 @@ const cardExists = (cardId: string | undefined) =>
     message: 'This student already has a follow-up card.',
     cardId,
   });
+
+/**
+ * The body of a new card or a new reason: the document, and only the other `keys`. An unknown key is
+ * a validation error as on every route; a missing document is refused as a format.
+ */
+function toReason(body: unknown, keys: readonly string[] = []) {
+  const given: { doc?: unknown } = typeof body === 'object' && body !== null ? body : {};
+  if (Object.keys(given).some((key) => key !== 'doc' && !keys.includes(key))) {
+    throw new BadRequestException(['the body has a property that should not exist']);
+  }
+  const reason = toRichText(given.doc, {
+    name: 'reason',
+    max: FOLLOWUP_REASON_MAX,
+    limits: FOLLOWUP_REASON_DOC_LIMITS,
+  });
+  return { reason: reason.text, richReason: reason.doc };
+}
 
 const GENERATION_SELECT = {
   id: true,
@@ -165,6 +192,7 @@ export class FollowupCardsService {
             student: toStudent(s, latest.get(s.id)),
             status: card.status,
             reason: card.reason,
+            reasonDoc: storedDoc(card.richReason, card.reason),
             tutor: card.tutor && toTutor(card.tutor),
             comments: comments?._count ?? 0,
             lastActivityAt: (comments?._max.createdAt ?? card.createdAt).toISOString(),
@@ -210,6 +238,7 @@ export class FollowupCardsService {
       student: toStudent(row.student, latest.get(row.studentId)),
       status: row.status,
       reason: row.reason,
+      reasonDoc: storedDoc(row.richReason, row.reason),
       tutor: row.tutor && toTutor(row.tutor),
       createdBy: toPerson(row.creator),
       createdAt: row.createdAt.toISOString(),
@@ -248,6 +277,7 @@ export class FollowupCardsService {
         type: e.type,
         actor: toPerson(e.actor),
         oldReason: e.oldReason,
+        oldReasonDoc: storedDoc(e.oldRichReason, e.oldReason),
         oldTutor: e.oldTutor && toPerson(e.oldTutor),
         newTutor: e.newTutor && toPerson(e.newTutor),
         file: e.attachment && {
@@ -272,12 +302,12 @@ export class FollowupCardsService {
     return users.map(toTutor).toSorted((a, b) => a.name.localeCompare(b.name));
   }
 
-  async create(
-    input: { studentId: string; reason: string },
-    actor: AuthUser,
-    meta: RequestMeta,
-  ): Promise<FollowupCard> {
-    const { studentId, reason } = input;
+  async create(body: unknown, actor: AuthUser, meta: RequestMeta): Promise<FollowupCard> {
+    const { studentId } = Object(body) as { studentId?: unknown };
+    if (typeof studentId !== 'string' || !isUUID(studentId)) {
+      throw new BadRequestException(['studentId must be a UUID']);
+    }
+    const reason = toReason(body, ['studentId']);
     let cardId: string;
     try {
       cardId = await this.prisma.client.$transaction(async (tx) => {
@@ -305,7 +335,7 @@ export class FollowupCardsService {
           });
         }
         const card = await tx.followupCard.create({
-          data: { studentId, reason, createdBy: actor.userId },
+          data: { studentId, ...reason, createdBy: actor.userId },
         });
         await this.recordChange(tx, { card, generationId }, actor, meta, {
           action: 'followup.card.created',
@@ -334,14 +364,20 @@ export class FollowupCardsService {
   // The three changes below answer with the card and its reason. A change writes its own audit entry;
   // without one the answer is only a read, so it is recorded as a view.
 
-  async updateReason(id: string, reason: string, actor: AuthUser, meta: RequestMeta) {
+  /** The same document again changes nothing; another format of the same text is a change. */
+  async updateReason(id: string, body: unknown, actor: AuthUser, meta: RequestMeta) {
+    const reason = toReason(body);
     const changed = await this.prisma.client.$transaction(async (tx) => {
       const locked = await this.lockCard(tx, id);
-      if (locked.card.reason === reason) return false;
-      await tx.followupCard.update({ where: { id }, data: { reason } });
+      if (isDeepStrictEqual(locked.card.richReason, reason.richReason)) return false;
+      await tx.followupCard.update({ where: { id }, data: reason });
       await this.recordChange(tx, locked, actor, meta, {
         action: 'followup.card.updated',
-        event: { type: 'REASON_CHANGED', oldReason: locked.card.reason },
+        event: {
+          type: 'REASON_CHANGED',
+          oldReason: locked.card.reason,
+          oldRichReason: locked.card.richReason ?? undefined,
+        },
       });
       return true;
     }, FOLLOWUP_TX);

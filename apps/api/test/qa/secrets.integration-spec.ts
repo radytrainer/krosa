@@ -79,7 +79,7 @@ describe('QA A-25: no hash or token in any response', () => {
     // A follow-up card with an edited comment, and a student sync job, for the follow-up routes.
     const followup = `${V1}/admin/followup`;
     const card = await h.admin
-      .post(`${followup}/cards`, { studentId: row.id, reason: 'Invented reason' })
+      .post(`${followup}/cards`, { studentId: row.id, doc: textDoc('Invented reason') })
       .expect(201);
     const comment = await h.admin
       .post(`${followup}/cards/${card.body.id}/comments`, { doc: textDoc('first') })

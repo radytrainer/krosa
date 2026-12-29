@@ -18,6 +18,7 @@ import {
 import type { FileStorage } from '@ssrs/storage';
 import sharp from 'sharp';
 import request, { type Response } from 'supertest';
+import { textDoc } from './support/comment-doc.js';
 import { AuditService } from '../src/audit/audit.service.js';
 import { FollowupUploadInterceptor } from '../src/followup-cards/followup-files.controller.js';
 import { FOLLOWUP_STORAGE } from '../src/followup-cards/followup-files.service.js';
@@ -177,7 +178,7 @@ describe('Follow-up files (integration)', () => {
     });
     ids = rows.map((r) => r.id);
     const card = await trainer.as
-      .post(`${URL}/cards`, { studentId: ids[0], reason: 'Invented reason' })
+      .post(`${URL}/cards`, { studentId: ids[0], doc: textDoc('Invented reason') })
       .expect(201);
     cardId = (card.body as FollowupCard).id;
   });
@@ -331,7 +332,7 @@ describe('Follow-up files (integration)', () => {
 
     it('marks the file failed when the storage fails, and never holds the card meanwhile', async () => {
       vi.spyOn(storage, 'put').mockImplementationOnce(async () => {
-        await manager.as.patch(`${URL}/cards/${cardId}`, { reason: 'changed' }).expect(200);
+        await manager.as.patch(`${URL}/cards/${cardId}`, { doc: textDoc('changed') }).expect(200);
         throw new Error('storage down');
       });
       expect(codeOf(await upload(trainer, 'kind=FILE', pdf()))).toEqual([

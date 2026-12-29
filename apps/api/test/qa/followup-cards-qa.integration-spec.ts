@@ -98,8 +98,9 @@ describe('QA follow-up cards', () => {
     coordinator = await staff(h, 'q-coordinator', 'COORDINATOR');
     s1 = await studentId(h, S1);
     s2 = await studentId(h, S2);
-    card = (await trainer.as.post(`${URL}/cards`, { studentId: s1, reason: REASON }).expect(201))
-      .body;
+    card = (
+      await trainer.as.post(`${URL}/cards`, { studentId: s1, doc: textDoc(REASON) }).expect(201)
+    ).body;
     comment = (await trainer.as.post(`${URL}/cards/${card.id}/comments`, { doc: textDoc(COMMENT) }))
       .body;
     expect(comment.id).toBeTruthy();
@@ -112,8 +113,8 @@ describe('QA follow-up cards', () => {
   /** Every live follow-up route with real ids and a valid body. */
   const everyRoute = () => {
     const bodies: Record<string, object> = {
-      'post /cards': { studentId: s2, reason: 'x' },
-      'patch /cards/:id': { reason: 'x' },
+      'post /cards': { studentId: s2, doc: textDoc('x') },
+      'patch /cards/:id': { doc: textDoc('x') },
       'post /cards/:id/move': { to: 'MOVED_OUT' },
       'put /cards/:id/tutor': { tutorId: trainer.id },
       'post /cards/:id/comments': { doc: textDoc('x') },
@@ -160,8 +161,15 @@ describe('QA follow-up cards', () => {
     }
     // No way round through the edit or create body.
     for (const extra of [{ status: 'MOVED_OUT' }, { tutorId: trainer.id }, { createdBy: s1 }]) {
-      const patch = await trainer.as.patch(`${URL}/cards/${card.id}`, { reason: 'y', ...extra });
-      const post = await trainer.as.post(`${URL}/cards`, { studentId: s2, reason: 'y', ...extra });
+      const patch = await trainer.as.patch(`${URL}/cards/${card.id}`, {
+        doc: textDoc('y'),
+        ...extra,
+      });
+      const post = await trainer.as.post(`${URL}/cards`, {
+        studentId: s2,
+        doc: textDoc('y'),
+        ...extra,
+      });
       expect([patch.status, post.status], JSON.stringify(extra)).toEqual([400, 400]);
     }
     expect(await state()).toBe(before);
@@ -443,7 +451,7 @@ describe('QA follow-up cards', () => {
     };
     const before = await read();
     const added = (
-      await other.as.post(`${URL}/cards`, { studentId: s2, reason: REASON }).expect(201)
+      await other.as.post(`${URL}/cards`, { studentId: s2, doc: textDoc(REASON) }).expect(201)
     ).body as FollowupCard;
     const extra = await other.as
       .post(`${URL}/labels`, { name: 'Zq-extra', color: 'red' })
@@ -477,7 +485,7 @@ describe('QA follow-up cards', () => {
     await trainer.as
       .patch(`${URL}/comments/${comment.id}`, { doc: textDoc(`${COMMENT} 2`) })
       .expect(200);
-    await trainer.as.patch(`${URL}/cards/${card.id}`, { reason: `${REASON} 2` }).expect(200);
+    await trainer.as.patch(`${URL}/cards/${card.id}`, { doc: textDoc(`${REASON} 2`) }).expect(200);
     await h.admin.put(`${URL}/cards/${card.id}/tutor`, { tutorId: trainer.id }).expect(200);
     await h.admin.post(`${URL}/cards/${card.id}/move`, { to: 'MOVED_OUT' }).expect(200);
     await trainer.as.get(`${URL}/cards/${card.id}`).expect(200);
@@ -536,9 +544,8 @@ describe('QA follow-up cards', () => {
       ['reason array', () => m.post(cards, { studentId: s2, reason: ['x'] })],
       ['reason object', () => m.patch(one, { reason: { a: 1 } })],
       ['reason null', () => m.patch(one, { reason: null })],
-      ['reason missing', () => m.patch(one, {})],
-      ['reason only spaces', () => m.patch(one, { reason: ' \n\t ' })],
-      ['student code for id', () => m.post(cards, { studentId: S2, reason: 'x' })],
+      ['reason only spaces', () => m.patch(one, { doc: textDoc(' \n\t ') })],
+      ['student code for id', () => m.post(cards, { studentId: S2, doc: textDoc('x') })],
       ['move lower case', () => m.post(`${one}/move`, { to: 'open' })],
       ['move missing', () => m.post(`${one}/move`, {})],
       ['tutor missing', () => m.put(`${one}/tutor`, {})],

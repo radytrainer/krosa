@@ -10,7 +10,9 @@ import {
   type FollowupMark,
 } from '@ssrs/shared';
 
-/** The message never quotes the comment. */
+export type FollowupDocLimits = Readonly<Record<keyof typeof FOLLOWUP_DOC_LIMITS, number>>;
+
+/** For a comment or a reason; the message never quotes it. */
 const refused = () =>
   new UnprocessableEntityException({
     code: 'COMMENT_FORMAT_NOT_ALLOWED',
@@ -49,15 +51,15 @@ const typeOf = (value: unknown): unknown =>
 const NOT_IN_HREF = /[\s\p{Cc}\p{Cf}\p{Cs}]/u;
 const ABSOLUTE = /^(?:https?:\/\/[^/\\]|mailto:[^/\\])/i;
 
-function checkHref(href: unknown): string {
-  if (typeof href !== 'string' || href.length > FOLLOWUP_DOC_LIMITS.href) throw refused();
+function checkHref(href: unknown, maxLength: number): string {
+  if (typeof href !== 'string' || href.length > maxLength) throw refused();
   if (NOT_IN_HREF.test(href) || !ABSOLUTE.test(href) || !URL.canParse(href)) throw refused();
   const protocol = new URL(href).protocol.slice(0, -1);
   if (!FOLLOWUP_LINK_PROTOCOLS.some((p) => p === protocol)) throw refused();
   return href;
 }
 
-function checkMark(value: unknown): FollowupMark {
+function checkMark(value: unknown, limits: FollowupDocLimits): FollowupMark {
   const type = typeOf(value);
   switch (type) {
     case 'bold':
@@ -75,7 +77,7 @@ function checkMark(value: unknown): FollowupMark {
     }
     case 'link': {
       const { href } = fields(fields(value, ['type', 'attrs'])['attrs'], ['href']);
-      return { type, attrs: { href: checkHref(href) } };
+      return { type, attrs: { href: checkHref(href, limits.href) } };
     }
     default:
       throw refused();
@@ -85,7 +87,7 @@ function checkMark(value: unknown): FollowupMark {
 /** PostgreSQL holds neither U+0000 nor half of a surrogate pair in JSON. */
 const NOT_IN_TEXT = /[\0\p{Cs}]/u;
 
-function checkInline(value: unknown, count: () => void): FollowupInline {
+function checkInline(value: unknown, limits: FollowupDocLimits, count: () => void): FollowupInline {
   count();
   if (typeOf(value) === 'hardBreak') {
     fields(value, ['type']);
@@ -97,7 +99,7 @@ function checkInline(value: unknown, count: () => void): FollowupInline {
   if (marks === undefined) return { type: 'text', text };
   const checked = list(marks).map((mark) => {
     count();
-    return checkMark(mark);
+    return checkMark(mark, limits);
   });
   if (new Set(checked.map((m) => m.type)).size !== checked.length) throw refused();
   return checked.length > 0 ? { type: 'text', text, marks: checked } : { type: 'text', text };
@@ -108,18 +110,21 @@ const HEADING_LEVELS = [1, 2, 3] as const;
 const MAX_START = 999_999_999;
 
 /**
- * The comment a client sent, checked against FollowupDoc and FOLLOWUP_DOC_LIMITS and built again
+ * The comment or reason a client sent, checked against FollowupDoc and the limits and built again
  * from the checked values, always with the keys in the same order. Anything else is refused (422
  * COMMENT_FORMAT_NOT_ALLOWED), never dropped.
  */
-export function parseFollowupDoc(input: unknown): FollowupDoc {
+export function parseFollowupDoc(
+  input: unknown,
+  limits: FollowupDocLimits = FOLLOWUP_DOC_LIMITS,
+): FollowupDoc {
   let nodes = 0;
   const count = () => {
-    if (++nodes > FOLLOWUP_DOC_LIMITS.nodes) throw refused();
+    if (++nodes > limits.nodes) throw refused();
   };
   const inline = (content: unknown): { content?: FollowupInline[] } => {
     if (content === undefined) return {};
-    const checked = list(content).map((node) => checkInline(node, count));
+    const checked = list(content).map((node) => checkInline(node, limits, count));
     return checked.length > 0 ? { content: checked } : {};
   };
 
@@ -150,7 +155,7 @@ export function parseFollowupDoc(input: unknown): FollowupDoc {
         const ordered = type === 'orderedList';
         const { attrs, content } = fields(block, ['type', 'content'], ordered ? ['attrs'] : []);
         const items = list(content);
-        if (items.length === 0 || depth >= FOLLOWUP_DOC_LIMITS.listDepth) throw refused();
+        if (items.length === 0 || depth >= limits.listDepth) throw refused();
         const checked: FollowupListItem[] = items.map((item) => {
           count();
           const { type: itemType, content: inside } = fields(item, ['type', 'content']);
@@ -174,18 +179,17 @@ export function parseFollowupDoc(input: unknown): FollowupDoc {
       }
     }
   }
-  if (Buffer.byteLength(JSON.stringify(doc)) > FOLLOWUP_DOC_LIMITS.bytes) throw refused();
+  if (Buffer.byteLength(JSON.stringify(doc)) > limits.bytes) throw refused();
   return doc;
 }
 
-/** The request body: `{ doc }` and nothing else. */
-export const parseCommentBody = (body: unknown): FollowupDoc =>
-  parseFollowupDoc(fields(body, ['doc'])['doc']);
+/** The document in a request body that is `{ doc }` and nothing else. */
+export const docOf = (body: unknown): unknown => fields(body, ['doc'])['doc'];
 
 const inlineText = (content: FollowupInline[] = []): string =>
   content.map((n) => (n.type === 'text' ? n.text : '\n')).join('');
 
-/** Recursion is safe here: a checked document is at most FOLLOWUP_DOC_LIMITS.listDepth deep. */
+/** Recursion is safe here: a checked document is at most `listDepth` lists deep. */
 function textLines(blocks: FollowupBlock[]): string[] {
   return blocks.flatMap((block) => {
     if (block.type === 'paragraph' || block.type === 'heading') {

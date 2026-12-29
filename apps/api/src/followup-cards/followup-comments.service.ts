@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
 import {
   FOLLOWUP_COMMENT_MAX,
+  FOLLOWUP_DOC_LIMITS,
   type FollowupComment,
   type FollowupCommentVersion,
-  type FollowupDoc,
 } from '@ssrs/shared';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -18,7 +18,8 @@ import {
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
 import { FOLLOWUP_TX, FollowupCardsService, type LockedCard } from './followup-cards.service.js';
-import { followupPlainText, parseCommentBody } from './followup-doc.js';
+import { docOf } from './followup-doc.js';
+import { storedDoc, toRichText } from './followup-rich-text.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 import { followupNotFound, PERSON_SELECT, toPerson } from './followup-view.js';
 
@@ -30,28 +31,23 @@ type CommentRow = Prisma.FollowupCommentGetPayload<{ include: typeof COMMENT_INC
 /** The earlier texts shown of one comment. Each may be large; older ones stay in the database. */
 const VERSIONS_SHOWN = 50;
 
-/** Only parseCommentBody's result is ever stored; null for a comment from before (Markdown). */
-const toDoc = (richBody: Prisma.JsonValue): FollowupDoc | null =>
-  richBody as unknown as FollowupDoc | null;
-
 const toComment = (c: CommentRow, viewer: AuthUser): FollowupComment => ({
   id: c.id,
   author: toPerson(c.author),
   body: c.body,
-  doc: toDoc(c.richBody),
+  doc: storedDoc(c.richBody, c.body),
   createdAt: c.createdAt.toISOString(),
   editedAt: c.editedAt?.toISOString() ?? null,
   isOwn: c.authorId === viewer.userId,
 });
 
-/** The checked document and its plain text, whose length counts like PostgreSQL's char_length. */
-function toStored(input: unknown): { body: string; richBody: Prisma.InputJsonObject } {
-  const doc = parseCommentBody(input);
-  const body = followupPlainText(doc);
-  if (body === '' || [...body].length > FOLLOWUP_COMMENT_MAX) {
-    throw new BadRequestException([`comment must be 1 to ${FOLLOWUP_COMMENT_MAX} characters`]);
-  }
-  return { body, richBody: doc as unknown as Prisma.InputJsonObject };
+function toStored(body: unknown): { body: string; richBody: Prisma.InputJsonObject } {
+  const { text, doc } = toRichText(docOf(body), {
+    name: 'comment',
+    max: FOLLOWUP_COMMENT_MAX,
+    limits: FOLLOWUP_DOC_LIMITS,
+  });
+  return { body: text, richBody: doc };
 }
 
 /**
@@ -111,7 +107,7 @@ export class FollowupCommentsService {
     return versions.map((v) => ({
       id: v.id,
       body: v.body,
-      doc: toDoc(v.richBody),
+      doc: storedDoc(v.richBody, v.body),
       replacedAt: v.replacedAt.toISOString(),
     }));
   }

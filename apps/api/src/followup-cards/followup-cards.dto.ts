@@ -4,19 +4,15 @@ import {
   FOLLOWUP_FILE_KINDS,
   FOLLOWUP_LABEL_COLORS,
   FOLLOWUP_LABEL_NAME_MAX,
-  FOLLOWUP_REASON_MAX,
   type AssignFollowupTutorBody,
-  type CreateFollowupCardBody,
   type CreateFollowupLabelBody,
   type FollowupCardStatus,
   type FollowupFileKind,
   type FollowupLabelColor,
   type MoveFollowupCardBody,
-  type UpdateFollowupCardBody,
 } from '@ssrs/shared';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsUUID, Matches, ValidateBy, ValidateIf } from 'class-validator';
-import { Trim } from '../common/validation.js';
 import { SearchStudentsQueryDto } from '../integration/integration.dto.js';
 
 /** Not blank, at most `max` characters counted like PostgreSQL's char_length (code points). */
@@ -32,19 +28,6 @@ const TextUpTo = (max: number) =>
 
 /** The integration search's `q`: trimmed, NFC, 2 to 100 characters. */
 export class FollowupSearchQueryDto extends PickType(SearchStudentsQueryDto, ['q'] as const) {}
-
-export class UpdateFollowupCardDto implements UpdateFollowupCardBody {
-  @ApiProperty({ minLength: 1, maxLength: FOLLOWUP_REASON_MAX, description: 'Plain text' })
-  @Trim()
-  @TextUpTo(FOLLOWUP_REASON_MAX)
-  reason!: string;
-}
-
-export class CreateFollowupCardDto extends UpdateFollowupCardDto implements CreateFollowupCardBody {
-  @ApiProperty()
-  @IsUUID()
-  studentId!: string;
-}
 
 export class MoveFollowupCardDto implements MoveFollowupCardBody {
   @ApiProperty({ enum: FOLLOWUP_CARD_STATUSES })
