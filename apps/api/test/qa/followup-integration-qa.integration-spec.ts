@@ -27,7 +27,7 @@ import {
 
 /**
  * QA acceptance: Follow-up integration, second design (no database change). Written from the
- * contract (docs/integration/follow-up-api.md A1–A8, B2 "When") and decisions.md FU2–FU14, not
+ * contract (docs/archive/follow-up-api.md A1–A8, B2 "When") and decisions.md FU2–FU14, not
  * from the builders' specs:
  *  - API key: header forms, rotation (a removed key 401s), sessions refused, feature off = 404
  *    everywhere and nothing written, bad configuration refused by name only;

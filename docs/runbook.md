@@ -435,56 +435,30 @@ decisions.md TR1–TR14.
   `winget install --id TheDocumentFoundation.LibreOffice -e`), set
   `SOFFICE_BIN=C:\Program Files\LibreOffice\program\soffice.exe` in `.env`, restart `pnpm dev`.
 
-## Follow-up API key
+## Integration API key
 
-The Student Follow-up system reads students with one shared API key (docs/integration/follow-up-api.md
-Part A, docs/security.md "Follow-up integration"). The server keeps only the key's SHA-256 hash, in
+SITS reads student records with one API key ([integration/sits-student-sync.md](integration/sits-student-sync.md),
+[security.md](security.md) §8b). The server keeps only the key's SHA-256 hash, in
 `INTEGRATION_API_KEY_HASHES` in `/etc/ssrs/app.env` (at most 2, comma-separated). Run the command as
 `ssrs`, from `/opt/ssrs/app`. It writes nothing anywhere.
 
 - **Create a key:** `pnpm --filter @ssrs/api integration:new-key`. It prints the key and its hash
   once. Put the hash in `INTEGRATION_API_KEY_HASHES`, then `sudo systemctl restart ssrs-api`. Store
-  the key in the password manager and give it to the Follow-up team only through a secure channel.
+  the key in the password manager and give it to the SITS team only through a secure channel.
 - **Rotate it:** create a new key and add its hash after the old one
-  (`INTEGRATION_API_KEY_HASHES=<old>,<new>`), restart `ssrs-api`, give the new key to the Follow-up
+  (`INTEGRATION_API_KEY_HASHES=<old>,<new>`), restart `ssrs-api`, give the new key to the SITS
   team. When they confirm they switched, remove the old hash and restart again.
 - **Revoke it** (the key leaked): remove its hash and restart `ssrs-api`. Calls with it get `401`
   at once. Then create a new key as above.
-- **The route with marks** (`GET /integration/students/{studentId}`) is off by default and answers
-  404 to a valid key. To turn it on: `INTEGRATION_STUDENT_RESULTS_ENABLED=true`, restart `ssrs-api`.
-- **Turn Part A off:** blank `INTEGRATION_API_KEY_HASHES` and restart `ssrs-api`; every
+- **Keep the route with marks off:** leave `INTEGRATION_STUDENT_RESULTS_ENABLED` unset. SITS does not need it.
+- **Turn the integration off:** blank `INTEGRATION_API_KEY_HASHES` and restart `ssrs-api`; every
   integration route answers 404.
 - Refused calls are audited (`integration.auth.failed`, `integration.rate_limited`); successful
   calls are only in the API log.
 
-## Follow-up posts (Part B): turn off, on, or resend
-
-When an admin releases a term, the worker posts each ACTIVE student who failed a subject to the
-Follow-up system (docs/integration/follow-up-api.md Part B, decisions.md FU11–FU14). Settings in
-`/etc/ssrs/app.env`: `FOLLOWUP_POSTS_ENABLED` (**off unless `true`**, FU15), `FOLLOWUP_BASE_URL` (https), `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`. Nothing
-is stored in the database; posts are jobs in Redis (queue `followup`).
-
-- **Turn off:** set `FOLLOWUP_POSTS_ENABLED=false` (or remove it), then
-  `sudo systemctl restart ssrs-api ssrs-worker`. Each logs one line, for example "Follow-up posts
-  are off: FOLLOWUP_POSTS_ENABLED is not true". Releases work as before and queue nothing.
-- **Queued posts stay.** Posts waiting or being retried when it is turned off are kept in Redis and
-  sent when it is turned on again (still-failing students only, with the scores of that moment).
-- **Turn on:** set `FOLLOWUP_POSTS_ENABLED=true` and the other three (https URL), then `sudo systemctl restart ssrs-api ssrs-worker`.
-  Releases made while it was off are not sent; resend them if needed (below).
-- **Resend a term** (it was released while Part B was off, a release could not be queued, or posts
-  failed): `pnpm --filter @ssrs/api followup:resend -- --generation GEN2027 --term 2`. It
-  refuses unless Part B is on and the term has released subjects, prints the target database host
-  and name, queues the term once and writes one audit entry (`followup.resend`) to that database.
-  Run it with the server's settings loaded, as for `admin:create`. The worker posts every currently
-  failing ACTIVE student with new keys; the Follow-up side decides what to do with repeats.
-- **Where to look:** the worker log (counts per release, one line per post, ids only); audit
-  actions `followup.release.not_queued` (a release could not be queued: resend it),
-  `followup.release.failed` (the worker could not work out the term's failing students, for
-  example the database was down: resend it) and `followup.post.failed` (a post that failed for
-  good: student ID, term, status code). Their token
-  is cached in Redis key `ssrs:v1:followup:token`; deleting the key forces a fresh sign-in.
-- **Wrong password on their side:** posts retry with backoff for about 4 hours, then fail with an
-  audit entry each. Fix the setting, restart, and resend the term.
+Two more switches belong to the old outside Follow-up system and stay off: `FOLLOWUP_POSTS_ENABLED` and
+its `FOLLOWUP_BASE_URL`, `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`
+([archive/follow-up-api.md](archive/follow-up-api.md)).
 
 ## Follow-up after a release (System cards)
 

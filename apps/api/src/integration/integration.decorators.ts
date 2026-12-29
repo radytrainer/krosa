@@ -3,7 +3,7 @@ import { SetMetadata } from '@nestjs/common';
 export const INTEGRATION = 'ssrs:integration';
 
 /**
- * A Follow-up integration route (docs/integration/follow-up-api.md). The request authenticates
+ * An integration route (docs/integration/sits-student-sync.md). The request authenticates
  * ONLY with `Authorization: Bearer <shared API key>`; cookies are never read, a website session is
  * refused, and the key is refused on every other route.
  */

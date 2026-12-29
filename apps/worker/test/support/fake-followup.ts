@@ -1,5 +1,5 @@
 /**
- * Fake Follow-up server for tests (docs/integration/follow-up-api.md B1–B3). node:http only,
+ * Fake Follow-up server for tests (docs/archive/follow-up-api.md B1–B3). node:http only,
  * on 127.0.0.1 and a random port. Fake credentials only.
  *
  *   const fu = await FakeFollowup.start({ username, password });

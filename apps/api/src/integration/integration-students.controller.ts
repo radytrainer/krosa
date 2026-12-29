@@ -23,7 +23,8 @@ import {
 } from './integration.dto.js';
 
 /**
- * Contract A3–A6 (docs/integration/follow-up-api.md). Shared API key only; every call is
+ * SITS uses the two sync routes (docs/integration/sits-student-sync.md); the other two are older
+ * (docs/archive/follow-up-api.md A3, A4). Shared API key only; every call is
  * rate-limited per key and logged (one line, no database row).
  */
 @ApiTags('integration')

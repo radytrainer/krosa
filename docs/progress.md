@@ -7,9 +7,18 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-12-29_
 
+## SITS integration guide and handover documents (2026-12-29)
+
+Documents only; code changed in comments only. New: [system-guide.md](system-guide.md) (how the system
+works, handover checklist), [README.md](README.md) (index), the SITS contract
+([integration/sits-student-sync.md](integration/sits-student-sync.md) and `.yaml`, decision FU16) and
+`AGENTS.md`. Finished documents moved to [archive/](archive/README.md). The guide's sample code was run
+against the API on `ssrs_test` with 405 invented students (3 pages), a wrong key and an unknown
+generation. Not verified: SITS itself, the beta server.
+
 ## Automatic add on release, Phase 4 (2026-12-29, built, not deployed)
 
-Decisions AR1–AR7. Branch `feature/followup-phase4`. Migration `20261229120000_followup_release_runs`
+Decisions AA1–AA7. Branch `feature/followup-phase4`. Migration `20261229120000_followup_release_runs`
 applied to `ssrs_test` and, with the owner's approval after a restore-tested backup, to the local
 `ssrs` (2026-12-29); `krosa_beta` waits for approval. Team mode:
 task-reviewer and security-reviewer PASS; their code findings were fixed and not reviewed again.
@@ -525,7 +534,7 @@ applied to the dev database. Not yet tried on a real Google Sheet.
 ## Re-review (2026-10-31)
 
 Full review of the docs against the code at commit `b222954` plus the uncommitted working tree. All
-findings: [doc-review.md](doc-review.md). `docs/existing-code-audit.md` does not exist, so the
+findings: [doc-review.md](archive/doc-review.md). `docs/existing-code-audit.md` does not exist, so the
 section is here.
 
 | Check                                       | Result                                                  |

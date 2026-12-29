@@ -27,6 +27,7 @@ differ, they win. Rows changed by a decision say so.
 | Category        | Where a subject sits on the transcript: IT Training, General Training or None (a deliberate blank)               |
 | Study status    | ACTIVE, WITHDRAWN or DROPPED_OUT, set by an admin; only ACTIVE students get a transcript                         |
 | Batch           | The generation's batch number, printed on the transcript next to the generation year                             |
+| SITS            | Another PNC system that copies student records from SSRS                                                         |
 | Follow-up card  | Staff notes about one student who needs help: reason, tutor, comments, history. Never shown to students          |
 
 ---
@@ -35,9 +36,9 @@ differ, they win. Rows changed by a decision say so.
 
 A web application with five roles: Admin (accounts only), Manager and Coordinator (all academic
 work), Trainer and Student (decisions.md RO1–RO12). Where this document says "admin" for academic
-work, read Manager or Coordinator; for accounts and passwords, read Admin. The Student Follow-up system reads
-students through a read-only integration API with an API key and receives failing students when a
-term is released (off by default; decisions.md FU1–FU15). Staff enter marks in Google Sheets;
+work, read Manager or Coordinator; for accounts and passwords, read Admin. Another PNC system, SITS,
+copies student records through a read-only API with an API key ([integration/sits-student-sync.md](integration/sits-student-sync.md),
+decisions.md FU16). Staff enter marks in Google Sheets;
 a background worker synchronizes them into PostgreSQL; students read their own results from a
 REST API backed by PostgreSQL (never from Google Sheets at request time).
 
@@ -192,7 +193,7 @@ export on the student and generation pages, and transcript settings.
 | FUP-05 | A Trainer can sync one student from the student's page, and views the academic pages without changing them (RO12).                                                                           |
 | FUP-06 | Students, the Admin and outside systems never learn that a card exists. Reading and changing a card is audited with IDs only.                                                                |
 | FUP-07 | A card can hold one photo and up to 20 files, opened only after a clean virus scan; Managers and Coordinators can delete them, for good (FL1–FL9).                                           |
-| FUP-08 | When a term is released, "System" adds every student with a failed subject to Follow-up, or comments on the card and moves it back (AR1–AR7).                                                |
+| FUP-08 | When a term is released, "System" adds every student with a failed subject to Follow-up, or comments on the card and moves it back (AA1–AA7).                                                |
 
 ### 2.10 Audit & monitoring (OBS)
 

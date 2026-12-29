@@ -1,10 +1,12 @@
 # Documentation review
 
+> **Archived 2026-12-29.** History only; see [README.md](README.md) for what to read instead.
+
 Reviewed: 2026-10-31. Baseline: commit `b222954` plus the uncommitted working tree (99 changed
 paths). The code on disk is the source of truth. Phase 1 only: no other file was changed.
 
 Phase 2 was approved with the recommendations in section 12 and applied on 2026-10-31. Decisions and
-follow-up tasks are in [delivery-plan-2027.md](delivery-plan-2027.md). Line numbers below refer to the
+follow-up tasks are in [delivery-plan-2027.md](../delivery-plan-2027.md). Line numbers below refer to the
 docs before Phase 2.
 
 ## 1. Scope and mapping

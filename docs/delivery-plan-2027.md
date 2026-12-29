@@ -108,7 +108,7 @@ Later on 2026-10-30, after the first connect attempt with the real workbook:
 ### Known deviations
 
 The code does not match these rules. `docs/decisions.md` does not exist, so they are recorded here.
-Security rules are in [security.md §13](security.md). Evidence: [doc-review.md](doc-review.md).
+Security rules are in [security.md §13](security.md). Evidence: [doc-review.md](archive/doc-review.md).
 
 | Rule                                                                 | What the code does                                                     | File                                                            | Decision (2026-10-31)                                |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------- |

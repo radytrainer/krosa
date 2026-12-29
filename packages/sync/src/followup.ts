@@ -9,7 +9,7 @@ import {
 } from '@ssrs/shared';
 
 /**
- * Follow-up Part B (docs/integration/follow-up-api.md): which ACTIVE students failed a released
+ * Follow-up Part B (docs/archive/follow-up-api.md): which ACTIVE students failed a released
  * subject of a term. Read only; the worker's `followup.release` job calls it after the release
  * committed. Same shared calculation as the results views (`computeCourseResult` on the PUBLISHED
  * scheme, `gradeFor` + `levelFor` on the generation's confirmed grade bands). Failed = COMPLETE

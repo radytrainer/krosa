@@ -19,26 +19,29 @@ release terms and manage students.
 | `packages/transcript` | Transcript Word template filling, PDF via LibreOffice, ZIP export                                    |
 | `packages/storage`    | Follow-up files: private S3 bucket, or a local folder for development                                |
 | `e2e`                 | Playwright end-to-end scenario                                                                       |
-| `docs`                | Requirements, design, decisions, operations; start at the table below                                |
+| `docs`                | Requirements, design, decisions, operations; start at `docs/README.md`                               |
 
 ## Docs
 
-| Doc                                                                       | For                                        |
-| ------------------------------------------------------------------------- | ------------------------------------------ |
-| [requirements.md](docs/requirements.md)                                   | What the system must do; glossary          |
-| [decisions.md](docs/decisions.md)                                         | Decisions since the delivery plan          |
-| [delivery-plan-2027.md](docs/delivery-plan-2027.md)                       | Decisions D1–D38, the term-workbook design |
-| [plan-group-chat-notifications.md](docs/plan-group-chat-notifications.md) | Telegram group notices (TG1–TG6)           |
-| [plan-transcript-export.md](docs/plan-transcript-export.md)               | Transcript export (TR1–TR14)               |
-| [plan-student-followup.md](docs/plan-student-followup.md)                 | Follow-up board, files, roles (SF1–SF14)   |
-| [google-sheets-template.md](docs/google-sheets-template.md)               | The sheet format and import rules          |
-| [database-design.md](docs/database-design.md)                             | Tables and constraints                     |
-| [api-specification.md](docs/api-specification.md)                         | Every route                                |
-| [deployment.md](docs/deployment.md)                                       | The beta server on AWS: how it works       |
-| [beta-checklist.md](docs/beta-checklist.md)                               | First install: AWS and server steps        |
-| [runbook.md](docs/runbook.md)                                             | Deploy, roll back, restore, rotate, logs   |
-| [backlog.md](docs/backlog.md)                                             | What is left to do                         |
-| [progress.md](docs/progress.md)                                           | What was built and verified, by date       |
+| Doc                                                                       | For                                                         |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [docs/README.md](docs/README.md)                                          | Index of all documents, decision codes, which document wins |
+| [system-guide.md](docs/system-guide.md)                                   | The system in 15 minutes: features → code, risks, handover  |
+| [sits-student-sync.md](docs/integration/sits-student-sync.md)             | Student sync for SITS: the contract (FU16)                  |
+| [requirements.md](docs/requirements.md)                                   | What the system must do; glossary                           |
+| [decisions.md](docs/decisions.md)                                         | Decisions since the delivery plan                           |
+| [delivery-plan-2027.md](docs/delivery-plan-2027.md)                       | Decisions D1–D38, the term-workbook design                  |
+| [plan-group-chat-notifications.md](docs/plan-group-chat-notifications.md) | Telegram group notices (TG1–TG6)                            |
+| [plan-transcript-export.md](docs/plan-transcript-export.md)               | Transcript export (TR1–TR14)                                |
+| [plan-student-followup.md](docs/plan-student-followup.md)                 | Follow-up board, files, roles (SF1–SF14)                    |
+| [google-sheets-template.md](docs/google-sheets-template.md)               | The sheet format and import rules                           |
+| [database-design.md](docs/database-design.md)                             | Tables and constraints                                      |
+| [api-specification.md](docs/api-specification.md)                         | Every route                                                 |
+| [deployment.md](docs/deployment.md)                                       | The beta server on AWS: how it works                        |
+| [beta-checklist.md](docs/beta-checklist.md)                               | First install: AWS and server steps                         |
+| [runbook.md](docs/runbook.md)                                             | Deploy, roll back, restore, rotate, logs                    |
+| [backlog.md](docs/backlog.md)                                             | What is left to do                                          |
+| [progress.md](docs/progress.md)                                           | What was built and verified, by date                        |
 
 ## Commands
 
@@ -89,7 +92,7 @@ E2E_CHANNEL=msedge pnpm test:e2e
   do changes only by migration (decisions.md RO1–RO12). "Admin" for academic work below and above means
   Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
-- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9, LB1–LB10, AR1–AR7) are sensitive: only roles with
+- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9, LB1–LB10, AA1–AA7) are sensitive: only roles with
   `followup.read` see them. No student, integration, Admin or audit response may show that a card
   exists; reasons, comments, label names and file names never go to logs or the audit log. A file opens only after a
   clean virus scan. A student with a card is never

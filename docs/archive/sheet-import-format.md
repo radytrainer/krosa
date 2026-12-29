@@ -1,7 +1,9 @@
 # Sheet import format
 
+> **Archived 2026-12-29.** History only; see [README.md](README.md) for what to read instead.
+
 The import format and its rules are kept in one place:
-[google-sheets-template.md](google-sheets-template.md).
+[google-sheets-template.md](../google-sheets-template.md).
 
 | Topic                                              | Section |
 | -------------------------------------------------- | ------- |

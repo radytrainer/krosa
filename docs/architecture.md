@@ -1,7 +1,8 @@
 # Architecture
 
-Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree. Updated 2026-12-02 for
-Telegram group notices and transcript export.
+Last verified as a whole: 2026-11-01. Updated 2026-12-02 (Telegram, transcripts) and 2026-12-29 (module,
+worker and page lists: roles, Follow-up, monitoring, SITS). New to the system? Read
+[system-guide.md](system-guide.md) first.
 
 ## 1. Overview
 
@@ -45,6 +46,7 @@ student-score-system/            (repository root = this folder)
     api/                         NestJS REST API (/api/v1), Swagger at /api/docs (disabled in prod by default)
     worker/                      NestJS application context hosting BullMQ processors
   packages/
+    storage/                     Follow-up files: private S3 bucket, or a local folder for development
     database/                    Prisma schema, migrations, generated client
     shared/                      Framework-free domain code: grading engine (decimal.js), student-ID
                                  normalization, env validation (Zod), sync contract, result types
@@ -89,6 +91,12 @@ the generated client. The term-workbook parser lives in `packages/sheets` becaus
 | GroupChatModule              | Telegram group per generation: link code, test, on/off, notices (queued for worker). |
 | TranscriptsModule            | Transcript settings, subject details, study status, one-student export, ZIP jobs.    |
 | AuditModule                  | Append-only audit writer + query API.                                                |
+| UsersModule                  | Staff accounts, roles, student credentials (Admin only).                             |
+| ProgramsModule               | Programs and class lists per term, student issues, program switch.                   |
+| MonitoringModule             | Subject monitoring reports.                                                          |
+| FollowupCardsModule          | Follow-up board, cards, comments, labels, photo and files.                           |
+| IntegrationModule            | Student sync for SITS, with an API key.                                              |
+| FollowupModule               | Queues posts to an outside Follow-up system. Not used, off.                          |
 | HealthModule                 | Liveness and readiness (Prisma and Redis ping, hand-written).                        |
 
 Cross-cutting: global `ValidationPipe` (whitelist, forbidNonWhitelisted, transform), global
@@ -114,6 +122,11 @@ exception filter producing the standard error envelope, `PermissionsGuard`, `Mus
   generation's ZIP student by student with a heartbeat, stores it in `transcript_exports` for one
   hour. A sweep every 10 minutes expires old ZIPs, fails exports whose heartbeat is older than
   10 minutes (`INTERRUPTED`) and re-enqueues QUEUED ones (decisions TR8, TR9, TR14).
+- `FollowupReleaseTask` (`apps/worker/src/followup-release/`): every 15 seconds, takes new rows of
+  `followup_release_runs` and adds failing students to Follow-up (decisions AA1–AA7). No queue.
+- `FollowupFilesTask` (`apps/worker/src/followup-files/`): records virus-scan results and removes deleted
+  files from storage (decisions FL1–FL9).
+- `FollowupProcessor` (queue `followup`): posts to an outside Follow-up system. Not used, off (FU15).
 
 ## 5. Synchronization pipeline (per source) — implemented in `packages/sync`
 
@@ -215,7 +228,7 @@ life to show.
 
 - **Routes.** `/login`, `/change-password` (forced after a temporary password), `/admin/*` (dashboard,
   generations, sources, students, sync center and job pages, monitoring, transcript settings, audit
-  log, account) and `/student/*` (overview with term chart,
+  log, account, users, student accounts, follow-up) and `/student/*` (overview with term chart,
   results by term, course detail, profile).
 - **Access.** The API enforces every rule. On the web side, `src/proxy.ts` redirects visitors without
   the `ssrs_csrf` cookie to `/login` (session cookies are scoped to `/api`, so the proxy cannot see

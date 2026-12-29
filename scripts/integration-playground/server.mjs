@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Local demo page for the Follow-up integration (docs/integration/follow-up-api.md).
+ * Local demo page for the Follow-up integration (docs/archive/follow-up-api.md).
  * Development only. Never run it on the beta or production server.
  *
  *   node scripts/integration-playground/server.mjs        → http://localhost:4100

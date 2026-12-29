@@ -1,8 +1,12 @@
 # Krosa (SSRS) ↔ Student Follow-up: integration contract (v1)
 
+> **Archived 2026-12-29.** Follow-up is now part of SSRS, so no outside system uses this contract. SITS
+> uses [../integration/sits-student-sync.md](../integration/sits-student-sync.md). Kept because the code of
+> Part B and of A4 still exists, switched off, and its comments point here.
+
 Status: draft v1, revised 2026-12-11. The Follow-up system is not built yet; this document is the
 contract both sides build to. The machine-readable version is [follow-up-api.yaml](follow-up-api.yaml)
-(OpenAPI 3.1). Decisions: `docs/decisions.md` FU1–FU14.
+(OpenAPI 3.1). Decisions: [decisions.md](../decisions.md) FU1–FU14.
 
 Two directions:
 
@@ -340,3 +344,34 @@ The response body is not read (keep it small). Do not redirect: SSRS does not fo
 - HTTPS only; SSRS refuses a non-HTTPS `FOLLOWUP_BASE_URL` outside development and test.
 - SSRS never logs the password, your token, its API key or student names.
 - Keep tokens short-lived on your side (hours, not months); SSRS signs in again when needed.
+
+---
+
+## Operating Part B (from the runbook)
+
+When an admin releases a term, the worker posts each ACTIVE student who failed a subject to the
+Follow-up system (Part B above, decisions.md FU11–FU14). Settings in
+`/etc/ssrs/app.env`: `FOLLOWUP_POSTS_ENABLED` (**off unless `true`**, FU15), `FOLLOWUP_BASE_URL` (https), `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`. Nothing
+is stored in the database; posts are jobs in Redis (queue `followup`).
+
+- **Turn off:** set `FOLLOWUP_POSTS_ENABLED=false` (or remove it), then
+  `sudo systemctl restart ssrs-api ssrs-worker`. Each logs one line, for example "Follow-up posts
+  are off: FOLLOWUP_POSTS_ENABLED is not true". Releases work as before and queue nothing.
+- **Queued posts stay.** Posts waiting or being retried when it is turned off are kept in Redis and
+  sent when it is turned on again (still-failing students only, with the scores of that moment).
+- **Turn on:** set `FOLLOWUP_POSTS_ENABLED=true` and the other three (https URL), then `sudo systemctl restart ssrs-api ssrs-worker`.
+  Releases made while it was off are not sent; resend them if needed (below).
+- **Resend a term** (it was released while Part B was off, a release could not be queued, or posts
+  failed): `pnpm --filter @ssrs/api followup:resend -- --generation GEN2027 --term 2`. It
+  refuses unless Part B is on and the term has released subjects, prints the target database host
+  and name, queues the term once and writes one audit entry (`followup.resend`) to that database.
+  Run it with the server's settings loaded, as for `admin:create`. The worker posts every currently
+  failing ACTIVE student with new keys; the Follow-up side decides what to do with repeats.
+- **Where to look:** the worker log (counts per release, one line per post, ids only); audit
+  actions `followup.release.not_queued` (a release could not be queued: resend it),
+  `followup.release.failed` (the worker could not work out the term's failing students, for
+  example the database was down: resend it) and `followup.post.failed` (a post that failed for
+  good: student ID, term, status code). Their token
+  is cached in Redis key `ssrs:v1:followup:token`; deleting the key forces a fresh sign-in.
+- **Wrong password on their side:** posts retry with backoff for about 4 hours, then fail with an
+  audit entry each. Fix the setting, restart, and resend the term.

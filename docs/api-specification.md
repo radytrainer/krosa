@@ -593,23 +593,23 @@ Releasing a term also adds its failing students to Follow-up as "System", a mome
 | GET    | /students/:id/results      | `students.search`         | Released subjects only, for every role                                                                                                                                                                                                                                                                                                                                                                   |
 | GET    | /student-syncs/:jobId      | `students.sync_one`       | State of a single-student sync; 404 for any other job                                                                                                                                                                                                                                                                                                                                                    |
 
-## 4b. Integration (Follow-up system)
+## 4b. Integration (SITS student sync)
 
-Read-only routes for the Student Follow-up system (decisions.md FU1–FU10). Request and response
-shapes, error codes and limits are fixed by the contract:
-[integration/follow-up-api.md](integration/follow-up-api.md) Part A (machine-readable:
-[integration/follow-up-api.yaml](integration/follow-up-api.yaml)).
+For SITS (decisions.md FU16). Its contract, with fields, errors, limits and sample code:
+[integration/sits-student-sync.md](integration/sits-student-sync.md) and
+[integration/sits-student-sync.yaml](integration/sits-student-sync.yaml). Two older routes, made for an
+outside Follow-up system, are not offered to SITS: [archive/follow-up-api.md](archive/follow-up-api.md).
 
-| Method | Path                                                                  | Auth    | Contract |
-| ------ | --------------------------------------------------------------------- | ------- | -------- |
-| GET    | /integration/generations/:generationCode/students?q=&limit=           | API key | A3       |
-| GET    | /integration/students/:studentId                                      | API key | A4       |
-| GET    | /integration/generations/:generationCode/students/sync?cursor=&limit= | API key | A5       |
-| GET    | /integration/students/:studentId/sync                                 | API key | A6       |
+| Method | Path                                                                  | Auth    | Use                      |
+| ------ | --------------------------------------------------------------------- | ------- | ------------------------ |
+| GET    | /integration/generations/:generationCode/students?q=&limit=           | API key | Not offered (archive A3) |
+| GET    | /integration/students/:studentId                                      | API key | Off (archive A4)         |
+| GET    | /integration/generations/:generationCode/students/sync?cursor=&limit= | API key | SITS                     |
+| GET    | /integration/students/:studentId/sync                                 | API key | SITS                     |
 
-- **A4 is off by default.** It is the only route here with marks: 404 `NOT_FOUND` unless
+- **The route with marks is off by default** (`/integration/students/:studentId`). It is the only route here with marks: 404 `NOT_FOUND` unless
   `INTEGRATION_STUDENT_RESULTS_ENABLED=true` (decisions.md FU15).
-- **Auth.** One shared API key (`integration:new-key`, runbook "Follow-up API key") sent as
+- **Auth.** One shared API key (`integration:new-key`, runbook "Integration API key") sent as
   `Authorization: Bearer <key>`. The server holds only SHA-256 hashes in
   `INTEGRATION_API_KEY_HASHES` (at most 2, for rotation); blank: every route here answers 404.
   Cookies are ignored here and website sessions are refused; the key is refused on every other

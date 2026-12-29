@@ -1,0 +1,160 @@
+openapi: 3.1.0
+info:
+  title: SSRS student sync for SITS
+  version: 1.0.0
+  description: |
+    Read-only student records for SITS. Rules and sample code: sits-student-sync.md (same folder).
+    All example data is invented.
+servers:
+  - url: https://{ssrsDomain}/api/v1/integration
+    variables:
+      ssrsDomain:
+        default: ssrs.example.org
+security:
+  - apiKey: []
+
+paths:
+  /generations/{generationCode}/students/sync:
+    get:
+      operationId: listGenerationStudents
+      summary: One page of all students of a generation, every study status, ordered by student ID
+      parameters:
+        - name: generationCode
+          in: path
+          required: true
+          description: The code from the SSRS administrator. Not case-sensitive
+          schema: { type: string, maxLength: 64, examples: [GEN2027] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 200 }
+        - name: cursor
+          in: query
+          description: nextCursor of the previous page. Leave out on the first call
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: One page. Continue until nextCursor is null
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /students/{studentId}/sync:
+    get:
+      operationId: getStudent
+      summary: One student, any study status
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema: { type: string, maxLength: 32, examples: [PNC2027-014] }
+      responses:
+        '200':
+          description: The student
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Student' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: The API key from the SSRS administrator. Server to server only
+  schemas:
+    Student:
+      type: object
+      required:
+        - studentId
+        - fullName
+        - firstName
+        - lastName
+        - gender
+        - generationCode
+        - currentTerm
+        - class
+        - program
+        - studyStatus
+      properties:
+        studentId: { type: string, maxLength: 32, description: Upper case. The key to match on }
+        fullName: { type: string }
+        firstName: { type: [string, 'null'] }
+        lastName: { type: [string, 'null'] }
+        gender: { type: string, enum: [FEMALE, MALE, OTHER, UNSPECIFIED] }
+        generationCode: { type: string }
+        currentTerm:
+          type: [object, 'null']
+          required: [number]
+          properties:
+            number: { type: integer, minimum: 1, maximum: 5 }
+        class: { type: [string, 'null'] }
+        program:
+          type: [object, 'null']
+          required: [code, name]
+          properties:
+            code: { type: string }
+            name: { type: string }
+        studyStatus: { type: string, enum: [ACTIVE, WITHDRAWN, DROPPED_OUT] }
+      examples:
+        - studentId: PNC2027-014
+          fullName: Dara Sok
+          firstName: Dara
+          lastName: Sok
+          gender: FEMALE
+          generationCode: GEN2027
+          currentTerm: { number: 2 }
+          class: WEB 2027 A
+          program: { code: WEB, name: Web Development }
+          studyStatus: ACTIVE
+    StudentPage:
+      type: object
+      required: [students, nextCursor]
+      properties:
+        students:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/Student' }
+        nextCursor:
+          type: [string, 'null']
+          description: null on the last page
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            requestId: { type: string }
+  responses:
+    BadRequest:
+      description: VALIDATION_FAILED. Fix the limit, or start again without a cursor
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: UNAUTHENTICATED. The key is missing, wrong or removed. Do not retry
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: GENERATION_NOT_FOUND, STUDENT_NOT_FOUND, or NOT_FOUND when the integration is off
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: RATE_LIMITED. Wait Retry-After seconds
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

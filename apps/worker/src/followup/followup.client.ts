@@ -7,7 +7,7 @@ import {
 } from '@ssrs/shared';
 
 /**
- * HTTP client for the Follow-up system (docs/integration/follow-up-api.md B1–B3). Never follows a
+ * HTTP client for the Follow-up system (docs/archive/follow-up-api.md B1–B3). Never follows a
  * redirect, abandons a request after 10 s, reads no response body except the sign-in answer, and
  * never puts the password, their token, a body or a header in an error message.
  */

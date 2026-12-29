@@ -1,5 +1,5 @@
 /**
- * Follow-up integration, Part B (docs/integration/follow-up-api.md B1–B5): constants shared by
+ * Follow-up integration, Part B (docs/archive/follow-up-api.md B1–B5): constants shared by
  * the API and the worker. Nothing is stored in the database: after a release commits, the
  * producer adds one `followup.release` job; the worker computes the failing students and fans
  * out one `followup.send` job per student. Jobs expire from Redis (see the job options).

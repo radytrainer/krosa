@@ -1,12 +1,14 @@
 # Implementation Plan
 
+> **Archived 2026-12-29.** History only; see [README.md](README.md) for what to read instead.
+
 Last verified: 2026-10-31, commit b222954 plus uncommitted working tree.
 
 Each phase ends with: the app still runs, tests for that phase pass (actually executed), and
 `docs/progress.md` is updated. Larger phases are split into verifiable steps.
 
 This plan stops at Phase 10. Later work, and the decisions that override it, are in
-[delivery-plan-2027.md](delivery-plan-2027.md). "Unverified" below means the task was finished at the
+[delivery-plan-2027.md](../delivery-plan-2027.md). "Unverified" below means the task was finished at the
 time, but the code was later removed or changed, so it cannot be checked now.
 
 ## Phase 0 — Requirements & architecture ✅
