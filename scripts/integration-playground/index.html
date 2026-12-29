@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SSRS ↔ Follow-up integration — live demo</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --card: #fff;
+        --ink: #1b1f24;
+        --muted: #5b6470;
+        --line: #d9dde3;
+        --accent: #1f5fbf;
+        --ok: #1a7f37;
+        --warn: #9a6700;
+        --bad: #c62828;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 15px/1.45 system-ui, 'Segoe UI', 'Noto Sans Khmer', 'Khmer OS', sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        padding: 14px 24px;
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header h1 { font-size: 19px; margin: 0; }
+      header p { margin: 0; color: var(--muted); flex: 1; min-width: 260px; }
+      .switch { display: flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }
+      .switch input { width: auto; }
+      main {
+        display: grid;
+        grid-template-columns: minmax(360px, 500px) 1fr;
+        gap: 16px;
+        padding: 16px 24px 40px;
+      }
+      @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+      section {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px 16px;
+        margin-bottom: 16px;
+      }
+      h2 { font-size: 16px; margin: 0 0 10px; }
+      h2 small { font-weight: normal; color: var(--muted); font-size: 13px; }
+      h3 { font-size: 14px; margin: 12px 0 4px; }
+      label { display: block; font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
+      input, select {
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font: inherit;
+      }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .row > * { flex: 1; }
+      button {
+        margin-top: 10px;
+        padding: 6px 12px;
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: #fff;
+        border-radius: 6px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button.secondary { background: #fff; color: var(--accent); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .token { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+      .status { font-weight: 600; }
+      .status.ok { color: var(--ok); }
+      .status.warn { color: var(--warn); }
+      .status.bad { color: var(--bad); }
+      pre {
+        background: #0f1720;
+        color: #e6edf3;
+        padding: 10px;
+        border-radius: 6px;
+        max-height: 420px;
+        overflow: auto;
+        font-size: 12.5px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin: 6px 0;
+      }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+      th { color: var(--muted); font-weight: 600; }
+      .muted { color: var(--muted); }
+      .pill { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+      .pill.fail { border-color: var(--bad); color: var(--bad); }
+      .pill.ok { border-color: var(--ok); color: var(--ok); }
+      .pill.warn { border-color: var(--warn); color: var(--warn); }
+      ol.steps { margin: 6px 0 0 20px; padding: 0; }
+      ol.steps li { margin: 4px 0; }
+      code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: #eef1f5; padding: 0 3px; border-radius: 3px; }
+      .post { border-bottom: 1px solid var(--line); padding: 8px 0; }
+      summary { cursor: pointer; color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>SSRS ↔ Follow-up integration — live demo</h1>
+      <p>Part A: the Follow-up system reads students from SSRS with an API key. Part B: SSRS posts
+        failing students to the Follow-up system when a term is released (received here by a stand-in).</p>
+      <label class="switch" for="mask-names">
+        <input type="checkbox" id="mask-names" checked />
+        Hide student names on screen
+      </label>
+    </header>
+
+    <main>
+      <div>
+        <section aria-labelledby="h-demo">
+          <h2 id="h-demo">Demo steps</h2>
+          <ol class="steps">
+            <li><strong>API key</strong> (1): paste it. Show that a wrong key gets 401.</li>
+            <li><strong>Search</strong> (2) by part of an ID or name, then <strong>Open</strong> a student
+              (3): released marks only, no teacher comments.</li>
+            <li><strong>Sync</strong> (4): <em>All pages</em> returns every student of the generation, any
+              status. Follow-up decides what to do with them.</li>
+            <li><strong>Part B</strong> (5): release a term in the admin site
+              (<code>localhost:3000</code>); posts appear on the right within seconds.</li>
+            <li>Switch the receiver to <em>500</em> or <em>401</em> and release again to show retries and
+              the second sign-in.</li>
+          </ol>
+          <p class="muted">Every call shows the exact HTTP request, so the Follow-up team can copy it.
+            Contract: <code>docs/archive/follow-up-api.md</code>.</p>
+        </section>
+
+        <section aria-labelledby="h-login">
+          <h2 id="h-login">1. API key <small>Authorization: Bearer &lt;key&gt;</small></h2>
+          <form id="f-login">
+            <label for="api-key">API key (from <code>integration:new-key</code>)</label>
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false" required />
+            <div class="row">
+              <button type="submit">Use this key</button>
+              <button type="button" class="secondary" id="btn-forget">Forget key</button>
+            </div>
+          </form>
+          <p class="muted" id="token-info">No key yet.</p>
+        </section>
+
+        <section aria-labelledby="h-search">
+          <h2 id="h-search">2. Search students <small>GET /generations/{code}/students</small></h2>
+          <form id="f-search">
+            <div class="row">
+              <div>
+                <label for="search-gen">Generation code</label>
+                <input id="search-gen" value="GEN2027" required />
+              </div>
+              <div>
+                <label for="search-limit">Limit (1–20)</label>
+                <input id="search-limit" type="number" min="1" max="20" value="20" />
+              </div>
+            </div>
+            <label for="search-q">Part of ID or name (2+ characters, Khmer works)</label>
+            <input id="search-q" required />
+            <button type="submit">Search</button>
+          </form>
+        </section>
+
+        <section aria-labelledby="h-one">
+          <h2 id="h-one">3. One student <small>GET /students/{id} and /students/{id}/sync</small></h2>
+          <form id="f-one">
+            <label for="one-id">Student ID</label>
+            <input id="one-id" required />
+            <div class="row">
+              <button type="submit">Get with released marks</button>
+              <button type="button" class="secondary" id="btn-sync-one">Sync one (any status)</button>
+            </div>
+          </form>
+        </section>
+
+        <section aria-labelledby="h-sync">
+          <h2 id="h-sync">4. Sync a generation <small>GET /generations/{code}/students/sync</small></h2>
+          <form id="f-sync">
+            <div class="row">
+              <div>
+                <label for="sync-gen">Generation code</label>
+                <input id="sync-gen" value="GEN2027" required />
+              </div>
+              <div>
+                <label for="sync-limit">Page size (1–200)</label>
+                <input id="sync-limit" type="number" min="1" max="200" value="50" />
+              </div>
+            </div>
+            <div class="row">
+              <button type="submit">First page</button>
+              <button type="button" class="secondary" id="btn-next" disabled>Next page</button>
+              <button type="button" class="secondary" id="btn-all">All pages</button>
+            </div>
+          </form>
+          <p class="muted" id="sync-info"></p>
+        </section>
+
+        <section aria-labelledby="h-b">
+          <h2 id="h-b">5. Part B — stand-in Follow-up receiver <small>port 4100</small></h2>
+          <p class="muted" id="mock-config"></p>
+          <label for="mock-mode">How the receiver answers posts</label>
+          <select id="mock-mode">
+            <option value="ok">200 OK (accept)</option>
+            <option value="fail500">500 (SSRS retries with backoff)</option>
+            <option value="fail401">401 (SSRS signs in again once)</option>
+            <option value="fail409">409 (SSRS treats it as already received)</option>
+            <option value="fail422">422 (SSRS gives up: FAILED)</option>
+            <option value="slow">12 s delay (SSRS times out at 10 s and retries)</option>
+          </select>
+          <label for="mock-login">How it answers SSRS's sign-in</label>
+          <select id="mock-login">
+            <option value="ok">Accept the configured username and password</option>
+            <option value="reject">Reject (401)</option>
+          </select>
+          <div class="row">
+            <button type="button" class="secondary" id="btn-forget-mock">Expire SSRS's token</button>
+            <button type="button" class="secondary" id="btn-clear">Clear received posts</button>
+          </div>
+        </section>
+      </div>
+
+      <div>
+        <section aria-labelledby="h-result" aria-live="polite">
+          <h2 id="h-result">Last call</h2>
+          <p><span id="res-line" class="status muted">Nothing called yet.</span></p>
+          <h3>Request</h3>
+          <pre id="req-raw">—</pre>
+          <div id="res-table"></div>
+          <details>
+            <summary>Response JSON</summary>
+            <pre id="res-raw"></pre>
+          </details>
+        </section>
+
+        <section aria-labelledby="h-posts">
+          <h2 id="h-posts">Posts received from SSRS <small id="posts-count"></small></h2>
+          <div id="posts"></div>
+          <h3>Receiver log</h3>
+          <div id="events" class="muted"></div>
+        </section>
+      </div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

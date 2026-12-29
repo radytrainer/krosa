@@ -10,6 +10,7 @@ import {
 import { runSourceSync } from '@ssrs/sync';
 import request from 'supertest';
 import {
+  accountAdmin,
   api,
   clearRateLimits,
   createTestApp,
@@ -216,7 +217,11 @@ describe('QA student sync (integration)', () => {
       const { jobId } = (await admin.post(sUrl, { changeHash }).expect(202)).body;
       await run(jobId);
 
-      const issued = await admin.post(`${V1}/students/${await sid(S)}/reset-password`).expect(200);
+      const issued = await (
+        await accountAdmin(ctx)
+      )
+        .post(`${V1}/students/${await sid(S)}/reset-password`)
+        .expect(200);
       const student = api(await login(ctx, code(S), issued.body.temporaryPassword));
       await student
         .post('/api/v1/auth/change-password', {

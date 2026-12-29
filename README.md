@@ -1,14 +1,15 @@
-# Student Score Record System
+# Student Score Record System (SSRS, code name Krosa)
 
-Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
+The score system of Passerelles Numériques Cambodia (PNC). Teachers keep marks in Google Sheets, SSRS
+syncs them, and students sign in to see their own released results across five terms, with every mark,
+weight and contribution explained.
 
-A web application for schools. Administrators import students, subjects and marks from Google
-Sheets; students sign in to see their own results across five terms, with every mark, weight and
-contribution explained.
+**New to the project? Read the [system guide and handover](docs/system-guide.md).** All documents:
+[docs/README.md](docs/README.md). AI agents: [CLAUDE.md](CLAUDE.md).
 
-> **Status:** Phases 0–9, term workbooks and sheet change are built and tested. A beta server runs
-> natively (docs/deployment.md); there is no CI/CD yet and no production deployment. Plan:
-> [docs/delivery-plan-2027.md](docs/delivery-plan-2027.md). Log: [docs/progress.md](docs/progress.md).
+> **Status (2026-12-29):** built and tested; go-live is planned for 1 January 2027. A beta server runs an
+> earlier version ([docs/deployment.md](docs/deployment.md)). There is no CI/CD and no production server
+> yet. Log: [docs/progress.md](docs/progress.md). Open work: [docs/backlog.md](docs/backlog.md).
 
 ## Contents
 
@@ -26,7 +27,7 @@ contribution explained.
 
 ## Features
 
-### Administrators
+### Managers and Coordinators
 
 - Generations (cohorts) with five terms each, and one Google Sheet per term
 - Connect a sheet, detect its tabs, confirm each subject and its weights (must total 100%), then sync
@@ -34,8 +35,22 @@ contribution explained.
 - Release or hide a term's scores for students
 - Replace or remove a term's sheet. A replacement is reviewed and previewed, and marks change only
   when its sync succeeds
-- Students: search and filter, enable/disable accounts, issue temporary passwords one by one or in bulk (CSV)
-- Dashboard, sync history, and an append-only audit log
+- Students, subject monitoring, transcripts (Word or PDF), Telegram notices, and an append-only audit log
+- Follow-up board: cards, comments, labels and files for students who need help. Failing students are
+  added when a term is released
+
+### Trainers
+
+- View the academic pages, work on follow-up cards, and sync one student
+
+### Admins
+
+- Accounts only: create staff, issue student passwords one by one or in bulk (CSV), enable or disable
+
+### Other systems
+
+- SITS copies student records through a read-only API
+  ([guide](docs/integration/sits-student-sync.md))
 
 ### Students
 
@@ -58,7 +73,7 @@ contribution explained.
 
 ### 1. Prerequisites
 
-- **Node.js 22.12 or newer** (see `.nvmrc`)
+- **Node.js 22.15 or newer** (see `.nvmrc`)
 - **pnpm 11**: run `corepack enable`, or install pnpm globally
 - **Docker Desktop** (or Docker Engine with Compose v2) for PostgreSQL and Redis
 
@@ -85,12 +100,14 @@ pnpm build          # generates the Prisma client and builds every package
 pnpm db:deploy      # applies the database migrations
 ```
 
-### 4. Create an administrator
+### 4. Create the first accounts
 
-There are no built-in accounts. This prompts for a password (hidden while you type):
+There are no built-in accounts. Create an Admin (accounts and passwords) and a Manager (all academic
+work). Each command prompts for a password (hidden while you type):
 
 ```bash
-pnpm admin:create --username admin --display-name "Registrar"
+pnpm admin:create --username admin --display-name "Admin"
+pnpm admin:create --username manager --display-name "Manager" --role manager
 ```
 
 The password must be 10–128 characters, not a common password, and must not contain the username.
@@ -122,12 +139,13 @@ The home page shows **Service online** when the web app can reach the API.
 
 After steps 4 and 5:
 
-| Role          | Sign in with              | Password                    | Notes                                                                  |
-| ------------- | ------------------------- | --------------------------- | ---------------------------------------------------------------------- |
-| Administrator | `admin`                   | the one you chose in step 4 |                                                                        |
-| Student       | `GEN26-0001` (Sokha Chan) | `Student-Pass-2026x`        | Two completed courses, one in progress, one not graded yet; term chart |
-| Student       | `GEN26-0002` (Dara Pich)  | `Student-Pass-2026x`        | One completed course                                                   |
-| Student       | `GEN26-0003` (Malis Keo)  | none yet                    | Awaiting credentials: issue a password from the admin portal           |
+| Role    | Sign in with              | Password                    | Notes                                                                    |
+| ------- | ------------------------- | --------------------------- | ------------------------------------------------------------------------ |
+| Admin   | `admin`                   | the one you chose in step 4 | Accounts and passwords only                                              |
+| Manager | `manager`                 | the one you chose in step 4 | All academic work                                                        |
+| Student | `GEN26-0001` (Sokha Chan) | `Student-Pass-2026x`        | Two completed courses, one in progress, one not graded yet; term chart   |
+| Student | `GEN26-0002` (Dara Pich)  | `Student-Pass-2026x`        | One completed course                                                     |
+| Student | `GEN26-0003` (Malis Keo)  | none yet                    | Awaiting credentials: the Admin issues a password under Student accounts |
 
 The demo data also contains a course hidden from students (**Physics I**) and a course without a
 grading scheme (**Art & Design**). To use another student password:
@@ -141,19 +159,24 @@ shared or production server.**
 
 A walkthrough that covers the main flows. Each step says what you should see.
 
-### Administrator
+### Manager
 
-Sign in as `admin`.
+Sign in as `manager`.
 
-1. **Dashboard**: 3 students, "1 awaiting credentials", 5 subjects, and how many are released.
-2. **Students → Malis Keo → Issue password**: a temporary password is shown once. Copy it.
-3. **Generations → the generation → Release scores** on Term 1. Sokha now sees every subject of
+1. **Dashboard**: 3 students and 5 subjects, and how many are released.
+2. **Generations → the generation → Release scores** on Term 1. Sokha now sees every subject of
    that term, including Physics I.
-4. **Audit log**: the password issue and `term.released` are listed.
+3. **Audit log**: `term.released` is listed.
+
+### Admin
+
+Sign in as `admin`. There are no marks or academic pages here.
+
+1. **Student accounts → Malis Keo → Issue password**: a temporary password is shown once. Copy it.
 
 ### Student, first sign-in
 
-Sign in as `GEN26-0003` with the temporary password from step 2.
+Sign in as `GEN26-0003` with the temporary password the Admin issued.
 
 1. You are asked to choose a new password. A weak one (for example one containing the student ID)
    is rejected with a reason; a strong one takes you to the student portal.
@@ -184,7 +207,7 @@ Sign in as `GEN26-0001`.
 | `pnpm infra:down`   | Stops them (data is kept in Docker volumes)                                |
 | `pnpm db:deploy`    | Applies new database migrations (run after pulling changes)                |
 | `pnpm db:migrate`   | Creates a migration after editing `packages/database/prisma/schema.prisma` |
-| `pnpm admin:create` | Creates another administrator                                              |
+| `pnpm admin:create` | Creates a staff account (`--role`: admin, manager, coordinator, trainer)   |
 | `pnpm demo:seed`    | Loads the demo dataset into an empty database                              |
 
 To start over with an empty local database, run `docker compose down -v` (this **deletes all local
@@ -246,34 +269,30 @@ and Redis reachable; 503 if not).
 
 ## Repository layout
 
-| Path                | What                                                                          |
-| ------------------- | ----------------------------------------------------------------------------- |
-| `apps/web`          | Next.js frontend: admin portal, student portal, sign-in                       |
-| `apps/api`          | NestJS REST API under `/api/v1`, plus the `admin:create` and `demo:seed` CLIs |
-| `apps/worker`       | Background worker that runs spreadsheet syncs                                 |
-| `packages/database` | Prisma schema, migrations and client                                          |
-| `packages/sheets`   | Google Sheets reader and term-workbook parser (with test fakes)               |
-| `packages/sync`     | The synchronization engine used by the worker                                 |
-| `packages/shared`   | Shared domain logic: grading engine, student IDs, environment validation      |
-| `packages/config`   | Shared TypeScript configuration                                               |
-| `scripts/`          | Load test, workbook verifier, `.xlsx` converter, `db-guard.sh`                |
-| `e2e/`              | Playwright browser scenario                                                   |
-| `docker/`           | Local PostgreSQL init (for `docker-compose.yml`)                              |
-| `deploy/`           | Beta server: Caddyfile and the `app.env` template (native, no Docker)         |
-| `docs/`             | Design documents (below)                                                      |
+| Path                  | What                                                                          |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `apps/web`            | Next.js frontend: admin portal, student portal, sign-in                       |
+| `apps/api`            | NestJS REST API under `/api/v1`, plus the `admin:create` and `demo:seed` CLIs |
+| `apps/worker`         | Background work: syncs, notices, transcript exports, follow-up tasks          |
+| `packages/database`   | Prisma schema, migrations and client                                          |
+| `packages/sheets`     | Google Sheets reader and term-workbook parser (with test fakes)               |
+| `packages/sync`       | The synchronization engine used by the worker                                 |
+| `packages/shared`     | Shared domain logic: grading engine, student IDs, environment validation      |
+| `packages/transcript` | Fills the transcript template; PDF through LibreOffice                        |
+| `packages/storage`    | Follow-up files: private S3 bucket, or a local folder                         |
+| `packages/config`     | Shared TypeScript configuration                                               |
+| `scripts/`            | Load test, workbook verifier, `.xlsx` converter, `db-guard.sh`                |
+| `e2e/`                | Playwright browser scenario                                                   |
+| `docker/`             | Local PostgreSQL init (for `docker-compose.yml`)                              |
+| `deploy/`             | Beta server: Caddyfile and the `app.env` template (native, no Docker)         |
+| `docs/`               | All documents; start at [docs/README.md](docs/README.md)                      |
 
 ## Documentation
 
-- [Requirements and decisions](docs/requirements.md)
-- [Delivery plan and current decisions](docs/delivery-plan-2027.md)
-- [Architecture](docs/architecture.md)
-- [Database design](docs/database-design.md)
-- [Google Sheets template](docs/google-sheets-template.md)
-- [API specification](docs/api-specification.md)
-- [Security](docs/security.md)
-- [Implementation plan](docs/implementation-plan.md)
-- [Deployment](docs/deployment.md)
-- [Operations](docs/operations.md)
-- [Verifying term workbooks](docs/verifying-term-workbooks.md)
-- [Progress and verification log](docs/progress.md)
-- [Documentation review](docs/doc-review.md)
+| I want to…                         | Read                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| Understand or take over the system | [docs/system-guide.md](docs/system-guide.md)                                   |
+| Find any document                  | [docs/README.md](docs/README.md)                                               |
+| Run the server                     | [docs/operations.md](docs/operations.md), [docs/runbook.md](docs/runbook.md)   |
+| Prepare a Google Sheet             | [docs/google-sheets-template.md](docs/google-sheets-template.md)               |
+| Connect SITS                       | [docs/integration/sits-student-sync.md](docs/integration/sits-student-sync.md) |

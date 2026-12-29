@@ -81,6 +81,11 @@ export class GenerationDeletionService {
         (SELECT count(*) FROM chat_link_codes WHERE generation_id = ${id}::uuid) AS "chatLinkCodes",
         (SELECT count(*) FROM chat_notifications WHERE generation_id = ${id}::uuid) AS notifications,
         (SELECT count(*) FROM transcript_exports WHERE generation_id = ${id}::uuid) AS "transcriptExports",
+        (SELECT count(*) FROM followup_cards WHERE student_id IN (SELECT id FROM st)) AS "followupCards",
+        (SELECT count(*) FROM followup_comments m JOIN followup_cards c ON c.id = m.card_id
+          WHERE c.student_id IN (SELECT id FROM st)) AS "followupComments",
+        (SELECT count(*) FROM followup_attachments a JOIN followup_cards c ON c.id = a.card_id
+          WHERE c.student_id IN (SELECT id FROM st) AND a.purged_at IS NULL) AS "followupFiles",
         (EXISTS (SELECT 1 FROM j WHERE finished_at IS NULL)
           OR EXISTS (SELECT 1 FROM transcript_exports
                       WHERE generation_id = ${id}::uuid AND status IN ('QUEUED', 'RUNNING'))) AS busy`;
@@ -110,7 +115,7 @@ export class GenerationDeletionService {
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<{ deleted: true; counts: GenerationDeletionCounts }> {
-    await this.auth.verifyAdminPassword(actor, password, meta);
+    await this.auth.verifyOwnPassword(actor, password, meta);
 
     const generation = await this.prisma.client.generation.findUnique({
       where: { id },

@@ -7,7 +7,8 @@ import { AuthShell } from '@/components/app/auth-shell';
 import { ChangePasswordForm } from '@/components/app/change-password-form';
 import { PageLoading } from '@/components/app/states';
 import { Button } from '@/components/ui/button';
-import { homeFor, useAuth } from '@/lib/auth';
+import { useAuth } from '@/lib/auth';
+import { homeFor } from '@/lib/permissions';
 
 /** Shown after signing in with a temporary password; every other page is blocked until done. */
 export function ForcedPasswordChange() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Load test of the results read path (docs/implementation-plan.md Phase 9).
+// Load test of the results read path (docs/archive/implementation-plan.md Phase 9).
 //
 //   node scripts/load-test.mjs --base http://localhost:4100 --password <student password> \
 //     --admin-password <admin password> [--students 9] [--connections 50] [--duration 20]

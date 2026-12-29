@@ -4,6 +4,7 @@ import { Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { NativeSelect } from '@/components/app/form';
 import { StudentSyncButton, studentSyncDisabledReason } from '@/components/admin/student-sync';
+import { Can, useCan } from '@/components/app/can';
 import { StatusPill } from '@/components/app/status';
 import { Button } from '@/components/ui/button';
 import {
@@ -117,12 +118,20 @@ export function StudentTerms({ student, readOnly }: { student: Student; readOnly
   const terms = useApi<Term[]>(`/admin/generations/${student.generation.id}/terms`);
   const generation = useApi<Generation>(`/admin/generations/${student.generation.id}`);
   // Fresh on every visit: a sheet may have been connected or a sync started since.
-  const workbooks = useFreshApi<TermWorkbooks[]>('/admin/term-workbooks');
+  const canReadSheets = useCan('sheets.read');
+  const workbooks = useFreshApi<TermWorkbooks[]>(canReadSheets ? '/admin/term-workbooks' : null);
   const byTerm = new Map(student.terms.map((t) => [t.termId, t]));
   const sheetOf = (termId: string) => workbooks.data?.find((w) => w.term.id === termId);
-  /** True or false once the term's sheets are known; undefined while loading; null on error. */
-  const activeSheet = (termId: string) =>
-    workbooks.error ? null : workbooks.data ? !!sheetOf(termId)?.active : undefined;
+  /**
+   * True or false once the term's sheets are known; undefined while loading; null on error.
+   * Someone who may not read sheets is not held back: the server refuses, in words, a term without
+   * an active sheet or with a sync running.
+   */
+  const activeSheet = (termId: string) => {
+    if (!canReadSheets) return true;
+    if (workbooks.error) return null;
+    return workbooks.data ? !!sheetOf(termId)?.active : undefined;
+  };
   return (
     <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
       <Table>
@@ -163,19 +172,21 @@ export function StudentTerms({ student, readOnly }: { student: Student; readOnly
                 <TableCell className="text-right">
                   <div className="flex flex-wrap items-start justify-end gap-2">
                     {readOnly ? null : <AssignDialog student={student} term={term} current={t} />}
-                    <StudentSyncButton
-                      student={student}
-                      term={term}
-                      current={t}
-                      disabledReason={studentSyncDisabledReason({
-                        readOnly,
-                        // If the status cannot be loaded, the server still refuses a locked one.
-                        generationStatus: generation.error ? 'ACTIVE' : generation.data?.status,
-                        enrolled: !!t,
-                        activeSheet: activeSheet(term.id),
-                        syncRunning: !!sheetOf(term.id)?.runningJobId,
-                      })}
-                    />
+                    <Can permission="students.sync_one">
+                      <StudentSyncButton
+                        student={student}
+                        term={term}
+                        current={t}
+                        disabledReason={studentSyncDisabledReason({
+                          canAssign: !readOnly,
+                          // If the status cannot be loaded, the server still refuses a locked one.
+                          generationStatus: generation.error ? 'ACTIVE' : generation.data?.status,
+                          enrolled: !!t,
+                          activeSheet: activeSheet(term.id),
+                          syncRunning: !!sheetOf(term.id)?.runningJobId,
+                        })}
+                      />
+                    </Can>
                   </div>
                 </TableCell>
               </TableRow>

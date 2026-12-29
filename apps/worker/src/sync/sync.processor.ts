@@ -19,6 +19,7 @@ import { failJob, runSourceSync, type SyncLogger } from '@ssrs/sync';
 import { DelayedError, Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { WORKER_ENV, type WorkerEnv } from '../config/env.js';
+import { FollowupQueue } from '../followup/followup-queue.js';
 import { PrismaService } from '../infra/prisma.service.js';
 
 /** Same keys as apps/api/src/auth/session.service.ts. */
@@ -58,6 +59,7 @@ export class SyncProcessor implements OnApplicationBootstrap, OnApplicationShutd
     @Inject(WORKER_ENV) private readonly env: WorkerEnv,
     @Inject(SHEETS_READER) private readonly reader: SheetsReader,
     private readonly prisma: PrismaService,
+    private readonly followup: FollowupQueue,
   ) {}
 
   private syncLogger(jobId: string): SyncLogger {
@@ -115,7 +117,12 @@ export class SyncProcessor implements OnApplicationBootstrap, OnApplicationShutd
   async process(job: Job<SyncSourceJobData>, token?: string): Promise<string> {
     const { syncJobId } = job.data;
     const outcome = await runSourceSync(
-      { prisma: this.prisma.client, reader: this.reader, logger: this.syncLogger(syncJobId) },
+      {
+        prisma: this.prisma.client,
+        reader: this.reader,
+        logger: this.syncLogger(syncJobId),
+        followup: this.followup.syncDeps,
+      },
       syncJobId,
       { attempt: job.attemptsMade + 1, maxAttempts: job.opts.attempts ?? SYNC_JOB_ATTEMPTS },
     );

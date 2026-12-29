@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -16,10 +16,13 @@ import { Button } from '@/components/ui/button';
 
 /**
  * Confirmation for consequential actions. The trigger is rendered through base-ui's `render`
- * prop, so pass a Button element. `onConfirm` may be async; the dialog closes when it settles.
+ * prop, so pass a Button element. Without one (opened from a menu, which is gone by then), pass
+ * `open` with `onOpenChange`, and in `finalFocus` where the focus goes afterwards. `onConfirm` may be async; the dialog closes when it settles.
  */
 export function Confirm({
   trigger,
+  open: controlled,
+  finalFocus,
   title,
   description,
   confirmLabel,
@@ -29,7 +32,9 @@ export function Confirm({
   onOpenChange,
   onConfirm,
 }: {
-  trigger: ReactElement;
+  trigger?: ReactElement;
+  open?: boolean;
+  finalFocus?: ComponentProps<typeof AlertDialogContent>['finalFocus'];
   title: string;
   description: ReactNode;
   confirmLabel: string;
@@ -42,7 +47,8 @@ export function Confirm({
   onOpenChange?(open: boolean): void;
   onConfirm(): unknown;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOpen] = useState(false);
+  const open = controlled ?? ownOpen;
   const [busy, setBusy] = useState(false);
   const change = (next: boolean) => {
     setOpen(next);
@@ -50,8 +56,8 @@ export function Confirm({
   };
   return (
     <AlertDialog open={open} onOpenChange={change}>
-      <AlertDialogTrigger render={trigger} />
-      <AlertDialogContent>
+      {trigger ? <AlertDialogTrigger render={trigger} /> : null}
+      <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

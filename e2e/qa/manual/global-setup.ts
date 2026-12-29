@@ -9,6 +9,7 @@ import {
   ROOT,
   WEB_URL,
   assertPortFree,
+  createStaff,
   requireBuilt,
   serviceEnv,
   start,
@@ -43,18 +44,7 @@ export default async function globalSetup(): Promise<void> {
     { cwd: path.join(ROOT, 'e2e'), env, encoding: 'utf8' },
   );
   if (flush.status !== 0) throw new Error(`Redis flush failed: ${flush.stderr}`);
-  const admin = spawnSync(
-    process.execPath,
-    [
-      'apps/api/dist/cli/create-admin.js',
-      '--username',
-      E2E.adminUser,
-      '--display-name',
-      'Registrar',
-    ],
-    { cwd: ROOT, env, input: E2E.adminPassword, encoding: 'utf8' },
-  );
-  if (admin.status !== 0) throw new Error(`create-admin failed: ${admin.stderr || admin.stdout}`);
+  createStaff(env);
 
   const api = start('api', API_ARGS, env);
   const worker = start('worker', ['apps/worker/test/qa/manual-worker.mjs'], env, ROOT);

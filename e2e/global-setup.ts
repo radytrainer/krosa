@@ -1,14 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepareTestDatabase } from '@ssrs/database/testing';
 import { loadRootEnv } from '@ssrs/shared/node';
 import {
   API_URL,
   E2E,
+  FOLLOWUP_FILES_DIR,
   ROOT,
   WEB_URL,
   assertPortFree,
+  createStaff,
   requireBuilt,
   serviceEnv,
   start,
@@ -21,7 +23,7 @@ export const PIDS_FILE = path.join(ROOT, 'e2e', 'test-results', 'pids.json');
 /**
  * Brings up the production builds of the API, worker and web app against the test database, with
  * the Google Sheets fixture (SHEETS_TEST_MODE=fixtures). Starts from an empty, migrated database
- * and one administrator created through the real CLI.
+ * and a Manager and an Admin created through the real CLI.
  */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   loadRootEnv();
@@ -47,18 +49,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   );
   if (flush.status !== 0) throw new Error(`Redis flush failed: ${flush.stderr}`);
 
-  const admin = spawnSync(
-    process.execPath,
-    [
-      'apps/api/dist/cli/create-admin.js',
-      '--username',
-      E2E.adminUser,
-      '--display-name',
-      'Registrar',
-    ],
-    { cwd: ROOT, env, input: E2E.adminPassword, encoding: 'utf8' },
-  );
-  if (admin.status !== 0) throw new Error(`create-admin failed: ${admin.stderr || admin.stdout}`);
+  createStaff(env);
+  mkdirSync(FOLLOWUP_FILES_DIR, { recursive: true });
 
   // The fake Telegram server runs before the worker, which checks the bot with getMe at start.
   const stopTelegram = await startFakeTelegram();

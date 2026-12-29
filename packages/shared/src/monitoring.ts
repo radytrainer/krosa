@@ -53,8 +53,9 @@ export interface GradeScaleInfo {
 }
 
 export interface LastSyncInfo {
-  sourceId: string;
-  label: string;
+  /** The sheet and its job (sourceId, label, spreadsheetTitle, jobId): null without `sheets.read`. */
+  sourceId: string | null;
+  label: string | null;
   spreadsheetTitle: string | null;
   /** null: the term has a sheet but was never synced. */
   lastSyncedAt: string | null;

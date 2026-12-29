@@ -6,7 +6,8 @@ import type {
   MonitoringSubjectSummaryView,
   MonitoringTermSubjectsView,
 } from '@ssrs/shared';
-import { Roles } from '../auth/decorators.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import {
   SubjectQueryDto,
   SubjectStudentsQueryDto,
@@ -18,7 +19,7 @@ import { MonitoringService } from './monitoring.service.js';
 /** Subject monitoring: read-only, never cached, not audited (docs/api-specification.md). */
 @ApiTags('admin: monitoring')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('monitoring.read')
 @Controller('admin/monitoring')
 export class MonitoringController {
   constructor(private readonly monitoring: MonitoringService) {}
@@ -33,18 +34,23 @@ export class MonitoringController {
     @Param('generationId', ParseUUIDPipe) generationId: string,
     @Param('termNumber', TermNumberPipe) termNumber: number,
     @Query() query: TermSubjectsQueryDto,
+    @CurrentUser() user: AuthUser,
   ): Promise<MonitoringTermSubjectsView> {
     return this.monitoring.termSubjects(
       generationId,
       termNumber,
       query.includeArchived,
       query.sort,
+      user.permissions.has('sheets.read'),
     );
   }
 
   @Get('subjects/summary')
-  subjectSummary(@Query() query: SubjectQueryDto): Promise<MonitoringSubjectSummaryView> {
-    return this.monitoring.subjectSummary(query);
+  subjectSummary(
+    @Query() query: SubjectQueryDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<MonitoringSubjectSummaryView> {
+    return this.monitoring.subjectSummary(query, user.permissions.has('sheets.read'));
   }
 
   @Get('subjects/students')

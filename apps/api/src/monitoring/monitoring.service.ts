@@ -21,6 +21,7 @@ import {
   subjectRef,
   summarize,
   toStudentRow,
+  withoutSheet,
   SubjectStudentsService,
   type OfferingRow,
   type SubjectStudent,
@@ -160,12 +161,16 @@ export class MonitoringService {
     };
   }
 
-  /** Page 1. Four queries for every subject of the term together. */
+  /**
+   * Page 1. Four queries for every subject of the term together. `showSheet`: the caller holds
+   * `sheets.read`; without it the last sync names no sheet or job.
+   */
   async termSubjects(
     generationId: string,
     termNumber: number,
     includeArchived: boolean,
     sort: MonitoringSubjectSort,
+    showSheet: boolean,
   ): Promise<MonitoringTermSubjectsView> {
     const ctx = await this.subjects.loadTerm(generationId, termNumber);
     const shown = ctx.offerings.filter((o) => includeArchived || o.status === 'ACTIVE');
@@ -192,13 +197,16 @@ export class MonitoringService {
       generation: ctx.generation,
       term: termRef(ctx),
       gradeScale: ctx.gradeScale,
-      lastSync: ctx.lastSync,
+      lastSync: showSheet ? ctx.lastSync : withoutSheet(ctx.lastSync),
       subjects,
     };
   }
 
   /** Page 2 header and statistics. Five queries. */
-  async subjectSummary(query: SubjectQueryDto): Promise<MonitoringSubjectSummaryView> {
+  async subjectSummary(
+    query: SubjectQueryDto,
+    showSheet: boolean,
+  ): Promise<MonitoringSubjectSummaryView> {
     const sel = await this.select(query);
     const { ctx, offering } = sel;
     const [all, issues] = await Promise.all([
@@ -258,7 +266,7 @@ export class MonitoringService {
         withdrawnByProgramSwitch: stats.withdrawnByProgramSwitch,
         missingFromSheet: stats.missingFromSheet,
       },
-      lastSync: ctx.lastSync,
+      lastSync: showSheet ? ctx.lastSync : withoutSheet(ctx.lastSync),
     };
   }
 

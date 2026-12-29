@@ -1,14 +1,14 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { NoQueryDto, ResultsQueryDto } from './results.dto.js';
 import { ResultsService } from './results.service.js';
 
 /** STU-01: the student is always the session's user; no route takes a student identifier. */
 @ApiTags('student')
 @ApiCookieAuth()
-@Roles('STUDENT')
+@RequirePermission('results.own.read')
 @Controller('student/me')
 export class StudentResultsController {
   constructor(private readonly results: ResultsService) {}

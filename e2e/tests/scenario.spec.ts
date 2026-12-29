@@ -32,7 +32,10 @@ const STUDENT = {
   name: 'DARA SOK',
   newPassword: testStudentPassword(),
 };
+/** The Manager: every academic step. */
 let admin: Page;
+/** The Admin: accounts and passwords only. */
+let accounts: Page;
 let student: Page;
 let temporaryPassword = '';
 
@@ -50,6 +53,14 @@ async function newPage(browser: Browser): Promise<Page> {
 
 const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
+
+/** Opens the scenario's student from the list. Searches first: other specs leave students in newer
+ *  generations, which fill the first page. */
+async function openStudent(page: Page) {
+  await nav(page, 'Students').click();
+  await page.getByLabel('Search students').fill(STUDENT.id);
+  await page.getByRole('link', { name: STUDENT.name }).click();
+}
 
 /** Counts the tab detections (POST .../detect) a page sends from now on. */
 function countDetections(page: Page) {
@@ -91,11 +102,12 @@ async function confirmReplacement(page: Page) {
 
 test.beforeAll(async ({ browser }) => {
   admin = await newPage(browser);
+  accounts = await newPage(browser);
   student = await newPage(browser);
 });
 
-test('1. the administrator signs in', async () => {
-  await signIn(admin, E2E.adminUser, E2E.adminPassword);
+test('1. the manager signs in', async () => {
+  await signIn(admin, E2E.managerUser, E2E.managerPassword);
   await expect(admin).toHaveURL(/\/admin$/);
   await expect(admin.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 });
@@ -360,20 +372,34 @@ test('5d. the "Start this sync?" dialog opens only from a click on this visit', 
   expect(await jobCount()).toBe(before + 2);
 });
 
-test('6. issues a temporary password to a student', async () => {
-  await nav(admin, 'Students').click();
-  await admin.getByRole('link', { name: STUDENT.name }).click();
-  await admin.getByRole('button', { name: 'Issue password' }).click();
-  await admin.getByRole('alertdialog').getByRole('button', { name: 'Issue password' }).click();
-  const shown = admin.getByRole('dialog').locator('code');
+test('6. the Admin issues a temporary password to a student; the manager cannot', async () => {
+  await openStudent(admin);
+  // The Students list stays mounted, hidden, and has a line like this one too.
+  await expect(admin.getByText(/ask the Admin/).filter({ visible: true })).toHaveCount(1);
+  await expect(admin.getByRole('button', { name: /Issue password|Reset password/ })).toHaveCount(0);
+  await expect(admin.getByRole('button', { name: /(Dis|En)able account/ })).toHaveCount(0);
+
+  await signIn(accounts, E2E.adminUser, E2E.adminPassword);
+  await expect(accounts).toHaveURL(/\/admin\/users$/);
+  await nav(accounts, 'Student accounts').click();
+  await accounts.getByLabel('Search student accounts').fill(STUDENT.id);
+  await expect(accounts).toHaveURL(new RegExp(`q=${STUDENT.id}`));
+  // The Admin sees the account, with no way to the student's marks.
+  const row = accounts.getByRole('row', { name: new RegExp(STUDENT.id) });
+  await expect(row).toContainText(STUDENT.name);
+  await expect(row.getByRole('link')).toHaveCount(0);
+  await row.getByRole('button', { name: /^Issue password/ }).click();
+  await accounts.getByRole('alertdialog').getByRole('button', { name: 'Issue password' }).click();
+  const shown = accounts.getByRole('dialog').locator('code');
   await expect(shown).toBeVisible();
   // Hidden by default (Item 1): show it to read it.
-  await admin.getByRole('dialog').getByRole('button', { name: 'Show password' }).click();
+  await accounts.getByRole('dialog').getByRole('button', { name: 'Show password' }).click();
   temporaryPassword = (await shown.textContent())?.trim() ?? '';
   expect(temporaryPassword.length).toBeGreaterThanOrEqual(12);
-  await admin.getByRole('button', { name: 'Done' }).click();
+  await accounts.getByRole('button', { name: 'Done' }).click();
+  await expect(row.getByRole('button', { name: /^Reset password/ })).toBeVisible();
 
-  // The admin's view of this student's results: Courses complete and Top scoring per term, with
+  // The manager's view of this student's results: Courses complete and Top scoring per term, with
   // the subject marked as hidden (the term is not released yet). No average, no credits.
   const top = admin.locator('[data-slot="top-scoring"]');
   await expect(top).toContainText('Logic');
@@ -405,7 +431,7 @@ test('8. sees no scores until the term is released', async () => {
   await expect(student.getByText('No results for this term yet')).toBeVisible();
 });
 
-test('9. an administrator releases the term and the student sees it at once', async () => {
+test('9. the manager releases the term and the student sees it at once', async () => {
   await nav(admin, 'Generations').click();
   await admin.getByRole('link', { name: 'GEN2027' }).click();
   await admin.getByRole('button', { name: 'Release scores' }).click();
@@ -515,8 +541,7 @@ async function setLogicMarks(mark: number | null, restore?: { id: string; mark: 
 }
 
 test('9a. final scores and grades are coloured by tone, readable in light and dark', async ({}, info) => {
-  await nav(admin, 'Students').click();
-  await admin.getByRole('link', { name: STUDENT.name }).click();
+  await openStudent(admin);
   await expect(admin.getByRole('heading', { name: STUDENT.name })).toBeVisible();
   const adminStudentPage = admin.url();
 

@@ -13,7 +13,7 @@ import {
 import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
   ConfirmMappingDto,
@@ -24,12 +24,13 @@ import { SheetMappingsService } from './sheet-mappings.service.js';
 
 @ApiTags('admin: term workbook mappings')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('sheets.manage')
 @Controller('admin/sources/:id')
 export class SheetMappingsController {
   constructor(private readonly mappings: SheetMappingsService) {}
 
   @Get('mappings')
+  @RequirePermission('sheets.read')
   list(@Param('id', ParseUUIDPipe) sourceId: string) {
     return this.mappings.list(sourceId);
   }
@@ -70,6 +71,7 @@ export class SheetMappingsController {
 
   /** The newest usable preview of this sheet, or null. */
   @Get('preview')
+  @RequirePermission('sheets.read')
   latestPreview(@Param('id', ParseUUIDPipe) sourceId: string) {
     return this.mappings.latestPreview(sourceId);
   }
@@ -86,6 +88,7 @@ export class SheetMappingsController {
 
   /** One page of a preview's issues; the preview itself carries only counts. */
   @Get('preview/:previewId/issues')
+  @RequirePermission('sheets.read')
   previewIssues(
     @Param('id', ParseUUIDPipe) sourceId: string,
     @Param('previewId', ParseUUIDPipe) previewId: string,

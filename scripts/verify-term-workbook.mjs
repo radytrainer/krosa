@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs term-workbook detection on a real workbook and prints a report (docs/verify-sprint-1.md).
+// Runs term-workbook detection on a real workbook and prints a report (docs/verifying-term-workbooks.md).
 // Read-only: nothing reaches the database, and no names or marks are printed.
 //
 //   node scripts/verify-term-workbook.mjs --xlsx "<file.xlsx>" [--generation GEN2027] [--term 1]

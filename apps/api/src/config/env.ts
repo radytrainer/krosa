@@ -1,5 +1,20 @@
-import { envFields, parseEnv } from '@ssrs/shared';
+import {
+  envFields,
+  followupConfigStatus,
+  followupFilesConfig,
+  followupFilesEnvFields,
+  parseEnv,
+  requireNodeEnvForLocalFiles,
+} from '@ssrs/shared';
 import { z } from 'zod';
+
+/** Blank means "not set" (env files and Compose pass empty strings). */
+function blankAsUnset<T extends z.ZodType>(schema: T) {
+  return z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    schema.optional(),
+  );
+}
 
 export const apiEnvSchema = z
   .object({
@@ -84,6 +99,45 @@ export const apiEnvSchema = z
         .regex(/^[A-Za-z0-9_]{5,32}$/, 'must be 5-32 letters, digits or _ (no @)')
         .optional(),
     ),
+    /**
+     * Follow-up integration, Part B (decisions.md FU14). Off unless FOLLOWUP_POSTS_ENABLED
+     * is true (FU15). The API only checks the switch and that the three are set (and the URL is
+     * https outside development and test) to decide whether a release queues posts; the worker
+     * sends them. The password is dropped right after the check below.
+     */
+    FOLLOWUP_POSTS_ENABLED: envFields.optInFlag,
+    FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
+    FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
+    FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
+    /**
+     * Follow-up integration, Part A: lowercase hex SHA-256 of the shared API key(s), comma
+     * separated, at most 2 (current + next, for rotation). Blank: the integration routes answer
+     * 404. Never logged; a bad value is reported by name only.
+     */
+    INTEGRATION_API_KEY_HASHES: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const hashes = (v ?? '')
+          .split(',')
+          .map((h) => h.trim())
+          .filter((h) => h.length > 0);
+        const valid =
+          hashes.length <= 2 &&
+          hashes.every((h) => /^[0-9a-f]{64}$/.test(h)) &&
+          new Set(hashes).size === hashes.length;
+        if (!valid) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'must be at most 2 distinct lowercase hex SHA-256 hashes, comma separated',
+          });
+          return z.NEVER;
+        }
+        return hashes;
+      }),
+    /** GET /integration/students/:studentId (marks). Off by default: it answers 404 (FU15). */
+    INTEGRATION_STUDENT_RESULTS_ENABLED: envFields.optInFlag,
+    ...followupFilesEnvFields,
   })
   .superRefine((env, ctx) => {
     if (env.SESSION_HEARTBEAT_INTERVAL_SECONDS * 3 > env.SESSION_IDLE_TIMEOUT_SECONDS) {
@@ -118,8 +172,12 @@ export const apiEnvSchema = z
       });
     }
   })
-  .transform(({ COOKIE_SECURE, ...env }) => ({
+  .transform(({ COOKIE_SECURE, FOLLOWUP_PASSWORD, ...env }, ctx) => ({
     ...env,
+    /** Null: follow-up photos and files are off. */
+    followupFiles: followupFilesConfig(env, ctx),
+    // Only whether Follow-up is on (and why not) is kept; never the password.
+    followup: followupConfigStatus({ ...env, FOLLOWUP_PASSWORD }),
     COOKIE_SECURE:
       COOKIE_SECURE === undefined
         ? env.WEB_ORIGIN.startsWith('https://')
@@ -153,7 +211,9 @@ export const apiEnvSchema = z
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 
 export function loadApiEnv(source: Record<string, string | undefined> = process.env): ApiEnv {
-  return parseEnv(apiEnvSchema, source);
+  const env = parseEnv(apiEnvSchema, source);
+  requireNodeEnvForLocalFiles(env.followupFiles, source);
+  return env;
 }
 
 export const API_ENV = Symbol('API_ENV');

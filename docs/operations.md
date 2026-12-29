@@ -54,29 +54,29 @@ confirm the certificate renews (Caddy logs).
 - Archive the generation of students who have left (Generations → Archive): its data becomes
   read-only.
 - Check each term's release state on its generation page before telling students.
-- Remove administrator accounts of staff who no longer need access.
+- The Admin disables the accounts of staff who no longer need access.
 
 ## 4. Common tasks
 
-| Task                             | How                                                                                                                                                                                      |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add an administrator             | `ssrs run --rm --no-deps api node dist/cli/create-admin.js --username <name>`                                                                                                            |
-| A student forgot their password  | Admin portal → Students → the student → _Reset password_                                                                                                                                 |
-| Issue first passwords to a class | Students → _Issue credentials_ → by generation and class → CSV                                                                                                                           |
-| Disable an account               | Students → the student → _Disable account_ (signs them out everywhere)                                                                                                                   |
-| A sync failed                    | Sync center → the job: the failure code and every rejected row with its sheet location. Fix the sheet, then _Retry_                                                                      |
-| Release results to students      | Generations → the generation → _Release scores_ on the term                                                                                                                              |
-| Change a term's sheet            | Generations → the generation → _Edit_ on the term → _Replace_. Review the tabs, run and confirm the preview, then _Sync now_ ([google-sheets-template.md §6](google-sheets-template.md)) |
-| Disconnect a term's sheet        | Same dialog → _Remove_. Scores stay. Blocked during a sync or while a new sheet is waiting                                                                                               |
-| Rotate the Google key            | [runbook.md](runbook.md) "Rotate a secret"                                                                                                                                               |
-| Rotate `JWT_ACCESS_SECRET`       | [runbook.md](runbook.md) "Rotate a secret" (signs everyone out)                                                                                                                          |
+| Task                             | How                                                                                                                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a staff account              | The Admin: Staff accounts → _New account_, choose the role, hand over the temporary password. The first Admin is created on the server ([runbook.md](runbook.md) "Deploy the roles release", step 7) |
+| A student forgot their password  | The Admin: Student accounts → the student → _Reset password_. Managers and Coordinators ask the Admin                                                                                                |
+| Issue first passwords to a class | The Admin: Student accounts → _Issue credentials_ → by generation and class → CSV                                                                                                                    |
+| Disable an account               | The Admin: Student accounts or Staff accounts → the person → _Disable_ (signs them out everywhere)                                                                                                   |
+| A sync failed                    | Sync center → the job: the failure code and every rejected row with its sheet location. Fix the sheet, then _Retry_                                                                                  |
+| Release results to students      | Generations → the generation → _Release scores_ on the term                                                                                                                                          |
+| Change a term's sheet            | Generations → the generation → _Edit_ on the term → _Replace_. Review the tabs, run and confirm the preview, then _Sync now_ ([google-sheets-template.md §6](google-sheets-template.md))             |
+| Disconnect a term's sheet        | Same dialog → _Remove_. Scores stay. Blocked during a sync or while a new sheet is waiting                                                                                                           |
+| Rotate the Google key            | [runbook.md](runbook.md) "Rotate a secret"                                                                                                                                                           |
+| Rotate `JWT_ACCESS_SECRET`       | [runbook.md](runbook.md) "Rotate a secret" (signs everyone out)                                                                                                                                      |
 
 ## 5. Pilot plan (first deployment)
 
 Start with **one generation** before moving the whole school onto the system.
 
 1. **Prepare (week 0).** Install on the server ([beta-checklist.md](beta-checklist.md)). Create
-   one administrator per registrar. Take a backup and run the restore drill.
+   one Admin for accounts and passwords, and one Manager or Coordinator account per registrar. Take a backup and run the restore drill.
 2. **Connect one generation.** Create the generation, connect each term's sheet, detect its tabs,
    confirm each subject and fix what is reported in the sheet. Then sync. Compare 10–20 students'
    final scores with the spreadsheet by hand.

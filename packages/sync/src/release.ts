@@ -57,7 +57,8 @@ export interface TermReleaseChange {
 /**
  * Shows or hides every subject of a term, inside the caller's transaction, and makes cached
  * student results stale at once. Marks the subjects as set by an admin (`visibility_overridden`),
- * which nothing reads today. Returns null when the term has no subject. The caller audits.
+ * which nothing reads today. Every release, also of a visible term, leaves one Follow-up run: the
+ * worker adds the students who failed (docs/plan-student-followup.md §8). Returns null when the term has no subject. The caller audits.
  */
 export async function setTermVisibility(
   tx: Tx,
@@ -78,6 +79,7 @@ export async function setTermVisibility(
     where: { id: term.generationId },
     data: { cacheVersion: { increment: 1 } },
   });
+  if (visible) await tx.followupReleaseRun.create({ data: { termId } });
   const after = await termReleaseFacts(tx, termId);
   return {
     termId,

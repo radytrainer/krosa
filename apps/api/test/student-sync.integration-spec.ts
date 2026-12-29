@@ -7,6 +7,7 @@ import {
 } from '@ssrs/sheets/testing';
 import { runSourceSync } from '@ssrs/sync';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -158,7 +159,11 @@ describe('Student sync (integration)', () => {
   });
 
   it('is for admins only', async () => {
-    const issued = await admin.post(`${V1}/students/${studentId}/reset-password`).expect(200);
+    const issued = await (
+      await accountAdmin(ctx)
+    )
+      .post(`${V1}/students/${studentId}/reset-password`)
+      .expect(200);
     const student = api(await login(ctx, code(S), issued.body.temporaryPassword));
     await student
       .post('/api/v1/auth/change-password', {

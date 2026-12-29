@@ -1,10 +1,17 @@
 import { BadRequestException, type ArgumentMetadata, type PipeTransform } from '@nestjs/common';
 
-function hasNul(value: unknown): boolean {
-  if (typeof value === 'string') return value.includes('\u0000');
-  if (Array.isArray(value)) return value.some(hasNul);
-  if (typeof value === 'object' && value !== null) {
-    return Object.entries(value).some(([k, v]) => hasNul(k) || hasNul(v));
+/** A list of what is left, not recursion: the depth of a body comes from the request. */
+function hasNul(input: unknown): boolean {
+  const todo = [input];
+  while (todo.length > 0) {
+    const value = todo.pop();
+    if (typeof value === 'string') {
+      if (value.includes('\u0000')) return true;
+    } else if (Array.isArray(value)) {
+      for (const item of value) todo.push(item);
+    } else if (typeof value === 'object' && value !== null) {
+      for (const [k, v] of Object.entries(value)) todo.push(k, v);
+    }
   }
   return false;
 }

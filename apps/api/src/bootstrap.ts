@@ -1,8 +1,10 @@
+import type { IncomingMessage } from 'node:http';
 import { ValidationPipe, VersioningType, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import { FOLLOWUP_DOC_LIMITS } from '@ssrs/shared';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
@@ -11,6 +13,17 @@ import { RejectNulPipe } from './common/reject-nul.pipe.js';
 import type { ApiEnv } from './config/env.js';
 
 export const API_PREFIX = 'api';
+
+/** Adding and editing a follow-up comment: the only JSON bodies larger than Express's 100 kB. */
+const COMMENT_ROUTE =
+  /^(?:POST \/api\/v1\/admin\/followup\/cards\/[^/?]+\/comments|PATCH \/api\/v1\/admin\/followup\/comments\/[^/?]+)\/?(?:\?|$)/i;
+
+function isCommentJson(req: IncomingMessage): boolean {
+  return (
+    COMMENT_ROUTE.test(`${req.method} ${req.url}`) &&
+    /^application\/json\b/i.test(req.headers['content-type'] ?? '')
+  );
+}
 
 /** Applies global middleware and settings. Shared by main.ts and integration tests. */
 export function configureApp(app: NestExpressApplication, env: ApiEnv): void {
@@ -37,6 +50,9 @@ export function configureApp(app: NestExpressApplication, env: ApiEnv): void {
       maxAge: 600,
     });
   }
+  app.useBodyParser('json', { limit: FOLLOWUP_DOC_LIMITS.bytes + 1024, type: isCommentJson });
+  // Every other route: Nest leaves its own JSON parser out once there is one.
+  app.useBodyParser('json');
   app.setGlobalPrefix(API_PREFIX);
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 

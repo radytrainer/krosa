@@ -42,6 +42,7 @@ const REFUSALS: Record<
   NAME_EDITED: `An admin corrected this student's name, so the account is a real student. ${LEFT_INSTEAD}`,
   SIGNED_IN: `This student has signed in, so the account is in use. ${LEFT_INSTEAD}`,
   PASSWORD_CHANGED: `This student has chosen their own password, so the account is in use. ${LEFT_INSTEAD}`,
+  HAS_FOLLOWUP_CARD: `This student has a follow-up card. ${LEFT_INSTEAD}`,
   LISTED_IN_ROSTER: 'Remove this student from the ALL tab, sync, then delete.',
   SYNC_RUNNING: 'A sync of this generation is running. Try again when it has finished.',
   GENERATION_ARCHIVED:

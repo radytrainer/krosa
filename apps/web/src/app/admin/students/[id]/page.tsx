@@ -1,120 +1,34 @@
 'use client';
 
-import { Check, Copy, Eye, EyeOff, KeyRound, Power, ShieldAlert } from 'lucide-react';
+import { KeyRound, Power, ShieldAlert } from 'lucide-react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
+import { CredentialDialog } from '@/components/admin/credential-dialog';
 import { DeleteStudentZone } from '@/components/admin/delete-student';
 import { EditStudentName } from '@/components/admin/edit-student-name';
 import { ExportTranscriptButton, StudyStatusCard } from '@/components/admin/student-transcript';
 import { StudentTerms } from '@/components/admin/student-terms';
+import { Can, useCan } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { AccountStatusPill } from '@/components/app/status';
 import { CardGridSkeleton, PageSkeleton, useLoading } from '@/components/app/loading';
 import { ErrorState } from '@/components/app/states';
+import { useVisitState } from '@/components/app/use-visit-state';
 import { ResultsTabs, defaultTerm } from '@/components/results/results-tabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { apiFetch } from '@/lib/api';
 import { formatDateTime, humanize } from '@/lib/format';
 import { json, useApi, useApiMutation } from '@/lib/query';
 import type { IssuedCredential, Student, StudentResultsView } from '@/lib/types';
 
-/**
- * Shows a just-issued temporary password once. It is not kept anywhere after closing, so only
- * Done closes it: an outside click or Esc would lose the password.
- */
-function CredentialDialog({
-  credential,
-  onClose,
-}: {
-  credential: IssuedCredential | null;
-  onClose(): void;
-}) {
-  const [copied, setCopied] = useState(false);
-  // Hidden by default, like every password field; Copy works either way.
-  const [shown, setShown] = useState(false);
-  const password = credential?.temporaryPassword ?? '';
-  return (
-    <Dialog open={credential !== null}>
-      <DialogContent showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Temporary password</DialogTitle>
-          <DialogDescription>
-            Give this to the student privately. It is shown only now, expires{' '}
-            {formatDateTime(credential?.expiresAt)}, and must be changed at first sign-in.
-          </DialogDescription>
-        </DialogHeader>
-        <dl className="space-y-3 rounded-lg bg-muted p-4">
-          <div>
-            <dt className="text-xs text-muted-foreground">Student ID</dt>
-            <dd className="font-mono">{credential?.studentCode}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Temporary password</dt>
-            <dd className="flex flex-wrap items-center gap-2">
-              <code
-                id="temporary-password"
-                data-slot="temporary-password"
-                className="text-lg font-semibold break-all"
-                aria-hidden={!shown}
-              >
-                {shown ? password : '•'.repeat(password.length)}
-              </code>
-              {shown ? null : <span className="sr-only">Hidden</span>}
-              <Button
-                variant="outline"
-                size="sm"
-                aria-controls="temporary-password"
-                aria-pressed={shown}
-                aria-label={shown ? 'Hide password' : 'Show password'}
-                onClick={() => setShown((v) => !v)}
-              >
-                {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-                {shown ? 'Hide' : 'Show'}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(password);
-                  setCopied(true);
-                }}
-              >
-                {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-                {copied ? 'Copied' : 'Copy'}
-              </Button>
-            </dd>
-          </div>
-        </dl>
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              setCopied(false);
-              setShown(false);
-              onClose();
-            }}
-          >
-            Done
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export default function StudentDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const [credential, setCredential] = useState<IssuedCredential | null>(null);
+  const canManage = useCan('students.manage');
+  const canIssue = useCan('users.credentials.issue');
+  const [credential, setCredential] = useVisitState<IssuedCredential | null>(null);
   const [term, setTerm] = useState<number | null>(null);
   /** `?term=2` (term number, e.g. from Subject monitoring) preselects that term's tab. */
   const linkedTerm = Number(useSearchParams().get('term'));
@@ -151,50 +65,60 @@ export default function StudentDetailPage() {
         }
         actions={
           <>
-            <EditStudentName student={s} />
-            <ExportTranscriptButton student={s} />
-            {account.status === 'DISABLED' ? (
-              <Button
-                variant="outline"
-                onClick={() => setStatus.mutate('ACTIVE')}
-                disabled={setStatus.isPending}
-              >
-                <Power aria-hidden />
-                Enable account
-              </Button>
-            ) : (
+            <Can permission="students.manage">
+              <EditStudentName student={s} />
+            </Can>
+            <Can permission="transcripts.read">
+              <ExportTranscriptButton student={s} />
+            </Can>
+            <Can permission="users.manage">
+              {account.status === 'DISABLED' ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setStatus.mutate('ACTIVE')}
+                  disabled={setStatus.isPending}
+                >
+                  <Power aria-hidden />
+                  Enable account
+                </Button>
+              ) : (
+                <Confirm
+                  trigger={
+                    <Button variant="outline">
+                      <Power aria-hidden />
+                      Disable account
+                    </Button>
+                  }
+                  title={`Disable ${s.fullName}'s account?`}
+                  description="The student is signed out everywhere and cannot sign in until the account is enabled again. Results are kept."
+                  confirmLabel="Disable account"
+                  destructive
+                  onConfirm={() => setStatus.mutateAsync('DISABLED')}
+                />
+              )}
+            </Can>
+            <Can permission="users.credentials.issue">
               <Confirm
                 trigger={
-                  <Button variant="outline">
-                    <Power aria-hidden />
-                    Disable account
+                  <Button disabled={account.status === 'DISABLED'}>
+                    <KeyRound aria-hidden />
+                    {account.status === 'PENDING' ? 'Issue password' : 'Reset password'}
                   </Button>
                 }
-                title={`Disable ${s.fullName}'s account?`}
-                description="The student is signed out everywhere and cannot sign in until the account is enabled again. Results are kept."
-                confirmLabel="Disable account"
-                destructive
-                onConfirm={() => setStatus.mutateAsync('DISABLED')}
+                title={
+                  account.status === 'PENDING'
+                    ? 'Issue a temporary password?'
+                    : 'Reset the password?'
+                }
+                description={
+                  account.status === 'PENDING'
+                    ? 'This activates the account. The student must choose a new password at first sign-in.'
+                    : 'The current password stops working, the student is signed out everywhere, and must choose a new password at next sign-in.'
+                }
+                confirmLabel={account.status === 'PENDING' ? 'Issue password' : 'Reset password'}
+                onConfirm={() => reset.mutateAsync(undefined)}
               />
-            )}
-            <Confirm
-              trigger={
-                <Button disabled={account.status === 'DISABLED'}>
-                  <KeyRound aria-hidden />
-                  {account.status === 'PENDING' ? 'Issue password' : 'Reset password'}
-                </Button>
-              }
-              title={
-                account.status === 'PENDING' ? 'Issue a temporary password?' : 'Reset the password?'
-              }
-              description={
-                account.status === 'PENDING'
-                  ? 'This activates the account. The student must choose a new password at first sign-in.'
-                  : 'The current password stops working, the student is signed out everywhere, and must choose a new password at next sign-in.'
-              }
-              confirmLabel={account.status === 'PENDING' ? 'Issue password' : 'Reset password'}
-              onConfirm={() => reset.mutateAsync(undefined)}
-            />
+            </Can>
           </>
         }
       />
@@ -249,6 +173,11 @@ export default function StudentDetailPage() {
                   </dd>
                 </div>
               </dl>
+              {canIssue ? null : (
+                <p className="text-sm text-muted-foreground">
+                  To issue or reset the password, or to disable the account, ask the Admin.
+                </p>
+              )}
               {account.locked ? (
                 <Alert variant="destructive">
                   <ShieldAlert aria-hidden />
@@ -261,14 +190,14 @@ export default function StudentDetailPage() {
               ) : null}
             </CardContent>
           </Card>
-          <StudyStatusCard student={s} />
+          <StudyStatusCard student={s} readOnly={!canManage} />
         </div>
 
         <Section
           title="Program and class by term"
           description="From each term's ALL tab. Earlier terms never change when a later term is synced."
         >
-          <StudentTerms student={s} readOnly={false} />
+          <StudentTerms student={s} readOnly={!canManage} />
         </Section>
 
         <Section
@@ -294,10 +223,20 @@ export default function StudentDetailPage() {
           )}
         </Section>
 
-        <DeleteStudentZone student={s} />
+        <Can permission="students.delete">
+          <DeleteStudentZone student={s} />
+        </Can>
       </div>
 
-      <CredentialDialog credential={credential} onClose={() => setCredential(null)} />
+      <CredentialDialog
+        credential={credential ? { ...credential, identifier: credential.studentCode } : null}
+        person="the student"
+        identifierLabel="Student ID"
+        onClose={() => {
+          setCredential(null);
+          reset.reset();
+        }}
+      />
     </>
   );
 }

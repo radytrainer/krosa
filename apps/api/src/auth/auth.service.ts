@@ -13,6 +13,7 @@ import { API_ENV, type ApiEnv } from '../config/env.js';
 import { RateLimitedException } from '../common/rate-limited.exception.js';
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
+import { readAccess, type Access } from './access.js';
 import type { AuthUser } from './auth.types.js';
 import type { ChangePasswordDto, LoginDto, MeResponse } from './dto.js';
 import { lockedUntilAfterFailure } from './lockout.js';
@@ -105,7 +106,7 @@ export class AuthService {
 
     // One session per user (decisions.md SR1): the user row lock serializes logins of the same
     // account, so concurrent sign-ins leave exactly one active session.
-    const { session, replaced } = await this.prisma.client.$transaction(async (tx) => {
+    const { session, replaced, access } = await this.prisma.client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
       // Re-read under the lock: a disable, reset or lockout that committed after the checks
       // above must still stop this sign-in (nothing below runs, the transaction rolls back).
@@ -139,13 +140,15 @@ export class AuthService {
       });
       const ended = await this.sessions.revokeAllForUser(user.id, 'SIGNED_IN_ELSEWHERE', { tx });
       const issued = await this.sessions.createSession(user, meta, tx);
+      const granted = await readAccess(tx, user.id);
+      if (!granted) throw new UnauthorizedException(INVALID_CREDENTIALS);
       await this.audit.record(
         {
           action: 'auth.login.success',
           actorUserId: user.id,
           entityType: 'session',
           entityId: issued.principal.sessionId,
-          metadata: { role: user.role },
+          metadata: { role: granted.role?.code ?? null },
           context: meta,
         },
         tx,
@@ -163,13 +166,13 @@ export class AuthService {
           tx,
         );
       }
-      return { session: issued, replaced: ended };
+      return { session: issued, replaced: ended, access: granted };
     });
     // Before the response: the old sessions' tokens and live connections stop now.
     await this.sessions.announce(replaced);
     await this.lockout.clear(identifier, ip);
 
-    return { session, me: await this.me(user.id) };
+    return { session, me: await this.me(user.id, access) };
   }
 
   /** Account state that blocks a sign-in once the password is known to be correct. */
@@ -211,21 +214,16 @@ export class AuthService {
   }
 
   /**
-   * Re-authentication for a destructive admin action (delete a generation). Same budgets as
+   * The signed-in user's own password again, before a destructive action (delete a generation).
+   * Whether they may do it is the route's permission, not this check. Same budgets as
    * sign-in: the per-address and per-account rate limits, the Redis lockout and the account's
    * failure counter, so wrong passwords here count toward the login lockout. A wrong password is
    * 400 INVALID_PASSWORD, never 401 (the web would sign out). The password is never logged or
    * audited.
    */
-  async verifyAdminPassword(
-    principal: AuthUser,
-    password: string,
-    meta: RequestMeta,
-  ): Promise<void> {
+  async verifyOwnPassword(principal: AuthUser, password: string, meta: RequestMeta): Promise<void> {
     const user = await this.prisma.client.user.findUnique({ where: { id: principal.userId } });
-    if (!user || user.role !== 'ADMIN') {
-      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Admins only' });
-    }
+    if (!user) throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
     const identifier = user.username;
     const ip = meta.ip ?? 'unknown';
     const byIp = await this.limiter.hit('login:ip', ip, LOGIN_LIMITS.perIp);
@@ -461,12 +459,11 @@ export class AuthService {
     return this.sessions.heartbeat(principal.sessionId, principal.userId);
   }
 
-  async me(userId: string): Promise<MeResponse> {
+  async me(userId: string, access: Access): Promise<MeResponse> {
     const user = await this.prisma.client.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
-        role: true,
         username: true,
         displayName: true,
         mustChangePassword: true,
@@ -480,6 +477,8 @@ export class AuthService {
       });
     return {
       ...user,
+      role: access.role,
+      permissions: [...access.permissions].toSorted(),
       student: user.student ?? null,
       session: {
         idleTimeoutSeconds: this.env.SESSION_IDLE_TIMEOUT_SECONDS,

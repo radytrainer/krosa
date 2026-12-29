@@ -72,8 +72,8 @@ describe('Security hardening (integration)', () => {
     beforeEach(async () => resetState(ctx));
 
     it('allows 20 credential operations per admin per minute, shared across endpoints', async () => {
-      await seedUser(ctx, { ...ADMIN, role: 'ADMIN' });
-      await seedUser(ctx, { ...OTHER_ADMIN, role: 'ADMIN' });
+      await seedUser(ctx, { ...ADMIN, staffRole: 'ADMIN' });
+      await seedUser(ctx, { ...OTHER_ADMIN, staffRole: 'ADMIN' });
       const user = await seedUser(ctx, { ...STUDENT, role: 'STUDENT' });
       const student = await ctx.prisma.student.findUniqueOrThrow({ where: { userId: user.id } });
       const admin = api(await login(ctx, ADMIN.username, ADMIN.password));

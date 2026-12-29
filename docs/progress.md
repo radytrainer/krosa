@@ -5,7 +5,158 @@ Last verified: 2026-12-02, branch feature/export-trandscript (sections below car
 Legend: ✅ done · 🟡 in progress · ⬜ pending · ⛔ blocked · unverified = finished at the time, but the
 code was later removed or changed, so it cannot be checked now
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-29_
+
+## SITS integration guide and handover documents (2026-12-29)
+
+Documents only; code changed in comments only. New: [system-guide.md](system-guide.md) (how the system
+works, handover checklist), [README.md](README.md) (index), the SITS contract
+([integration/sits-student-sync.md](integration/sits-student-sync.md) and `.yaml`, decision FU16) and
+`AGENTS.md`. Finished documents moved to [archive/](archive/README.md). The guide's sample code was run
+against the API on `ssrs_test` with 405 invented students (3 pages), a wrong key and an unknown
+generation. Not verified: SITS itself, the beta server.
+
+## Automatic add on release, Phase 4 (2026-12-29, built, not deployed)
+
+Decisions AA1–AA7. Branch `feature/followup-phase4`. Migration `20261229120000_followup_release_runs`
+applied to `ssrs_test` and, with the owner's approval after a restore-tested backup, to the local
+`ssrs` (2026-12-29); `krosa_beta` waits for approval. Team mode:
+task-reviewer and security-reviewer PASS; their code findings were fixed and not reviewed again.
+QA PASS, no product defect.
+
+| Check                  | Result                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                   |
+| unit                   | 885 pass                                                                                                               |
+| integration            | 1,172 pass, 5 skipped                                                                                                  |
+| e2e                    | 105 pass, 11 skipped; the 11 session-rule tests pass in their own run                                                  |
+| Acceptance             | 20 of 20 checks through the built API and worker, with workbooks read from files                                       |
+| Way back               | on a copy of `ssrs_test`: stops when System has added anything, otherwise restores the old schema                      |
+| Not verified           | real Google Sheets, the beta server, a real phone; the retry waits and an unconfirmed grade scale only by worker tests |
+
+## Permanent file deletion, action menus, moves in the thread (2026-12-29, built, not deployed)
+
+The owner's choice (decisions.md FL5, LB10). A deleted file or photo cannot be restored: the worker
+removes the stored file on its next run. Files and the photo have a "…" menu (Download, Delete;
+Replace, Delete), with the confirmation after it. Moving a student out or back shows as a centred line
+between the comments. No migration. Team mode without the QA agent: security and code review PASS;
+their findings are fixed (a replacement whose storing fails keeps the old photo). Tests on `ssrs_test`
+only: the affected API, worker, web and end-to-end tests. Not verified: real S3 and GuardDuty, a real
+touch device, the full suites. Before this version starts on a database with files, see the runbook:
+files deleted earlier under the 30-day promise go on the first run.
+
+## Formatted reason and same-size board cards (2026-12-29, built, not deployed)
+
+Decisions LB8 and LB9. Branch `feature/followup-phase1`. Migration `20261229110000_followup_rich_reason`
+applied to `ssrs_test` and, with the owner's approval after a restore-tested backup, to the local
+`ssrs` (2026-12-29); `krosa_beta` waits for approval. Team mode without the
+QA agent (the owner tests by hand): task-reviewer and security-reviewer PASS; their findings were fixed
+or accepted, and the fixes not reviewed again.
+
+| Check                  | Result                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                    |
+| unit                   | pass                                                                                                                    |
+| integration            | the affected files only: 216 pass in the API, 20 pass in the database package                                           |
+| e2e                    | `followup`, `followup-files` and `roles` specs, 27 pass, before the last small API fixes                                |
+| Way back               | `reverts/20261229110000_followup_rich_reason.sql` run on `ssrs_test` through db-guard, then the migration applied again |
+| Not verified           | the full integration and e2e suites, a real phone, a screen reader, a board with many very large reasons                |
+
+## Labels and chat-style comments on follow-up cards (2026-12-29, built, not deployed)
+
+Decisions LB1–LB7 and FC5. Branch `feature/followup-phase1`. Migrations
+`20261229100000_followup_label_events` and `20261229100100_followup_labels` applied to `ssrs_test`
+and, with the owner's approval after a restore-tested backup, to the local `ssrs` (2026-12-29);
+`krosa_beta` waits for approval. Comments are formatted text (Tiptap 3.35.3) in a
+chat panel; labels are one shared, coloured list. Team mode: security-reviewer PASS, task-reviewer
+CHANGES NEEDED; the findings of both were fixed and not reviewed again. QA PASS with three small
+defects, all fixed: pasted table cells ran together, Undo brought a sent comment back, a heading in a
+pasted list left an empty bullet.
+
+| Check                  | Result                                                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                                |
+| unit                   | 863 pass, and 12 in the web app                                                                                                     |
+| integration            | 1140 pass, 5 skipped, not in one run: two tests were out of date or read the local `.env`; corrected, and those two files passed    |
+| e2e                    | 99 pass, session-rules 11 on their own; after QA's defects were fixed only `followup.spec` ran again, 11 pass                       |
+| Way back               | `reverts/20261229100100_followup_labels.sql` run on `ssrs_test` through db-guard, then the migration applied again                  |
+| Not verified           | pasting from real Word, Excel or Google Sheets, a real phone, other browsers, screen readers                                        |
+| Known, minor           | an unsent comment is lost on reload or when the tab closes; new comments of others appear only after a reload or return to the page |
+
+## Photo and files on follow-up cards, Phase 3 (2026-12-28, built, not deployed)
+
+Plan: `plan-student-followup.md`; decisions FL1–FL9. Branch `feature/followup-phase1`. Migrations
+`20261229090000_followup_file_events` and `20261229090100_followup_files` applied to `ssrs_test`
+and, with the owner's approval after a restore-tested backup, to the local `ssrs` (2026-12-28);
+`krosa_beta` waits for approval. Team mode: task-reviewer and security-reviewer PASS
+(findings fixed), QA PASS with two small defects. Fixed after QA: workbooks whose linked workbook is
+missing or has a long path were refused as "contains macros". Left as it is: "Last changed" on a card
+does not count comments or files.
+
+After the owner tried it (2026-12-28): the board cards show the photo (a thumbnail route, loaded when in
+view) and the photo on the card page is bigger. Both reviews PASS, findings fixed; the affected API
+files and `followup-files.spec` (6) pass, the full suites were not run again.
+
+| Check                  | Result                                                                                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                                                                                                                              |
+| unit                   | 814 pass; after the last fix only the file checks again, 59 pass                                                                                                                                                                  |
+| integration            | 1119 pass, 5 skipped, not in one run: one test failed when the laptop slept and three guard tests did not know the new routes (extended); those four files then passed, 90                                                        |
+| e2e                    | 96 pass, not in one run: one spec expected an old message, and passed after the text was corrected; session-rules 11 on their own; QA's browser spec 9                                                                            |
+| Not verified           | real S3 and GuardDuty, signed links in a browser, a 10 MB upload through the server's proxy, memory on the server, files saved by real Excel or Google Docs, photos from a real phone; the way back ran on a disposable copy only |
+| Known, minor           | a Trainer cannot clear a blocked or failed file; "Not uploaded" stays until the next upload or a reload                                                                                                                           |
+
+## Trainers view the academic pages, RO12 (2026-12-28, built, not deployed)
+
+Dashboard, Generations, Students and Subject monitoring are view-only for Trainers, unreleased marks
+included. Branch `feature/followup-phase1`. Migration `20261228090000_trainer_view_access` applied to
+`ssrs_test` and, with the owner's approval after a backup, to the local `ssrs` (2026-12-28);
+`krosa_beta` waits for approval. Team mode: task-reviewer and
+security-reviewer PASS (low findings fixed or accepted), QA PASS with no product defect.
+
+| Check                  | Result                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                         |
+| unit                   | 726 pass                                                                                                                     |
+| integration            | 1087 pass, 5 skipped                                                                                                         |
+| e2e                    | 90 pass; session-rules (skipped there) 11, Trainer sync 2, `trainer-view.spec` 5 and `student-sync.spec` 7 pass on their own |
+| Way back               | `reverts/20261228090000_trainer_view_access.sql` run on `ssrs_test` through db-guard, then the migration applied again       |
+| Not verified           | the pages with real data or Khmer names                                                                                      |
+| Known, minor           | on a phone, the last columns of three tables need a sideways scroll                                                          |
+
+## Follow-up boards and cards, Phase 2 (2026-12-26, built, not deployed)
+
+Plan: `plan-student-followup.md`; decisions FC1–FC10. Branch `feature/followup-phase1`. Migration
+`20261225090000_followup` applied to `ssrs_test` and, with the owner's approval after a tested
+backup, to the local `ssrs` (2026-12-28); `krosa_beta` untouched. Team mode: security-reviewer BLOCK (reads without audit, slow Markdown), fixed, second verdict PASS;
+task-reviewer findings fixed; QA found no Follow-up defect. After QA two small review findings were
+fixed (a change to the same value is audited as a view; no reload of comments and history on
+reconnect) and the affected tests ran again.
+
+| Check                  | Result                                                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                                                                                                      |
+| unit                   | 726 pass (before the last fixes)                                                                                                                                                                          |
+| integration            | 1083 pass, 5 skipped (before the last fixes); the 5 follow-up files again after them, 75 pass                                                                                                             |
+| e2e                    | 90 pass after the last fixes; session-rules (skipped there) 11 and the Trainer sync 2 pass on their own, before them                                                                                      |
+| Service worker         | `src/lib/pwa.ts` no longer messages the old build's worker: that left the new one waiting in about 1 of 7 runs, and the next page load hung. Now 0 of 60. In 2 of those 60 the old cache stayed (backlog) |
+| Not verified           | the way back's table lock line; the new wording of the delete and replacement dialogs in a browser                                                                                                        |
+
+## Roles and permissions, Follow-up Phase 1 (2026-12-24, built, not deployed)
+
+Plan: `plan-student-followup.md` §3 and §5; decisions RO1–RO11. Branch `feature/followup-phase1`.
+Migrations `20261224090000_staff_role` and `20261224090100_roles_permissions` applied to `ssrs_test`
+only; `ssrs` and `krosa_beta` untouched. Team mode: security-reviewer PASS, task-reviewer findings
+fixed, QA PASS. Deploy with the runbook's "Deploy the roles release", not before 2027-01-01.
+
+| Check                  | Result                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| lint, typecheck, build | pass                                                                                                                     |
+| unit                   | 682 pass                                                                                                                 |
+| integration            | 1037 pass, 5 skipped; one test timed out when the laptop slept, and passed alone                                         |
+| e2e                    | 83 passed in one run; session-rules (skipped there) 11 pass on their own with short limits                               |
+| Rollback rehearsal     | old API on the migrated `ssrs_test`: former admins work; `STAFF` sign-in and audit pages with `STAFF` entries answer 500 |
+| Not verified           | the server-only runbook commands; the old web app and worker on the migrated database                                    |
 
 ## Audit log retention (2026-12-02, built, not deployed)
 
@@ -383,7 +534,7 @@ applied to the dev database. Not yet tried on a real Google Sheet.
 ## Re-review (2026-10-31)
 
 Full review of the docs against the code at commit `b222954` plus the uncommitted working tree. All
-findings: [doc-review.md](doc-review.md). `docs/existing-code-audit.md` does not exist, so the
+findings: [doc-review.md](archive/doc-review.md). `docs/existing-code-audit.md` does not exist, so the
 section is here.
 
 | Check                                       | Result                                                  |

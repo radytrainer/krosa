@@ -1,5 +1,6 @@
 'use client';
 
+import type { Permission } from '@ssrs/shared';
 import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -10,8 +11,9 @@ import { PageLoading } from '@/components/app/states';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useAuth, useRequireRole } from '@/lib/auth';
-import type { Role } from '@/lib/types';
+import { useAuth, useRequirePortal } from '@/lib/auth';
+import { can, canOpen, type Portal } from '@/lib/permissions';
+import { initials } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export interface NavItem {
@@ -20,6 +22,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Match only the exact path (for portal home links). */
   exact?: boolean;
+  /** Not listed for someone with this permission, who has a fuller page for the same work. */
+  unless?: Permission;
 }
 
 /** Per-browser preference; storage can be unavailable (private mode), so failures are ignored. */
@@ -54,10 +58,17 @@ const collapsedStore = {
   },
 };
 
-function isCurrent(pathname: string, item: NavItem): boolean {
+function matches(pathname: string, item: NavItem): boolean {
   return item.exact
     ? pathname === item.href
     : pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+/** The item of this page: the longest match, as one item's path can lie under another's. */
+function currentItem(pathname: string, items: NavItem[]): NavItem | undefined {
+  return items
+    .filter((item) => matches(pathname, item))
+    .sort((a, b) => b.href.length - a.href.length)[0];
 }
 
 /** Shows `label` beside the control while the sidebar is collapsed to icons. */
@@ -90,10 +101,11 @@ function NavLinks({
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
+  const currentHref = currentItem(pathname, items)?.href;
   return (
     <ul className="space-y-1">
       {items.map((item) => {
-        const current = isCurrent(pathname, item);
+        const current = item.href === currentHref;
         return (
           <li key={item.href}>
             <RailTooltip label={item.label} enabled={collapsed}>
@@ -132,13 +144,6 @@ function Brand({ subtitle, collapsed = false }: { subtitle: string; collapsed?: 
       )}
     </div>
   );
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  const first = parts[0]?.[0] ?? '';
-  const last = parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '';
-  return (first + last).toUpperCase();
 }
 
 function UserBlock({
@@ -189,7 +194,7 @@ function UserBlock({
 }
 
 interface AppShellProps {
-  role: Role;
+  portal: Portal;
   subtitle: string;
   nav: NavItem[];
   footerNav?: NavItem[];
@@ -198,9 +203,9 @@ interface AppShellProps {
 
 /**
  * Portal layout: sidebar on large screens (collapsible to an icon rail, remembered per browser),
- * slide-out menu below `lg`. Renders nothing until the signed-in user is confirmed to have
- * `role`. Everything depends on the session and the URL, so the prerendered HTML is only the
- * loading state.
+ * slide-out menu below `lg`. Renders nothing until the signed-in user is confirmed to belong to
+ * `portal` and to be allowed on this page; the menu lists only pages they may open. Everything
+ * depends on the session and the URL, so the prerendered HTML is only the loading state.
  */
 export function AppShell(props: AppShellProps) {
   return (
@@ -210,15 +215,20 @@ export function AppShell(props: AppShellProps) {
   );
 }
 
-function Shell({ role, subtitle, nav, footerNav, children }: AppShellProps) {
-  const me = useRequireRole(role);
+function Shell({ portal, subtitle, nav, footerNav, children }: AppShellProps) {
+  const me = useRequirePortal(portal);
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const collapsed = useSyncExternalStore(collapsedStore.subscribe, collapsedStore.get, () => false);
 
   if (!me) return <PageLoading />;
   const name = me.student?.fullName ?? me.displayName ?? me.username;
-  const detail = me.student?.studentCode ?? (role === 'ADMIN' ? 'Administrator' : me.username);
+  const detail =
+    me.student?.studentCode ??
+    (portal === 'staff' ? (me.role?.name ?? 'No role yet') : me.username);
+  const items = nav.filter(
+    (item) => canOpen(me, item.href) && !(item.unless && can(me, item.unless)),
+  );
 
   const toggle = () => collapsedStore.set(!collapsed);
 
@@ -242,9 +252,13 @@ function Shell({ role, subtitle, nav, footerNav, children }: AppShellProps) {
           </RailTooltip>
         )}
       </div>
-      <nav aria-label="Main" className="flex-1 overflow-x-hidden overflow-y-auto">
-        <NavLinks items={nav} pathname={pathname} collapsed={rail} onNavigate={onNavigate} />
-      </nav>
+      {items.length ? (
+        <nav aria-label="Main" className="flex-1 overflow-x-hidden overflow-y-auto">
+          <NavLinks items={items} pathname={pathname} collapsed={rail} onNavigate={onNavigate} />
+        </nav>
+      ) : (
+        <div className="flex-1" />
+      )}
       <div className="space-y-3">
         {footerNav ? (
           <nav aria-label="Account">

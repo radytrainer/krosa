@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@ssrs/database';
 import type { IssueScope, IssueSeverity, SheetsReader } from '@ssrs/sheets';
+import type { FollowupReleaseInput } from '@ssrs/shared';
 
 /** Counts persisted in `sync_jobs.counts` (docs/requirements.md SYNC-03). */
 export interface SyncCounts {
@@ -115,6 +116,11 @@ export interface SyncDeps {
   now?: () => Date;
   /** Test seam: runs inside each course transaction just before commit. Throwing rolls it back. */
   hooks?: { beforeCourseCommit?: (courseKey: string) => void | Promise<void> };
+  /**
+   * Follow-up Part B: after "release after sync" commits, `enqueueRelease` adds one
+   * `followup.release` job when enabled. Absent: off.
+   */
+  followup?: { enabled: boolean; enqueueRelease(input: FollowupReleaseInput): Promise<void> };
 }
 
 export interface RunOptions {

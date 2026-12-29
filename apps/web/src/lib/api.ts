@@ -140,7 +140,7 @@ function toApiError(res: Response, body: unknown): ApiError {
   return new ApiError(res.status, `HTTP_${res.status}`, res.statusText || 'Request failed');
 }
 
-async function send(path: string, init: RequestInit): Promise<Response> {
+function requestHeaders(init: RequestInit): Headers {
   const headers = new Headers(init.headers);
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   // FormData sets its own multipart Content-Type (with the boundary).
@@ -152,8 +152,17 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     const csrf = readCookie(CSRF_COOKIE);
     if (csrf) headers.set('X-CSRF-Token', csrf);
   }
-  return fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'same-origin' });
+  return headers;
 }
+
+type Transport = (path: string, init: RequestInit) => Promise<Response>;
+
+const send: Transport = (path, init) =>
+  fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: requestHeaders(init),
+    credentials: 'same-origin',
+  });
 
 export type RefreshResult = { ok: true } | { ok: false; code: string };
 
@@ -208,16 +217,20 @@ const NO_REFRESH_PATHS = new Set(['/auth/login', '/auth/refresh', '/auth/logout'
  * Sends the request, refreshing the session once on an expired access token. A 401 saying the
  * session was ended elsewhere or for inactivity runs the session-ended handler.
  */
-async function request(path: string, init: RequestInit): Promise<Response> {
+async function request(
+  path: string,
+  init: RequestInit,
+  transport: Transport = send,
+): Promise<Response> {
   const marker = sessionMarker();
-  const res = await send(path, init);
+  const res = await transport(path, init);
   if (res.status !== 401 || NO_REFRESH_PATHS.has(path)) return res;
   const body = await parseBody(res.clone());
   if (!isErrorBody(body)) return res;
   if (REFRESHABLE_CODES.has(body.error.code)) {
     if ((await refreshSession()).ok) {
       const retryMarker = sessionMarker();
-      const retried = await send(path, init);
+      const retried = await transport(path, init);
       if (retried.status === 401) {
         const again = await parseBody(retried.clone());
         if (isErrorBody(again)) reportEnded(again.error.code, retryMarker);
@@ -287,6 +300,43 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return body as T;
 }
 
+/** The upload got no answer: the connection broke, so the server may or may not have the file. */
+export const UPLOAD_INTERRUPTED = 'UPLOAD_INTERRUPTED';
+
+/** `fetch` cannot report how much of a body was sent; XMLHttpRequest can. */
+function sendWithProgress(onProgress: (percent: number) => void): Transport {
+  return (path, init) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(init.method ?? 'POST', `${API_BASE}${path}`);
+      requestHeaders(init).forEach((value, name) => xhr.setRequestHeader(name, value));
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress(Math.floor((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () =>
+        resolve(
+          new Response(xhr.responseText || null, {
+            status: xhr.status,
+            statusText: xhr.statusText,
+          }),
+        );
+      xhr.onerror = xhr.onabort = () => reject(new ApiError(0, UPLOAD_INTERRUPTED, UNREACHABLE));
+      xhr.send(init.body as FormData);
+    });
+}
+
+/** `apiFetch` for a file: POSTs the form and reports the percentage sent so far. */
+export async function apiUpload<T>(
+  path: string,
+  body: FormData,
+  onProgress: (percent: number) => void,
+): Promise<T> {
+  const res = await request(path, { method: 'POST', body }, sendWithProgress(onProgress));
+  const answer = await parseBody(res);
+  if (!res.ok) throw toApiError(res, answer);
+  return answer as T;
+}
+
 /**
  * The file name from `Content-Disposition`: `filename*=UTF-8''…` first (non-ASCII names), then
  * `filename="…"`. Path separators are dropped; the browser sanitizes the rest.
@@ -329,6 +379,24 @@ export function saveBlob(blob: Blob, filename: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * Starts a download from a short-lived link the API gave. The answer is always an attachment, so
+ * the page stays open.
+ */
+export function openDownload(link: string, filename: string): void {
+  const url = new URL(link, window.location.origin);
+  if (url.protocol !== 'https:' && url.origin !== window.location.origin) {
+    throw new Error('The download link is not valid. Try again.');
+  }
+  const a = document.createElement('a');
+  a.href = url.href;
+  a.download = filename;
+  a.rel = 'noreferrer';
+  document.body.append(a);
+  a.click();
+  a.remove();
 }
 
 /** Client limit for a long request the admin waits on (preview, detect tabs). */

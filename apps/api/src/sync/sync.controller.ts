@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -13,7 +14,7 @@ import {
 import { ApiAcceptedResponse, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { PaginationQueryDto } from '../common/pagination.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
@@ -26,15 +27,20 @@ import { SyncService } from './sync.service.js';
 
 @ApiTags('admin: synchronization')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('sync.read')
 @Controller('admin')
 export class SyncController {
   constructor(private readonly sync: SyncService) {}
 
   @Post('sync')
+  @RequirePermission('sync.run')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiAcceptedResponse({ description: '{ jobId } — poll GET /admin/sync/:jobId for progress' })
   request(@Body() dto: RequestSyncDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
+    // Releasing with a sync is a release: it needs that permission too.
+    if (dto.releaseAfterSync && !user.permissions.has('scores.release')) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Access denied' });
+    }
     return this.sync.request(dto, user, requestMeta(req));
   }
 
@@ -66,6 +72,7 @@ export class SyncController {
   }
 
   @Post('sync/:jobId/retry')
+  @RequirePermission('sync.run')
   @HttpCode(HttpStatus.ACCEPTED)
   retry(
     @Param('jobId', ParseUUIDPipe) jobId: string,

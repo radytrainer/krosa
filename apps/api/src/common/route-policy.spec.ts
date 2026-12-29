@@ -1,13 +1,15 @@
 import 'reflect-metadata';
 import { RequestMethod, type DynamicModule, type Type } from '@nestjs/common';
 import { METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
+import { isPermission } from '@ssrs/shared';
 import { AppModule } from '../app.module.js';
-import { ANY_AUTHENTICATED, IS_PUBLIC, ROLES } from '../auth/decorators.js';
+import { ANY_AUTHENTICATED, IS_PUBLIC, REQUIRED_PERMISSIONS } from '../auth/decorators.js';
 import { loadApiEnv } from '../config/env.js';
+import { INTEGRATION } from '../integration/integration.decorators.js';
 
 /**
- * Deny-by-default is enforced at runtime by RolesGuard; this test fails CI earlier, when a route
- * is added without an explicit access policy or with the wrong role for its area
+ * Deny-by-default is enforced at runtime by PermissionsGuard; this test fails CI earlier, when a route
+ * is added without an explicit access policy or with a permission of the wrong area
  * (docs/security.md §4). It reads Nest's route metadata, so no app or database is started.
  */
 
@@ -34,8 +36,9 @@ interface Route {
   method: string;
   path: string;
   isPublic: boolean;
-  roles: string[] | undefined;
+  permissions: string[] | undefined;
   anyAuthenticated: boolean;
+  integration: boolean;
 }
 
 function routesOf(controller: Type<unknown>): Route[] {
@@ -55,8 +58,9 @@ function routesOf(controller: Type<unknown>): Route[] {
         method,
         path: `/${[base, sub].filter((p) => p && p !== '/').join('/')}`.replaceAll('//', '/'),
         isPublic: meta<boolean>(IS_PUBLIC) ?? false,
-        roles: meta<string[]>(ROLES),
+        permissions: meta<string[]>(REQUIRED_PERMISSIONS),
         anyAuthenticated: meta<boolean>(ANY_AUTHENTICATED) ?? false,
+        integration: meta<boolean>(INTEGRATION) ?? false,
       },
     ];
   });
@@ -80,18 +84,25 @@ describe('route access policies', () => {
   it('gives every route exactly one explicit policy', () => {
     const offenders = routes
       .filter(
-        (r) => [r.isPublic, r.roles !== undefined, r.anyAuthenticated].filter(Boolean).length !== 1,
+        (r) =>
+          [r.isPublic, r.permissions !== undefined, r.anyAuthenticated, r.integration].filter(
+            Boolean,
+          ).length !== 1,
       )
       .map(label);
     expect(offenders).toEqual([]);
   });
 
-  it('restricts /admin routes to ADMIN and /student routes to STUDENT', () => {
+  it('gives /student routes the student permission and /admin routes only staff ones', () => {
     const wrong = routes
       .filter(
         (r) =>
-          (r.path.startsWith('/admin') && JSON.stringify(r.roles) !== '["ADMIN"]') ||
-          (r.path.startsWith('/student') && JSON.stringify(r.roles) !== '["STUDENT"]'),
+          (r.path.startsWith('/admin') &&
+            (!r.permissions?.length ||
+              r.permissions.includes('results.own.read') ||
+              !r.permissions.every(isPermission))) ||
+          (r.path.startsWith('/student') &&
+            JSON.stringify(r.permissions) !== '["results.own.read"]'),
       )
       .map(label);
     expect(wrong).toEqual([]);
@@ -111,5 +122,25 @@ describe('route access policies', () => {
         'POST /auth/refresh',
       ].toSorted(),
     );
+  });
+
+  it('keeps the API-key surface to the four Follow-up GET routes', () => {
+    const integration = routes
+      .filter((r) => r.integration)
+      .map(label)
+      .toSorted();
+    expect(integration).toEqual(
+      [
+        'GET /integration/generations/:generationCode/students',
+        'GET /integration/generations/:generationCode/students/sync',
+        'GET /integration/students/:studentId',
+        'GET /integration/students/:studentId/sync',
+      ].toSorted(),
+    );
+    // Nothing else lives under /integration; every integration route is a GET (no Origin check).
+    const other = routes
+      .filter((r) => r.path.startsWith('/integration') && !r.integration)
+      .map(label);
+    expect(other).toEqual([]);
   });
 });

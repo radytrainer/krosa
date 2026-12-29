@@ -16,7 +16,11 @@ export function termLabelMatches(typed: string, replacement: Replacement | null 
 const PROTECTED_REASON: Record<string, string> = {
   LOGGED_IN: 'Has logged in',
   NAME_EDITED: 'Name edited',
+  FOLLOWUP_CARD: 'Has a follow-up card',
 };
+
+/** Accounts the replacement keeps although only this term's old sheet lists them. */
+const KEPT = 'Accounts kept (logged in, name edited or with a follow-up card)';
 
 function n(value: number, one: string, many: string) {
   return `${value.toLocaleString()} ${value === 1 ? one : many}`;
@@ -64,8 +68,7 @@ export function ReplacementSummary({ replacement }: { replacement: Replacement }
             <li>{n(counts.accounts, 'student account', 'student accounts')}</li>
             {counts.accountsProtected !== undefined ? (
               <li>
-                Accounts kept (logged in or name edited):{' '}
-                {counts.accountsProtected.toLocaleString()}
+                {KEPT}: {counts.accountsProtected.toLocaleString()}
               </li>
             ) : null}
           </ul>
@@ -101,8 +104,8 @@ export function ReplacementSummary({ replacement }: { replacement: Replacement }
       <section className="space-y-2" aria-label="Students">
         <h4 className="text-sm font-medium tabular-nums">
           Students: {students.kept} kept · {students.added} added · {students.dataRemoved.length}{' '}
-          lose this term&apos;s data · {students.accountsDeleted.length} accounts deleted · Accounts
-          kept (logged in or name edited): {protectedAccounts.length}
+          lose this term&apos;s data · {students.accountsDeleted.length} accounts deleted · {KEPT}:{' '}
+          {protectedAccounts.length}
         </h4>
         {students.dataRemoved.length ? (
           <div className="space-y-1.5">
@@ -154,12 +157,12 @@ export function ReplacementSummary({ replacement }: { replacement: Replacement }
           <div className="space-y-1.5">
             <p className="text-sm">
               <span className="font-medium">
-                Accounts kept (logged in or name edited): {protectedAccounts.length}.
+                {KEPT}: {protectedAccounts.length}.
               </span>{' '}
               These accounts are not deleted. Their data in this term is still replaced.
             </p>
             <PagedTable
-              label="Student accounts kept (logged in or name edited)"
+              label="Student accounts kept"
               rows={protectedAccounts}
               rowKey={(s) => s.studentCode}
               noun={['account', 'accounts']}

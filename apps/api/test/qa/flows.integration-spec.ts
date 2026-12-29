@@ -1,6 +1,6 @@
 /* eslint-disable -- QA suite: uses expect messages, console evidence and supertest .expect() */
 import request from 'supertest';
-import { WEB_ORIGIN, type TestContext } from '../support/test-app.js';
+import { accountAdmin, WEB_ORIGIN, type TestContext } from '../support/test-app.js';
 import { ADMIN_V1, createHarness, editedFixture, SHEET_A, V1, type Harness } from './support.js';
 
 /** QA suite, area F: student and admin flows. */
@@ -53,7 +53,11 @@ describe('QA F: student and admin flows', () => {
 
   it('F-02 a temporary password is shown once, no-store, and not retrievable', async () => {
     const id = await studentId(CODE_1);
-    const res = await h.admin.post(`${ADMIN_V1}/students/${id}/reset-password`).expect(200);
+    const res = await (
+      await accountAdmin(ctx)
+    )
+      .post(`${ADMIN_V1}/students/${id}/reset-password`)
+      .expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const password = res.body.temporaryPassword as string;
     expect(password.replaceAll('-', '').length).toBeGreaterThanOrEqual(16);
@@ -76,13 +80,17 @@ describe('QA F: student and admin flows', () => {
     await h.activate(CODE_1);
     const hash = (await ctx.prisma.user.findFirstOrThrow({ where: { username: CODE_1 } }))
       .passwordHash;
-    const res = await h.admin
+    const res = await (
+      await accountAdmin(ctx)
+    )
       .post(`${ADMIN_V1}/students/issue-credentials`, { generationId: h.generationId })
       .expect(200);
     expect(res.headers['x-issued-count']).toBe('2');
     const after = await ctx.prisma.user.findFirstOrThrow({ where: { username: CODE_1 } });
     expect(after.passwordHash).toBe(hash);
-    const twice = await h.admin
+    const twice = await (
+      await accountAdmin(ctx)
+    )
       .post(`${ADMIN_V1}/students/issue-credentials`, { generationId: h.generationId })
       .expect(200);
     expect(twice.headers['x-issued-count']).toBe('0');
@@ -91,8 +99,14 @@ describe('QA F: student and admin flows', () => {
   it('F-04b onlyPending:false never touches a disabled student', async () => {
     await h.activate(CODE_1);
     const id = await studentId(CODE_1);
-    await h.admin.patch(`${ADMIN_V1}/students/${id}/status`, { status: 'DISABLED' }).expect(200);
-    const res = await h.admin
+    await (
+      await accountAdmin(ctx)
+    )
+      .patch(`${ADMIN_V1}/students/${id}/status`, { status: 'DISABLED' })
+      .expect(200);
+    const res = await (
+      await accountAdmin(ctx)
+    )
       .post(`${ADMIN_V1}/students/issue-credentials`, {
         generationId: h.generationId,
         onlyPending: false,
@@ -113,7 +127,9 @@ describe('QA F: student and admin flows', () => {
       }),
     );
     await h.sync(source);
-    const res = await h.admin
+    const res = await (
+      await accountAdmin(ctx)
+    )
       .post(`${ADMIN_V1}/students/issue-credentials`, { generationId: h.generationId })
       .buffer(true)
       .parse((r, cb) => {
@@ -136,11 +152,13 @@ describe('QA F: student and admin flows', () => {
 
   it('F-05b selection limits', async () => {
     const tooMany = Array.from({ length: 501 }, () => '00000000-0000-7000-8000-000000000000');
-    const res = await h.admin.post(`${ADMIN_V1}/students/issue-credentials`, {
+    const res = await (
+      await accountAdmin(ctx)
+    ).post(`${ADMIN_V1}/students/issue-credentials`, {
       studentIds: tooMany,
     });
     expect(res.status).toBe(400);
-    const none = await h.admin.post(`${ADMIN_V1}/students/issue-credentials`, {});
+    const none = await (await accountAdmin(ctx)).post(`${ADMIN_V1}/students/issue-credentials`, {});
     expect(none.status).toBe(422);
     expect(none.body.error.code).toBe('SELECTION_REQUIRED');
   });
@@ -174,8 +192,16 @@ describe('QA F: student and admin flows', () => {
   it('F-10 disable and enable are audited; disabling needs no login change', async () => {
     await h.activate(CODE_1);
     const id = await studentId(CODE_1);
-    await h.admin.patch(`${ADMIN_V1}/students/${id}/status`, { status: 'DISABLED' }).expect(200);
-    await h.admin.patch(`${ADMIN_V1}/students/${id}/status`, { status: 'ACTIVE' }).expect(200);
+    await (
+      await accountAdmin(ctx)
+    )
+      .patch(`${ADMIN_V1}/students/${id}/status`, { status: 'DISABLED' })
+      .expect(200);
+    await (
+      await accountAdmin(ctx)
+    )
+      .patch(`${ADMIN_V1}/students/${id}/status`, { status: 'ACTIVE' })
+      .expect(200);
     const actions = (
       await ctx.prisma.auditLog.findMany({ where: { entityId: id }, orderBy: { createdAt: 'asc' } })
     ).map((a) => a.action);
@@ -187,13 +213,21 @@ describe('QA F: student and admin flows', () => {
 
   it('F-10b PENDING cannot be activated without credentials; reset of a disabled account is refused', async () => {
     const id = await studentId(CODE_2);
-    const res = await h.admin.patch(`${ADMIN_V1}/students/${id}/status`, { status: 'ACTIVE' });
+    const res = await (
+      await accountAdmin(ctx)
+    ).patch(`${ADMIN_V1}/students/${id}/status`, { status: 'ACTIVE' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('CREDENTIALS_NOT_ISSUED');
     await h.activate(CODE_1);
     const one = await studentId(CODE_1);
-    await h.admin.patch(`${ADMIN_V1}/students/${one}/status`, { status: 'DISABLED' }).expect(200);
-    const reset = await h.admin.post(`${ADMIN_V1}/students/${one}/reset-password`);
+    await (
+      await accountAdmin(ctx)
+    )
+      .patch(`${ADMIN_V1}/students/${one}/status`, { status: 'DISABLED' })
+      .expect(200);
+    const reset = await (
+      await accountAdmin(ctx)
+    ).post(`${ADMIN_V1}/students/${one}/reset-password`);
     expect(reset.status).toBe(409);
     expect(reset.body.error.code).toBe('ACCOUNT_DISABLED');
   });

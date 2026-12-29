@@ -64,3 +64,21 @@ describe('loadWorkerEnv: Telegram', () => {
     );
   });
 });
+
+describe('loadWorkerEnv: follow-up files', () => {
+  it('starts with a local folder only outside production, and with S3 only when complete', () => {
+    expect(loadWorkerEnv(base).followupFiles).toBeNull();
+    const local = { FOLLOWUP_FILES_STORAGE: 'local', FOLLOWUP_FILES_DIR: '/tmp/files' };
+    expect(loadWorkerEnv({ ...base, NODE_ENV: 'test', ...local }).followupFiles).toEqual({
+      driver: 'local',
+      dir: '/tmp/files',
+    });
+    // Unset would read as development.
+    expect(() => loadWorkerEnv({ ...base, ...local })).toThrow(/NODE_ENV: must be set/);
+    const production = { ...base, NODE_ENV: 'production' };
+    expect(() => loadWorkerEnv({ ...production, ...local })).toThrow(/FOLLOWUP_FILES_STORAGE/);
+    expect(() => loadWorkerEnv({ ...production, FOLLOWUP_FILES_STORAGE: 's3' })).toThrow(
+      /FOLLOWUP_FILES_BUCKET/,
+    );
+  });
+});

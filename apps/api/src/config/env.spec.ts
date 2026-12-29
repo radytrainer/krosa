@@ -23,6 +23,34 @@ describe('loadApiEnv', () => {
     expect(() => loadApiEnv({ ...base, SENTRY_DSN: 'not a url' })).toThrow(EnvValidationError);
   });
 
+  it('keeps the integration switches off unless they are true', () => {
+    const configured = {
+      ...base,
+      FOLLOWUP_BASE_URL: 'https://followup.example.org',
+      FOLLOWUP_USERNAME: 'ssrs',
+      FOLLOWUP_PASSWORD: 'not-a-real-password',
+    };
+    for (const value of [undefined, '', ' ', 'false', '0']) {
+      const env = loadApiEnv({
+        ...configured,
+        FOLLOWUP_POSTS_ENABLED: value,
+        INTEGRATION_STUDENT_RESULTS_ENABLED: value,
+      });
+      expect(env.followup.enabled).toBe(false);
+      expect(env.INTEGRATION_STUDENT_RESULTS_ENABLED).toBe(false);
+    }
+    const on = loadApiEnv({
+      ...configured,
+      FOLLOWUP_POSTS_ENABLED: 'true',
+      INTEGRATION_STUDENT_RESULTS_ENABLED: 'true',
+    });
+    expect(on.followup.enabled).toBe(true);
+    expect(on.INTEGRATION_STUDENT_RESULTS_ENABLED).toBe(true);
+    expect(() => loadApiEnv({ ...base, FOLLOWUP_POSTS_ENABLED: 'maybe' })).toThrow(
+      /FOLLOWUP_POSTS_ENABLED/,
+    );
+  });
+
   it('rejects short JWT secrets', () => {
     expect(() => loadApiEnv({ ...base, JWT_ACCESS_SECRET: 'short' })).toThrow(EnvValidationError);
   });
@@ -120,5 +148,23 @@ describe('session settings (decisions.md SR2, SR5)', () => {
         ACCESS_TOKEN_TTL_SECONDS: '900',
       }),
     ).toThrow(EnvValidationError);
+  });
+});
+
+describe('loadApiEnv: follow-up files', () => {
+  it('starts with a local folder only outside production, and with S3 only when complete', () => {
+    expect(loadApiEnv(base).followupFiles).toBeNull();
+    const local = { FOLLOWUP_FILES_STORAGE: 'local', FOLLOWUP_FILES_DIR: '/tmp/files' };
+    expect(loadApiEnv({ ...base, NODE_ENV: 'test', ...local }).followupFiles).toEqual({
+      driver: 'local',
+      dir: '/tmp/files',
+    });
+    // Unset would read as development.
+    expect(() => loadApiEnv({ ...base, ...local })).toThrow(/NODE_ENV: must be set/);
+    const production = { ...base, NODE_ENV: 'production', WEB_ORIGIN: 'https://example.org' };
+    expect(() => loadApiEnv({ ...production, ...local })).toThrow(/FOLLOWUP_FILES_STORAGE/);
+    expect(() => loadApiEnv({ ...production, FOLLOWUP_FILES_STORAGE: 's3' })).toThrow(
+      /FOLLOWUP_FILES_BUCKET/,
+    );
   });
 });

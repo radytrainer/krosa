@@ -14,7 +14,7 @@ import {
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import {
   ChangeSheetDto,
@@ -29,7 +29,7 @@ import { SourceReleaseService } from './source-release.service.js';
 
 @ApiTags('admin: spreadsheet sources')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('sheets.manage')
 @Controller('admin')
 export class SheetsSourcesController {
   constructor(
@@ -39,12 +39,14 @@ export class SheetsSourcesController {
 
   /** Release state per source (its term): Released, Hidden or Partly released, with counts. */
   @Get('sources/release')
+  @RequirePermission('scores.release')
   releaseStatus(@Query() query: SourceReleaseQueryDto) {
     return this.release.status(query.ids);
   }
 
   /** Hides or releases the scores of the given sources' terms. Nothing is deleted. */
   @Post('sources/release')
+  @RequirePermission('scores.release')
   @HttpCode(HttpStatus.OK)
   setRelease(@Body() dto: SetSourceReleaseDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
     return this.release.setReleased(
@@ -58,11 +60,13 @@ export class SheetsSourcesController {
 
   /** The email administrators must share spreadsheets with (Viewer access). */
   @Get('sources/service-account')
+  @RequirePermission('sheets.read')
   serviceAccount() {
     return this.sources.serviceAccount();
   }
 
   @Get('generations/:id/sources')
+  @RequirePermission('sheets.read')
   list(@Param('id', ParseUUIDPipe) generationId: string) {
     return this.sources.list(generationId);
   }
@@ -80,6 +84,7 @@ export class SheetsSourcesController {
 
   /** Every term with its active, pending and earlier sheets. */
   @Get('term-workbooks')
+  @RequirePermission('sheets.read')
   byTerm() {
     return this.sources.byTerm();
   }
@@ -118,6 +123,7 @@ export class SheetsSourcesController {
   }
 
   @Get('sources/:id')
+  @RequirePermission('sheets.read')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.sources.get(id);
   }

@@ -8,16 +8,22 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { ACCESS_COOKIE, readCookie } from '../cookies.js';
 import { IS_PUBLIC } from '../decorators.js';
+import { IntegrationAuth } from '../../integration/integration-auth.js';
+import { INTEGRATION } from '../../integration/integration.decorators.js';
 import { SessionService, sessionRejection } from '../session.service.js';
 import { TokenService } from '../token.service.js';
 
-/** Global guard #1: authenticates the request from the access-token cookie. */
+/**
+ * Global guard #1: authenticates the request from the access-token cookie, or, on @Integration()
+ * routes only, from the shared integration API key (cookies are never read there).
+ */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
     private readonly sessions: SessionService,
+    private readonly integrationAuth: IntegrationAuth,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -28,6 +34,15 @@ export class AuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = context.switchToHttp().getRequest<Request>();
+    const integration = this.reflector.getAllAndOverride<boolean>(INTEGRATION, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (integration) {
+      await this.integrationAuth.authenticate(req);
+      return true;
+    }
+
     const token = readCookie(req.cookies, ACCESS_COOKIE);
     if (!token) {
       throw new UnauthorizedException({
@@ -49,7 +64,11 @@ export class AuthGuard implements CanActivate {
     const check = await this.sessions.checkSession(result.user.sessionId, result.user.userId);
     if (!check.ok) throw sessionRejection(check.reason);
 
-    req.user = result.user;
+    req.user = {
+      ...result.user,
+      role: check.access.role,
+      permissions: check.access.permissions,
+    };
     return true;
   }
 }

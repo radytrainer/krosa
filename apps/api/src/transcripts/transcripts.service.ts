@@ -110,7 +110,7 @@ const EXPORT_COLUMNS = {
   expiresAt: true,
 } as const;
 
-/** Transcript export (docs/plan-transcript-export.md §6). Admin only (controller). */
+/** Transcript export (docs/plan-transcript-export.md §6). Staff with `transcripts.*` only (controller). */
 @Injectable()
 export class TranscriptsService {
   constructor(

@@ -7,7 +7,7 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
 | Asset                   | Threat                            | Primary controls                                                                                                                     |
 | ----------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Student results         | Another student reads them (IDOR) | Identity from session only; student routes take no student identifier; 404 on foreign resources; tests                               |
-| Admin functions         | Student escalates                 | `RolesGuard` on every admin controller (deny by default); tests enumerate all admin routes                                           |
+| Admin functions         | Student escalates                 | `PermissionsGuard` on every route (deny by default); tests enumerate all admin routes                                                |
 | Accounts                | Brute force / credential stuffing | Throttling (IP + identifier), progressive lockout, Argon2id, generic errors                                                          |
 | Sessions                | Token theft / replay              | HttpOnly cookies, short access TTL, refresh rotation with reuse detection, revocation denylist                                       |
 | Browser                 | CSRF / XSS                        | SameSite + session-bound CSRF token + Origin check; Per-request nonce CSP (`proxy.ts`); React escaping; no `dangerouslySetInnerHTML` |
@@ -35,7 +35,7 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
   other. A locked address does not use up the 5-per-minute identifier limit. While Redis is down the
   account's `locked_until` in PostgreSQL is enforced instead, across all addresses.
 - **Access token**: JWT HS256, `JWT_ACCESS_SECRET` (≥ 32 random bytes), 15 min, claims
-  `sub, role, sid, mcp (mustChangePassword)`, `iss`/`aud` validated.
+  `sub, sid, mcp (mustChangePassword)`, never the role: rights are read on every request, `iss`/`aud` validated.
 - **Refresh token**: 32 random bytes base64url, cookie only, SHA-256 hash stored. Rotation on every
   refresh; old token marked used. Presenting a used token revokes the whole session (reuse
   detection). Absolute session lifetime 7 days. No `JWT_REFRESH_SECRET` is needed because refresh
@@ -114,10 +114,15 @@ Last verified: 2026-11-01, commit 66888b7 plus uncommitted working tree.
 ## 4. Authorization
 
 - Global guards order: IpThrottle → Auth (skipped for `@Public()`) → UserThrottle → Csrf →
-  MustChangePassword → Roles.
-- Controllers under `/admin/*` carry `@Roles('ADMIN')` at class level; `/student/*` carry
-  `@Roles('STUDENT')`. A unit test walks Nest's route metadata to fail CI if any non-public route
-  lacks a role decorator.
+  MustChangePassword → Permissions.
+- Every route names the permission it needs with `@RequirePermission` (decisions.md RO1–RO12). A
+  non-public route that names none is refused, and `apps/api/test/roles.integration-spec.ts` compares
+  every live route with every role.
+- The role and its permissions are read from `user_roles`, `roles` and `permission_set_items` together
+  with the session check, on every request. The access token carries no role. `users.role` alone gives a
+  staff account nothing.
+- The application's database role cannot change what a role may do, and a trigger refuses a staff role
+  for a student account.
 - Student services accept the `AuthUser` principal, never a raw ID from the request.
 
 ## 5. Google credentials
@@ -162,6 +167,7 @@ lockout (§2) still protects accounts. Responses: 429 `RATE_LIMITED` with `Retry
 | `/auth/login`                                              | 10/min per IP, 5/min per identifier | `AuthService`                                               |
 | `/auth/refresh`                                            | 30/min per IP                       | `@Throttle` (IP guard)                                      |
 | `/auth/change-password`                                    | 5/min per user                      | `AuthService`                                               |
+| Follow-up comments: add + edit (shared)                    | 30/min per user                     | `@Throttle` (user guard)                                    |
 | Credential issuance + resets (shared budget)               | 20/min per admin                    | `@Throttle` (user guard, after authentication)              |
 | `POST /admin/sync` + `POST /admin/sync/:id/retry` (shared) | 10/min per admin                    | `SyncService`                                               |
 
@@ -182,8 +188,69 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
   variables** by default; every `dataCollection` option is turned off (a frame of the password
   service would otherwise carry the plain password). `beforeSend` keeps only the request method and
   path; HTTP breadcrumbs are dropped; no tracing.
-- Audit logs: append-only, metadata via allowlisted fields, retained 3 years (configurable).
-  Only admins can read them.
+- Audit logs: append-only for the application, metadata via allowlisted fields. Kept 1 month in
+  the database (the audit page). The nightly purge job (`packages/database/src/audit-retention.ts`,
+  run as the owner; decisions.md AR1–AR9) moves older entries into age-encrypted archives, kept
+  1 year. Its timer is not yet enabled on the beta ([deployment.md](deployment.md) §6). Only admins
+  can read them.
+
+## 8b. Integration by API key (SITS; decisions.md FU3–FU10, FU16)
+
+- **API key.** One shared key, `ssrsk_` + 32 random bytes (base64url), generated by
+  `integration:new-key`, which prints the key and its SHA-256 and writes nothing. The server keeps
+  only hashes, in `INTEGRATION_API_KEY_HASHES` (at most 2, so a key can be rotated without
+  downtime). The presented key is hashed and compared with each configured hash in constant time.
+  Blank configuration: every integration route answers 404. The key never appears in logs or
+  audit entries; only a key id (the first 8 hex characters of its hash) does.
+- **Route separation.** Routes marked `@Integration()` authenticate only from
+  `Authorization: Bearer`; cookies are not read there and a website session is refused. Every
+  other route reads only the session cookie, and the roles guard refuses an integration principal
+  outside `@Integration()`. All integration routes are GET: no route is exempt from the Origin
+  check. The route-policy unit test keeps it that way.
+- **Limits.** 120 calls a minute per key and 10 a minute per address with a missing or wrong key
+  (a 32-byte key cannot be guessed; the limit keeps refusals and their audit entries small). Both
+  fail open when Redis cannot answer; refusal audit entries are also capped at 30 a minute per API
+  process, so they stay bounded then (beyond the cap they are only logged).
+- **Data.** No teacher comments on any integration route; marks only on the get-one route, the
+  student's own released view, ACTIVE students only. Sync cursors are only a position (the last
+  student ID) and are validated; they grant nothing.
+- **Logs and audit.** The API logs `/api/v1/integration/*` URLs without their query string (search
+  text can be part of a name); matching ignores case. On every other route the value of `q` is logged
+  as `[REDACTED]`. Caddy's access log drops the `q` query
+  parameter and the `Authorization` and `Cookie` request headers. Successful calls are logged
+  (route, status, result count, key id). Refusals are audited (`integration.auth.failed`,
+  `integration.rate_limited`; status and ids only).
+- **Not used, off by default (FU15).** The route with marks answers 404 unless
+  `INTEGRATION_STUDENT_RESULTS_ENABLED=true`. Posts to an outside Follow-up system leave SSRS only when
+  `FOLLOWUP_POSTS_ENABLED=true` and their three settings are valid. How they protect data:
+  [archive/follow-up-api.md](archive/follow-up-api.md) B5.
+
+## 8c. Follow-up cards (decisions.md FC1–FC10)
+
+Notes about behaviour and personal problems: the most sensitive text in the system.
+
+- Only roles with `followup.read` (Manager, Coordinator, Trainer) read cards; all of them may read
+  every card. The Admin, students and the integration get no card data, count or hint.
+- Trainers also view the academic pages, unreleased marks included, without any right to change them
+  (RO12). Follow-up pages show released results only, for every role.
+- Reads and changes are audited with IDs only (FC7). Opening a board is not recorded.
+- Reasons and comments never reach logs, audit rows, URLs or the browser cache. Search text is in the
+  API request (`?q=`), redacted in the API log and dropped by Caddy; page addresses never hold it.
+- Adding and editing comments share 30 a minute per person, and so do adding a card and changing a
+  reason (their own 30); label changes share 60. Only the two
+  comment routes accept a JSON body of up to about 150 kB; the others keep 100 kB.
+- A comment is a small document checked against an allowlist on the server (never HTML) and built from
+  known parts in the browser; links are checked on both sides. Older Markdown comments are sanitized.
+- Labels (LB1–LB7) are treated like reasons: no names in logs, audit rows or other responses.
+- The application role cannot delete cards or comments, or rewrite their history.
+
+**Files (FL1–FL9).** The type comes from the content; images are written again without hidden data;
+macros, links to outside content and unusual archives are refused; the size of what is unpacked is
+bounded. At most 4 uploads run at once (2 per person) and one file is checked at a time, for the
+server's memory. Only a clean, not deleted file opens, on every route. Files are stored under a random
+ID in a private bucket; the server uses its instance role. File names never reach logs or audit rows.
+Known and accepted: a download link works for anyone who has it during its 60 seconds; the virus scan
+does not prove a file is harmless.
 
 ## 9. Data protection & retention
 
@@ -192,7 +259,8 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 - Sync error rows retained 1 year, application logs 30 days, backups 30 daily + 12 monthly.
 - Test fixtures use synthetic data only.
 - The api and worker connect as a restricted database role (data access only, no DDL;
-  `audit_logs` INSERT/SELECT only; [database-design.md "Roles"](database-design.md)); migrations
+  `audit_logs` INSERT/SELECT only;
+  [database-design.md "Roles"](database-design.md)); migrations
   and backups use the owner.
 - Transcripts: the signer's signature image is stored in the database (`transcript_settings`,
   re-encoded PNG), so every `pg_dump` backup includes it; backups stay private. It is served
@@ -204,10 +272,12 @@ same fail-open behaviour, no extra storage adapter). Route limits are declared w
 
 ## 10. Administrator bootstrap
 
-There are no default credentials. The first admin is created with
+There are no default credentials. The first Admin (role Admin: accounts only) is created with
 `pnpm admin:create --username <name> [--display-name "…"]`. The password is prompted without echo
 (or read from piped stdin for automation), must pass the password policy, is never logged, and
-creation is audited as `admin.created` (actor SYSTEM).
+creation is audited as `admin.created` (actor SYSTEM). `--role` creates another staff role; after that,
+the Admin creates staff accounts in the web app. The Admin can create a Manager or reset a Manager's
+password and so could reach student data: this is not prevented, but it is visible in the audit log.
 
 ## 11. Student provisioning and credential delivery (PROV-01…04)
 
@@ -217,7 +287,7 @@ creation is audited as `admin.created` (actor SYSTEM).
   login anyway. Generating the marker costs nothing, while Argon2-hashing a throwaway password for
   2,000 students would take minutes. Each provisioning is audited (`student.provisioned`, actor
   SYSTEM). Existing accounts are never modified by sync: password, status and sessions stay untouched.
-- **Issuing credentials (admin).** `POST /admin/students/:id/reset-password` (one student) or
+- **Issuing credentials (Admin role only).** `POST /admin/students/:id/reset-password` (one student) or
   `POST /admin/students/issue-credentials` (≤ 500 per request, CSV download) generates temporary
   passwords of 16 random characters, grouped with hyphens (~79 bits, no look-alike characters). They are hashed with Argon2id,
   expire after `TEMP_PASSWORD_TTL_DAYS`, force a password change at first login, and revoke existing
@@ -243,7 +313,7 @@ See §13.
 ## 13. Known deviations
 
 The rules above stay as written. The code does not meet them yet. Review:
-[doc-review.md](doc-review.md).
+[doc-review.md](archive/doc-review.md).
 
 | Rule                                                             | What the code does                                                                                                                   | Evidence                                                                            | Status             |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------ |
@@ -253,7 +323,6 @@ The rules above stay as written. The code does not meet them yet. Review:
 | §1, §8 audit metadata allowlist                                  | Key denylist. Unlisted keys pass, including raw `changes: dto`                                                                       | `apps/api/src/audit/audit.service.ts:17,33`                                         | Open               |
 | §4 student services accept `AuthUser`                            | They take `userId: string`, always from the session. No IDOR path was found                                                          | `apps/api/src/results/results.service.ts:103,134,138,147,163`                       | Open               |
 | §5 exactly one Google mechanism                                  | None is also accepted. The app then reports `GOOGLE_NOT_CONFIGURED`                                                                  | `apps/api/src/config/env.ts:59-60`; `apps/worker/src/config/env.ts:27-29`           | Open               |
-| §8 audit kept 3 years, configurable                              | No setting and no purge job                                                                                                          | No match in code                                                                    | Open               |
 | §9 sync errors kept 1 year                                       | No purge                                                                                                                             | `packages/sync/src/engine.ts:221`                                                   | Open               |
 | §9 Redis dangerous commands disabled                             | `requirepass` only                                                                                                                   | `/etc/redis/ssrs.conf` on the server                                                | Open               |
 | §12 rotation: users silently refresh                             | The CSRF key derives from the same secret, so `/auth/refresh` fails with 403 `CSRF_INVALID` and users sign in again                  | `apps/api/src/auth/token.service.ts:31`; `apps/api/src/auth/session.service.ts:111` | Open               |

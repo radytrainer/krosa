@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --config ./vitest.config.integration.ts",
     "admin:create": "node dist/cli/create-admin.js",
+    "integration:new-key": "node dist/cli/integration-key.js",
+    "followup:resend": "node dist/cli/followup-resend.js",
     "demo:seed": "node dist/cli/seed-demo.js",
     "grades:report": "node dist/cli/grade-report.js"
   },
@@ -22,6 +24,7 @@
     "@ssrs/database": "workspace:*",
     "@ssrs/shared": "workspace:*",
     "@ssrs/sheets": "workspace:*",
+    "@ssrs/storage": "workspace:*",
     "@ssrs/sync": "workspace:*",
     "@ssrs/transcript": "workspace:*",
     "argon2": "^0.45.1",
@@ -38,6 +41,7 @@
     "pino-http": "^11.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

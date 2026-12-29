@@ -3,6 +3,7 @@ import { E2E } from '../../support/stack.js';
 import {
   activate,
   apiLogin,
+  asAccounts,
   asAdmin,
   asDemo,
   call,
@@ -64,12 +65,12 @@ test.beforeEach(() => clearLimits());
 
 test.describe('Login', () => {
   test('TC-001 Login with correct data', async ({ page }) => {
-    await uiLogin(page, E2E.adminUser, E2E.adminPassword);
+    await uiLogin(page, E2E.managerUser, E2E.managerPassword);
     await expect(page).toHaveURL(/\/admin$/);
   });
 
   test('TC-002 Admin signs in with username', async ({ page }) => {
-    await uiLogin(page, E2E.adminUser, E2E.adminPassword);
+    await uiLogin(page, E2E.managerUser, E2E.managerPassword);
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
     for (const item of ['Dashboard', 'Generations', 'Students', 'Sync center', 'Audit log']) {
       await expect(nav(page, item)).toBeVisible();
@@ -85,7 +86,7 @@ test.describe('Login', () => {
   });
 
   test('TC-004 Username is not case sensitive and spaces are trimmed', async ({ page }) => {
-    await uiLogin(page, `  ${E2E.adminUser.toUpperCase()}  `, E2E.adminPassword);
+    await uiLogin(page, `  ${E2E.managerUser.toUpperCase()}  `, E2E.managerPassword);
     await expect(page).toHaveURL(/\/admin$/);
   });
 
@@ -167,7 +168,9 @@ test.describe('Login', () => {
     const code = s.students[0];
     await activate(browser, admin, code);
     const row = await studentRow(admin, code);
-    await ok(admin, 'PATCH', `/admin/students/${row.id}/status`, { status: 'DISABLED' });
+    await ok(await asAccounts(browser), 'PATCH', `/admin/students/${row.id}/status`, {
+      status: 'DISABLED',
+    });
     await uiLogin(page, code, NEW_PASSWORD);
     await expect(page.getByText('This account is disabled. Contact the registrar.')).toBeVisible();
     await expect(page).toHaveURL(/\/login/);

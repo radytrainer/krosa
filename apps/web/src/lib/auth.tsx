@@ -15,7 +15,8 @@ import { ApiError, apiFetch, isCurrentSession, onSessionEnded } from './api';
 import { startHeartbeat } from './heartbeat';
 import { clearAppCaches } from './pwa';
 import { broadcastEnded, isCurrentSessionHash, startSessionLive } from './session-live';
-import type { Me, Role, SessionEndReason } from './types';
+import { canOpen, homeFor, portalOf, type Portal } from './permissions';
+import type { Me, SessionEndReason } from './types';
 
 interface AuthState {
   me: Me | null;
@@ -86,12 +87,6 @@ export function loginUrlFor(reason: SessionEndReason): string {
   return '/login';
 }
 
-/** Where each role lands after signing in. */
-export function homeFor(me: Pick<Me, 'role' | 'mustChangePassword'>): string {
-  if (me.mustChangePassword) return '/change-password';
-  return me.role === 'ADMIN' ? '/admin' : '/student';
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { data, isPending } = useQuery({
@@ -106,6 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     staleTime: 5 * 60_000,
+    // Coming back to a tab: another person may have signed in in this browser meanwhile.
+    refetchOnWindowFocus: 'always',
   });
 
   /** Set once this tab is leaving the session, so it leaves only once. */
@@ -127,6 +124,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await clearAppCaches();
     window.location.replace('/login');
   }, [queryClient]);
+
+  /**
+   * Another person signed in in this browser (a second tab replaced the session): this tab now has
+   * their session but still holds the previous person's data. Forget it and load the page again.
+   */
+  const lastUserId = useRef<string | null>(null);
+  const userId = data?.id ?? null;
+  useEffect(() => {
+    if (!userId) return;
+    const previous = lastUserId.current;
+    lastUserId.current = userId;
+    if (!previous || previous === userId || ending.current) return;
+    ending.current = true;
+    queryClient.clear();
+    void clearAppCaches().then(() => window.location.reload());
+  }, [userId, queryClient]);
 
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ME_KEY });
@@ -235,24 +248,26 @@ export function useAuth(): AuthState {
 }
 
 /**
- * Client-side gate for a portal. The API enforces every rule; this only routes users to the
- * page they can use (sign-in, forced password change, or their own portal).
+ * Client-side gate for a portal and its pages. The API enforces every rule; this only routes users
+ * to a page they can use (sign-in, forced password change, or their own home). Returns null until
+ * the user is known to be allowed on this path, so nothing of a refused page mounts or loads.
  */
-export function useRequireRole(role: Role): Me | null {
+export function useRequirePortal(portal: Portal): Me | null {
   const { me, loading, sessionEnding } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
   // While a session end is handled, its own full load to the login page wins.
-  const target = loading || sessionEnding
-    ? null
-    : !me
-      ? `/login?next=${encodeURIComponent(pathname)}`
-      : me.mustChangePassword
-        ? '/change-password'
-        : me.role !== role
-          ? homeFor(me)
-          : null;
+  const target =
+    loading || sessionEnding
+      ? null
+      : !me
+        ? `/login?next=${encodeURIComponent(pathname)}`
+        : me.mustChangePassword
+          ? '/change-password'
+          : portalOf(me) !== portal || !canOpen(me, pathname)
+            ? homeFor(me)
+            : null;
 
   useEffect(() => {
     if (target) router.replace(target);

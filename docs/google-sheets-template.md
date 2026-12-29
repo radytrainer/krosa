@@ -168,6 +168,7 @@ into the empty term. Accounts created by this term's sheets that have nothing in
 deleted when the new `ALL` does not list them (or lists them under another name). An account a
 student has already used, or whose name an admin corrected with **Edit name**, is never deleted:
 only its data for this term goes, and under another name it is skipped (`STUDENT_NAME_MISMATCH`).
+The same holds for a student with a follow-up card.
 The preview lists these as protected. The preview lists
 exactly what goes, with counts, and you confirm by typing the term label, for example
 `GEN2027 Term 1`. If anything to delete changed after the preview, the sync stops with

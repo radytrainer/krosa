@@ -7,8 +7,8 @@ import { E2E } from '../support/stack.js';
  */
 async function signIn(page: Page) {
   await page.goto('/login');
-  await page.getByLabel(/Username or student ID/).fill(E2E.adminUser);
-  await page.locator('input[name=password]').fill(E2E.adminPassword);
+  await page.getByLabel(/Username or student ID/).fill(E2E.managerUser);
+  await page.locator('input[name=password]').fill(E2E.managerPassword);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }
@@ -36,7 +36,7 @@ test('A-34 one tab: a reload after the access cookie expires keeps the session',
   const seen: string[] = [];
   watchRefresh(page, seen);
   await page.goto('/admin/students');
-  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.waitForTimeout(1000);
   console.log('[A-34] calls', JSON.stringify(seen), 'url', page.url());
   await expect(page).toHaveURL(/\/admin\/students$/);
@@ -61,7 +61,7 @@ test('A-34b one tab: an API call in an open page after expiry refreshes silently
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Audit log' })
     .click();
-  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.waitForTimeout(1000);
   console.log('[A-34b] calls', JSON.stringify(seen), 'url', page.url());
   await expect(page).toHaveURL(/\/admin\/audit$/);
@@ -85,12 +85,12 @@ test('A-33 two tabs in a page that is open: simultaneous refresh keeps the sessi
   const nav = (p: Page) =>
     p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit log' }).click();
   await Promise.all([nav(one), nav(two)]);
-  await one.waitForLoadState('networkidle');
+  await expect(one.getByRole('heading', { level: 1 })).toBeVisible();
   await one.waitForTimeout(1500);
   console.log('[A-33] calls', JSON.stringify(seen));
   const three = await context.newPage();
   await three.goto('/admin/students');
-  await three.waitForLoadState('networkidle');
+  await expect(three.getByRole('heading', { level: 1 })).toBeVisible();
   await three.waitForTimeout(1000);
   await expect(three).toHaveURL(/\/admin\/students$/);
   await context.close();

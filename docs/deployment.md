@@ -23,14 +23,14 @@ treated as production for security.
                                                               Telegram (optional), LibreOffice (optional)
 ```
 
-| Part          | How it runs                                                                        |
-| ------------- | ---------------------------------------------------------------------------------- |
-| Caddy 2       | apt package; `/etc/caddy/Caddyfile` from [`deploy/Caddyfile`](../deploy/Caddyfile) |
-| `ssrs-api`    | systemd unit, user `ssrs`; NestJS API on 127.0.0.1:4000                            |
-| `ssrs-web`    | systemd unit, user `ssrs`; `next start` on 127.0.0.1:3000                          |
-| `ssrs-worker` | systemd unit, user `ssrs`; syncs, Telegram notices, transcript ZIPs                |
-| PostgreSQL    | apt package (18); database `krosa_beta`, local connections only                    |
-| Redis         | apt package (8); settings in `/etc/redis/ssrs.conf`, password, local only          |
+| Part          | How it runs                                                                          |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Caddy 2       | apt package; `/etc/caddy/Caddyfile` from [`deploy/Caddyfile`](../deploy/Caddyfile)   |
+| `ssrs-api`    | systemd unit, user `ssrs`; NestJS API on 127.0.0.1:4000                              |
+| `ssrs-web`    | systemd unit, user `ssrs`; `next start` on 127.0.0.1:3000                            |
+| `ssrs-worker` | systemd unit, user `ssrs`; syncs, Telegram notices, transcript ZIPs, Follow-up posts |
+| PostgreSQL    | apt package (18); database `krosa_beta`, local connections only                      |
+| Redis         | apt package (8); settings in `/etc/redis/ssrs.conf`, password, local only            |
 
 Only ports 22, 80 and 443 are open (security group and ufw). PostgreSQL and Redis listen on the
 server only. `NODE_ENV=production`, so the demo seed refuses to run and the Sheets test mode cannot
@@ -74,12 +74,23 @@ beta: `NODE_ENV=production`, `WEB_ORIGIN=https://<public host>`, `TRUST_PROXY_HO
 `SWAGGER_ENABLED=false`; the API refuses to start in production without https and secure cookies.
 
 Secrets (`JWT_ACCESS_SECRET`, the database and Redis passwords, `TELEGRAM_BOT_TOKEN`, `SENTRY_DSN`,
-the Google key) exist only on the server and in the school's password manager.
+`FOLLOWUP_PASSWORD`, the Google key) exist only on the server and in the school's password manager.
 
 Caddy does not compress `/api/v1/auth/live` and proxies the API with `flush_interval -1`, so live
 session events reach the browser at once. A proxy added in front later must not buffer
 `text/event-stream` and must allow 25 s idle between pings. `/health` answers `OK` or 503 from the
 API's readiness check (PostgreSQL and Redis), with no other detail, for an external uptime monitor.
+
+### Student sync for SITS
+
+SITS reads student records with an API key ([sits-student-sync.md](integration/sits-student-sync.md),
+decisions.md FU16). One setting in `/etc/ssrs/app.env`: `INTEGRATION_API_KEY_HASHES`, the SHA-256 of the
+key, up to 2 comma-separated ([runbook.md](runbook.md) "Integration API key"). Blank: the integration
+routes answer 404. SITS calls the public HTTPS address; nothing else needs to be opened.
+
+Leave these unset. They belong to the old outside Follow-up system
+([archive/follow-up-api.md](archive/follow-up-api.md)): `INTEGRATION_STUDENT_RESULTS_ENABLED`,
+`FOLLOWUP_POSTS_ENABLED`, `FOLLOWUP_BASE_URL`, `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`.
 
 ### Transcript PDFs (LibreOffice)
 

@@ -1,17 +1,14 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { UserRole } from '@ssrs/database';
 import { errors, jwtVerify, SignJWT } from 'jose';
 import { API_ENV, type ApiEnv } from '../config/env.js';
-import type { AuthUser } from './auth.types.js';
+import type { TokenPrincipal } from './auth.types.js';
 
 export const JWT_ISSUER = 'ssrs-api';
 export const JWT_AUDIENCE = 'ssrs-web';
 
 export type AccessTokenResult =
-  { ok: true; user: AuthUser } | { ok: false; reason: 'EXPIRED' | 'INVALID' };
-
-const ROLES: readonly UserRole[] = ['ADMIN', 'STUDENT'];
+  { ok: true; user: TokenPrincipal } | { ok: false; reason: 'EXPIRED' | 'INVALID' };
 
 /** Constant-time comparison of two strings. */
 export function safeEqual(a: string, b: string): boolean {
@@ -35,9 +32,10 @@ export class TokenService {
     return this.env.ACCESS_TOKEN_TTL_SECONDS;
   }
 
-  async signAccessToken(user: AuthUser, now = new Date()): Promise<string> {
+  /** The token carries no role: what the account may do is read on every request. */
+  async signAccessToken(user: TokenPrincipal, now = new Date()): Promise<string> {
     const iat = Math.floor(now.getTime() / 1000);
-    return new SignJWT({ role: user.role, sid: user.sessionId, mcp: user.mustChangePassword })
+    return new SignJWT({ sid: user.sessionId, mcp: user.mustChangePassword })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(user.userId)
       .setIssuer(JWT_ISSUER)
@@ -56,18 +54,14 @@ export class TokenService {
         currentDate: now,
         requiredClaims: ['sub', 'exp', 'iat'],
       });
-      const { sub, role, sid, mcp } = payload as Record<string, unknown>;
-      if (
-        typeof sub !== 'string' ||
-        typeof sid !== 'string' ||
-        typeof mcp !== 'boolean' ||
-        !ROLES.includes(role as UserRole)
-      ) {
+      // Other claims (an old token's `role`) are ignored.
+      const { sub, sid, mcp } = payload as Record<string, unknown>;
+      if (typeof sub !== 'string' || typeof sid !== 'string' || typeof mcp !== 'boolean') {
         return { ok: false, reason: 'INVALID' };
       }
       return {
         ok: true,
-        user: { userId: sub, role: role as UserRole, sessionId: sid, mustChangePassword: mcp },
+        user: { userId: sub, sessionId: sid, mustChangePassword: mcp },
       };
     } catch (err) {
       if (err instanceof errors.JWTExpired) return { ok: false, reason: 'EXPIRED' };
