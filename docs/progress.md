@@ -10,8 +10,9 @@ _Last updated: 2026-12-29_
 ## Labels and chat-style comments on follow-up cards (2026-12-29, built, not deployed)
 
 Decisions LB1–LB7 and FC5. Branch `feature/followup-phase1`. Migrations
-`20261229100000_followup_label_events` and `20261229100100_followup_labels` applied to `ssrs_test` only;
-the local `ssrs` and `krosa_beta` wait for approval. Comments are formatted text (Tiptap 3.35.3) in a
+`20261229100000_followup_label_events` and `20261229100100_followup_labels` applied to `ssrs_test`
+and, with the owner's approval after a restore-tested backup, to the local `ssrs` (2026-12-29);
+`krosa_beta` waits for approval. Comments are formatted text (Tiptap 3.35.3) in a
 chat panel; labels are one shared, coloured list. Team mode: security-reviewer PASS, task-reviewer
 CHANGES NEEDED; the findings of both were fixed and not reviewed again. QA PASS with three small
 defects, all fixed: pasted table cells ran together, Undo brought a sent comment back, a heading in a
