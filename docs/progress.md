@@ -10,7 +10,8 @@ _Last updated: 2026-12-29_
 ## Automatic add on release, Phase 4 (2026-12-29, built, not deployed)
 
 Decisions AR1–AR7. Branch `feature/followup-phase4`. Migration `20261229120000_followup_release_runs`
-applied to `ssrs_test` only; `ssrs` and `krosa_beta` wait for the owner's approval. Team mode:
+applied to `ssrs_test` and, with the owner's approval after a restore-tested backup, to the local
+`ssrs` (2026-12-29); `krosa_beta` waits for approval. Team mode:
 task-reviewer and security-reviewer PASS; their code findings were fixed and not reviewed again.
 QA PASS, no product defect.
 
