@@ -19,7 +19,7 @@ export function PickFileButton({
   onPick,
 }: {
   kind: FollowupFileKind;
-  label: string;
+  label: ReactNode;
   pending: boolean;
   disabled?: boolean;
   size?: 'xs';
@@ -79,13 +79,9 @@ export function DeleteFileButton({
       trigger={
         <Button variant="outline" size={size} disabled={file.status === 'UPLOADING'}>
           <Trash2 aria-hidden />
-          {currentPhoto ? (
-            'Delete photo'
-          ) : (
-            <span>
-              Delete<span className="sr-only"> {file.name}</span>
-            </span>
-          )}
+          <span>
+            Delete<span className="sr-only"> {currentPhoto ? 'photo' : file.name}</span>
+          </span>
         </Button>
       }
       title={`Delete this ${what}?`}

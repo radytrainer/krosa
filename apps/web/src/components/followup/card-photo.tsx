@@ -46,7 +46,7 @@ export function CardPhoto({
           </div>
         )}
       </div>
-      <div className="flex flex-col items-start gap-1">
+      <div className="flex flex-wrap gap-1">
         {canUpload && !photo ? (
           <PickFileButton
             kind="PHOTO"
@@ -59,7 +59,11 @@ export function CardPhoto({
         {canUpload && canDelete && photo ? (
           <PickFileButton
             kind="PHOTO"
-            label="Replace photo"
+            label={
+              <span>
+                Replace<span className="sr-only"> photo</span>
+              </span>
+            }
             size="xs"
             pending={upload.pending}
             disabled={photo.status === 'UPLOADING'}
