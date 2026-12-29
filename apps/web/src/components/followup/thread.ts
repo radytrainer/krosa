@@ -12,6 +12,9 @@ const TONES = [
   { name: 'text-pink-700', avatar: 'bg-pink-100 text-pink-800' },
 ] as const;
 
+/** Nobody's: as dark and plain as the line of a move. */
+const SYSTEM_TONE = { name: 'text-muted-foreground', avatar: 'bg-muted-foreground text-card' };
+
 /** The same colour for a person on every page and every visit. */
 export function personTone(id: string): (typeof TONES)[number] {
   let hash = 0;
@@ -23,10 +26,10 @@ export interface CommentItem {
   comment: FollowupComment;
   /** The day, above what comes first on it. */
   day: string | null;
-  /** First and last of one person's comments in a row on one day. */
+  /** First and last of one author's comments in a row on one day. */
   first: boolean;
   last: boolean;
-  tone: (typeof TONES)[number];
+  tone: { name: string; avatar: string };
 }
 /** The student moved out of follow-up or back, between the comments. */
 export interface MoveItem {
@@ -41,7 +44,8 @@ export const itemId = (item: ThreadItem) => ('move' in item ? item.move.id : ite
  * Comments as the API gives them (newest first, page after page) in reading order, with the moves
  * between them by time. A comment written between two page loads moves the rest down, so one may
  * come twice; it is shown once. `complete`: no earlier comments are left to load. Until then a move
- * from before the oldest loaded one waits, or it would seem to come first.
+ * from before the oldest loaded one waits, or it would seem to come first. System moves a student back
+ * and says why at one time: the move comes first.
  */
 export function thread(
   newestFirst: FollowupComment[],
@@ -53,11 +57,11 @@ export function thread(
   const at = (entry: { createdAt: string }) => Date.parse(entry.createdAt);
   const from = complete ? -Infinity : comments[0] ? at(comments[0]) : Infinity;
   const entries = [
-    ...comments.map((comment) => ({ comment, createdAt: comment.createdAt })),
     ...moves
       .filter((move) => at(move) >= from)
       .reverse()
       .map((move) => ({ move, createdAt: move.createdAt })),
+    ...comments.map((comment) => ({ comment, createdAt: comment.createdAt })),
   ].sort((a, b) => at(a) - at(b));
 
   type Entry = (typeof entries)[number] | undefined;
@@ -68,7 +72,7 @@ export function thread(
     !!b &&
     'comment' in a &&
     'comment' in b &&
-    a.comment.author.id === b.comment.author.id &&
+    a.comment.author?.id === b.comment.author?.id &&
     sameDay(a, b);
   return entries.map((entry, i) => {
     const before = entries[i - 1];
@@ -79,7 +83,7 @@ export function thread(
       day,
       first: !together(before, entry),
       last: !together(entry, entries[i + 1]),
-      tone: personTone(entry.comment.author.id),
+      tone: entry.comment.author ? personTone(entry.comment.author.id) : SYSTEM_TONE,
     };
   });
 }

@@ -13,14 +13,14 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { MessageSquare, Pencil } from 'lucide-react';
+import { Bot, MessageSquare, Pencil } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CommentDoc } from '@/components/followup/comment-doc-view';
 import { setDraft, useDraftState } from '@/components/followup/comment-draft';
 import { CommentMarkdown } from '@/components/followup/comment-markdown';
 import { LazyCommentEditor } from '@/components/followup/lazy-comment-editor';
-import { commentError } from '@/components/followup/text';
+import { commentError, personName } from '@/components/followup/text';
 import { itemId, thread, type CommentItem, type MoveItem } from '@/components/followup/thread';
 import { Spinner } from '@/components/app/loading';
 import { EmptyState, ErrorState, LoadingRows } from '@/components/app/states';
@@ -111,9 +111,17 @@ function CommentText({ comment }: { comment: { doc: FollowupDoc | null; body: st
 
 /**
  * The card's comments as a chat: the newest at the bottom, the box to write below them.
- * `canWrite`: may comment, and the board is not read-only.
+ * `canWrite`: may comment, and the board is not read-only. `studentName`: for what System writes.
  */
-export function Comments({ cardId, canWrite }: { cardId: string; canWrite: boolean }) {
+export function Comments({
+  cardId,
+  studentName,
+  canWrite,
+}: {
+  cardId: string;
+  studentName: string;
+  canWrite: boolean;
+}) {
   const path = commentsPath(cardId);
   const add = useSaveComment(cardId, path, 'POST');
   const { data, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useInfiniteQuery(
@@ -225,7 +233,13 @@ export function Comments({ cardId, canWrite }: { cardId: string; canWrite: boole
               'move' in item ? (
                 <Move key={itemId(item)} item={item} />
               ) : (
-                <Comment key={itemId(item)} cardId={cardId} item={item} canWrite={canWrite} />
+                <Comment
+                  key={itemId(item)}
+                  cardId={cardId}
+                  studentName={studentName}
+                  item={item}
+                  canWrite={canWrite}
+                />
               ),
             )}
           </ul>
@@ -265,7 +279,7 @@ function Move({ item: { move, day } }: { item: MoveItem }) {
       <Day day={day} />
       <p className="text-center text-xs">
         <span className="inline-block max-w-full rounded-2xl bg-muted-foreground px-3 py-1 wrap-anywhere text-card">
-          <span className="font-semibold">{move.actor.name}</span>{' '}
+          <span className="font-semibold">{personName(move.actor)}</span>{' '}
           {move.type === 'MOVED_OUT' ? 'moved the student out' : 'moved the student back in'}{' '}
           <time
             dateTime={move.createdAt}
@@ -282,20 +296,23 @@ function Move({ item: { move, day } }: { item: MoveItem }) {
 
 function Comment({
   cardId,
+  studentName,
   item: { comment, day, first, last, tone },
   canWrite,
 }: {
   cardId: string;
+  studentName: string;
   item: CommentItem;
   canWrite: boolean;
 }) {
   const queryClient = useQueryClient();
   const path = `/admin/followup/comments/${comment.id}`;
   const { save, pending, error, cancel } = useSaveComment(cardId, path, 'PATCH');
-  const editing = useDraftState(path).open && canWrite;
+  const editing = useDraftState(path).open && canWrite && !!comment.author;
   /** The Edit button gets the focus back when the editor it opened closes. */
   const [edited, setEdited] = useState(false);
-  const own = comment.isOwn;
+  const system = !comment.author;
+  const own = comment.isOwn && !system;
   return (
     <li className={first ? 'mt-3 first:mt-0' : 'mt-1'}>
       <Day day={day} />
@@ -323,7 +340,7 @@ function Comment({
                 last ? tone.avatar : 'invisible',
               )}
             >
-              {initials(comment.author.name)}
+              {comment.author ? initials(comment.author.name) : <Bot className="size-4.5" />}
             </span>
           )}
           <div
@@ -339,8 +356,14 @@ function Comment({
                 first && !own ? tone.name : 'sr-only',
               )}
             >
-              {comment.author.name}
+              {personName(comment.author)}
             </p>
+            {system ? (
+              <div className="mb-1 text-sm leading-relaxed wrap-anywhere">
+                <p className="font-semibold">Term {comment.termNumber}</p>
+                <p>{studentName}</p>
+              </div>
+            ) : null}
             <CommentText comment={comment} />
             <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 text-xs text-muted-foreground">
               {own && canWrite ? (
@@ -393,7 +416,7 @@ function EarlierVersions({ comment }: { comment: FollowupComment }) {
           <DialogHeader>
             <DialogTitle>Earlier texts</DialogTitle>
             <DialogDescription>
-              What this comment by {comment.author.name} said before each edit, newest first.
+              What this comment by {personName(comment.author)} said before each edit, newest first.
             </DialogDescription>
           </DialogHeader>
           {error ? (

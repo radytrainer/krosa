@@ -411,6 +411,65 @@ describe('Follow-up boards (integration)', () => {
       expect(JSON.stringify(rows)).not.toMatch(/Zq-|Second text|b-trainer/);
     });
 
+    it('shows what System added after a release; nobody edits its comment', async () => {
+      const run = await h.ctx.prisma.followupReleaseRun.create({ data: { termId: h.termId } });
+      const term = await h.ctx.prisma.term.findUniqueOrThrow({ where: { id: h.termId } });
+      const richBody = {
+        type: 'doc',
+        content: [
+          {
+            type: 'bulletList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: 'Invented: 36.00' }] },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      const { id } = await h.ctx.prisma.followupCard.create({
+        data: {
+          studentId: ids[0]!,
+          reason: 'Failed 1 subject in Term 1',
+          events: { create: { type: 'ADDED' } },
+        },
+      });
+      const system = await h.ctx.prisma.followupComment.create({
+        data: { cardId: id, releaseRunId: run.id, body: '- Invented: 36.00', richBody },
+      });
+      expect((await manager.get(`${URL}/cards/${id}`).expect(200)).body).toMatchObject({
+        createdBy: null,
+        reasonDoc: null,
+      });
+      expect((await board()).cards).toMatchObject([{ id, comments: 1 }]);
+      expect((await manager.get(`${URL}/cards/${id}/events`).expect(200)).body.data).toMatchObject([
+        { type: 'ADDED', actor: null },
+      ]);
+      const own = await comment(id, manager);
+      expect(own).toMatchObject({ isOwn: true, termNumber: null });
+      const { data } = (await manager.get(`${URL}/cards/${id}/comments`).expect(200)).body;
+      expect(data[1]).toEqual({
+        id: system.id,
+        author: null,
+        termNumber: term.number,
+        body: '- Invented: 36.00',
+        doc: richBody,
+        createdAt: expect.any(String),
+        editedAt: null,
+        isOwn: false,
+      });
+      expect(
+        codeOf(await manager.patch(`${URL}/comments/${system.id}`, { doc: textDoc('x') })),
+      ).toEqual([403, 'NOT_COMMENT_AUTHOR']);
+      await manager.get(`${URL}/comments/${system.id}/versions`).expect(200);
+      // Otherwise a card like any other.
+      await manager.patch(`${URL}/cards/${id}`, { doc: textDoc('Second') }).expect(200);
+      await manager.post(`${URL}/cards/${id}/move`, { to: 'MOVED_OUT' }).expect(200);
+    });
+
     it('lists only the moves when asked, paged, with their own total', async () => {
       const { id } = await add();
       const url = `${URL}/cards/${id}/events`;

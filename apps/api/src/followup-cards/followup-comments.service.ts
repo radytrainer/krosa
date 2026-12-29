@@ -25,6 +25,7 @@ import { followupNotFound, PERSON_SELECT, toPerson } from './followup-view.js';
 
 const COMMENT_INCLUDE = {
   author: { select: PERSON_SELECT },
+  releaseRun: { select: { term: { select: { number: true } } } },
 } satisfies Prisma.FollowupCommentInclude;
 type CommentRow = Prisma.FollowupCommentGetPayload<{ include: typeof COMMENT_INCLUDE }>;
 
@@ -33,7 +34,8 @@ const VERSIONS_SHOWN = 50;
 
 const toComment = (c: CommentRow, viewer: AuthUser): FollowupComment => ({
   id: c.id,
-  author: toPerson(c.author),
+  author: c.author && toPerson(c.author),
+  termNumber: c.releaseRun?.term.number ?? null,
   body: c.body,
   doc: storedDoc(c.richBody, c.body),
   createdAt: c.createdAt.toISOString(),
@@ -51,7 +53,7 @@ function toStored(body: unknown): { body: string; richBody: Prisma.InputJsonObje
 }
 
 /**
- * Comments of a follow-up card. Only the author edits, and every earlier text is kept. The text
+ * Comments of a follow-up card. Only the author edits (nobody a System comment), and every earlier text is kept. The text
  * never reaches a log or the audit log.
  */
 @Injectable()

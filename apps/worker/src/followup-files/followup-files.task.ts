@@ -3,7 +3,7 @@ import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
-  type OnApplicationShutdown,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
 import type { FileStorage, ScanResult } from '@ssrs/storage';
@@ -30,7 +30,7 @@ const STATUS_OF = { CLEAN: 'CLEAN', THREAT: 'BLOCKED', FAILED: 'FAILED' } as con
  * step can run twice, and one file's failure never stops the others. Logs: ids and counts.
  */
 @Injectable()
-export class FollowupFilesTask implements OnApplicationBootstrap, OnApplicationShutdown {
+export class FollowupFilesTask implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(FollowupFilesTask.name);
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | undefined;
@@ -50,7 +50,8 @@ export class FollowupFilesTask implements OnApplicationBootstrap, OnApplicationS
     this.timer.unref();
   }
 
-  async onApplicationShutdown(): Promise<void> {
+  /** Nest ends this before PrismaService, which it depends on: the connection is still there. */
+  async onModuleDestroy(): Promise<void> {
     clearInterval(this.timer);
     // What is left waits for the next start; only the file at hand is finished.
     this.stopping = true;

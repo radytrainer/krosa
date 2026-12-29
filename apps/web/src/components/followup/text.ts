@@ -3,11 +3,15 @@ import {
   FOLLOWUP_FILES_MAX,
   FOLLOWUP_LABELS_MAX,
   type FollowupFileErrorCode,
+  type FollowupPerson,
   type FollowupStudent,
 } from '@ssrs/shared';
 import { tooManyAttemptsMessage } from '@/components/admin/deletion-counts';
 import { errorMessage } from '@/components/app/states';
 import { ApiError, UPLOAD_INTERRUPTED } from '@/lib/api';
+
+/** No person: what the server did by itself, when a term was released. */
+export const personName = (person: FollowupPerson | null) => person?.name ?? 'System';
 
 export const FILE_RULES = `Word .docx, Excel .xlsx, PDF, JPEG or PNG, up to 10 MB, ${FOLLOWUP_FILES_MAX} files`;
 

@@ -7,6 +7,7 @@ import { WORKER_ENV, type WorkerEnv } from './config/env.js';
 import { FollowupQueue } from './followup/followup-queue.js';
 import { FollowupProcessor } from './followup/followup.processor.js';
 import { FILE_STORAGE, FollowupFilesTask } from './followup-files/followup-files.task.js';
+import { FollowupReleaseTask } from './followup-release/followup-release.task.js';
 import { HeartbeatService } from './heartbeat/heartbeat.service.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
@@ -80,6 +81,7 @@ export class WorkerModule {
           },
         },
         FollowupFilesTask,
+        FollowupReleaseTask,
       ],
       exports: [WORKER_ENV, PrismaService, RedisService],
     };

@@ -923,11 +923,18 @@ describe('QA Follow-up integration (no database change)', () => {
       expect(
         (await queue.getJobs(['waiting', 'delayed'])).every((j) => j.name !== 'followup.send'),
       ).toBe(true);
-      // Database: only the release itself (offerings, the generation's cacheVersion, audit). No
-      // Follow-up row and no Follow-up audit entry on success.
+      // Database: only the release itself (offerings, the generation's cacheVersion, audit) and one
+      // run per release for the worker (Follow-up Phase 4), none for the hide or the failure. No Follow-up audit entry on success.
       const changed = changedTables(before, await fingerprint());
-      const releaseOwn = ['audit_logs', 'auth_sessions', 'course_offerings', 'generations'];
+      const releaseOwn = [
+        'audit_logs',
+        'auth_sessions',
+        'course_offerings',
+        'followup_release_runs',
+        'generations',
+      ];
       expect(changed.filter((t) => !releaseOwn.includes(t))).toEqual([]);
+      expect(await ctx.prisma.followupReleaseRun.count({ where: { termId: s.fx.termId } })).toBe(2);
       const fuAudit = await ctx.prisma.auditLog.count({
         where: { action: { startsWith: 'followup.' } },
       });

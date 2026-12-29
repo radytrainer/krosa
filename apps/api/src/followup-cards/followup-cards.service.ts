@@ -237,7 +237,7 @@ export class FollowupCardsService {
       reason: row.reason,
       reasonDoc: storedDoc(row.richReason, row.reason),
       tutor: row.tutor && toTutor(row.tutor),
-      createdBy: toPerson(row.creator),
+      createdBy: row.creator && toPerson(row.creator),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       readOnly: isReadOnly(row.student.generation),
@@ -275,7 +275,7 @@ export class FollowupCardsService {
       rows.map((e) => ({
         id: e.id,
         type: e.type,
-        actor: toPerson(e.actor),
+        actor: e.actor && toPerson(e.actor),
         oldReason: e.oldReason,
         oldReasonDoc: storedDoc(e.oldRichReason, e.oldReason),
         oldTutor: e.oldTutor && toPerson(e.oldTutor),

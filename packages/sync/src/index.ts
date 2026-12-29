@@ -15,3 +15,4 @@ export { termVisibility } from './promote.js';
 export * from './release.js';
 export * from './student-sync.js';
 export * from './followup.js';
+export * from './followup-doc.js';

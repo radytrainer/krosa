@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
 import type { FollowupDoc } from '@ssrs/shared';
-import { followupPlainText, parseFollowupDoc, type FollowupDocLimits } from './followup-doc.js';
+import { followupPlainText, type FollowupDocLimits } from '@ssrs/sync';
+import { parseFollowupDoc } from './followup-doc.js';
 
 /** A comment or a reason as it is stored: the checked document and its plain text. */
 export interface RichText {

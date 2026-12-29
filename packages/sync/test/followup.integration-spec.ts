@@ -214,8 +214,10 @@ describe('Follow-up and the sync engine', () => {
   });
 
   it('enqueues after "release after sync" commits only; never on a plain sync or a hide', async () => {
+    const runs = () => prisma.followupReleaseRun.count({ where: { termId } });
     await sync(false);
     expect(enqueued).toEqual([]);
+    expect(await runs()).toBe(0);
 
     await sync(true);
     expect(enqueued).toHaveLength(1);
@@ -226,6 +228,8 @@ describe('Follow-up and the sync engine', () => {
     await sync(false);
     await prisma.$transaction((tx) => setTermVisibility(tx, termId, false));
     expect(enqueued).toHaveLength(1);
+    // One run for the one release.
+    expect(await runs()).toBe(1);
     // Nothing stored for Follow-up beyond the release's own audit entry.
     expect(await prisma.auditLog.count({ where: { action: { startsWith: 'followup.' } } })).toBe(0);
   });

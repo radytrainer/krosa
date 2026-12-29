@@ -253,7 +253,7 @@ describe('Follow-up files task (integration)', () => {
     const spy = vi
       .spyOn(stopping.get<FileStorage>(FILE_STORAGE), 'scanResult')
       .mockImplementation(() => {
-        stopped = own.onApplicationShutdown();
+        stopped = own.onModuleDestroy();
         return Promise.resolve('CLEAN');
       });
     try {

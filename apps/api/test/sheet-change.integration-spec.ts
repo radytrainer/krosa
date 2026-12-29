@@ -979,20 +979,29 @@ describe('Changing the sheet of a term (integration)', () => {
       expect(await scoresOf(edited.id)).toBe(0);
     });
 
-    it('keeps a student with a follow-up card, and the card, when missing from the new sheet', async () => {
-      const { id, fullName } = await ctx.prisma.student.findUniqueOrThrow({
-        where: { studentCode: S3 },
-      });
-      await addCard(id);
-      const { preview, job } = await replace(dropFromSheet(sheetB(), S3));
-      expect(preview.replacement.students.accountsProtected).toEqual([
-        { studentCode: S3, fullName, reason: 'FOLLOWUP_CARD' },
-      ]);
-      expect(preview.replacement.students.accountsDeleted).toEqual([]);
-      expect(job.status).toBe('SUCCEEDED');
-      expect(await ctx.prisma.followupCard.count({ where: { studentId: id } })).toBe(1);
-      expect(await scoresOf(id)).toBe(0);
-    });
+    it.each(['a person', 'System'])(
+      'keeps a student with a card added by %s, and the card, when missing from the new sheet',
+      async (by) => {
+        const { id, fullName } = await ctx.prisma.student.findUniqueOrThrow({
+          where: { studentCode: S3 },
+        });
+        if (by === 'System') {
+          await ctx.prisma.followupCard.create({
+            data: { studentId: id, reason: 'Failed 1 subject in Term 1' },
+          });
+        } else {
+          await addCard(id);
+        }
+        const { preview, job } = await replace(dropFromSheet(sheetB(), S3));
+        expect(preview.replacement.students.accountsProtected).toEqual([
+          { studentCode: S3, fullName, reason: 'FOLLOWUP_CARD' },
+        ]);
+        expect(preview.replacement.students.accountsDeleted).toEqual([]);
+        expect(job.status).toBe('SUCCEEDED');
+        expect(await ctx.prisma.followupCard.count({ where: { studentId: id } })).toBe(1);
+        expect(await scoresOf(id)).toBe(0);
+      },
+    );
 
     it('stops with REPLACEMENT_CHANGED when a card was added after the preview', async () => {
       const { id } = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode: S3 } });

@@ -15,7 +15,7 @@ import { Comments } from '@/components/followup/comments';
 import { CardStatusPill, ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
 import { ReasonText } from '@/components/followup/reason-text';
 import { ReleasedResults } from '@/components/followup/released-results';
-import { studentLine } from '@/components/followup/text';
+import { personName, studentLine } from '@/components/followup/text';
 import { useCardFiles, useFileUpload } from '@/components/followup/use-card-files';
 import { Can, useCan } from '@/components/app/can';
 import { PageSkeleton, useLoading } from '@/components/app/loading';
@@ -116,7 +116,7 @@ export default function FollowupCardPage() {
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Added by</dt>
-                      <dd className="break-words">{card.createdBy.name}</dd>
+                      <dd className="break-words">{personName(card.createdBy)}</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Added</dt>
@@ -144,7 +144,12 @@ export default function FollowupCardPage() {
           </div>
         </div>
         <div className="min-w-0 lg:sticky lg:top-8">
-          <Comments key={card.id} cardId={card.id} canWrite={canComment && !readOnly} />
+          <Comments
+            key={card.id}
+            cardId={card.id}
+            studentName={student.fullName}
+            canWrite={canComment && !readOnly}
+          />
         </div>
       </div>
       <ReleasedResults key={student.id} studentId={student.id} />

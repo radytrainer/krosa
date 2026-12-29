@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { FOLLOWUP_DOC_LIMITS, FOLLOWUP_REASON_DOC_LIMITS, type FollowupDoc } from '@ssrs/shared';
-import { docOf, followupPlainText, parseFollowupDoc } from './followup-doc.js';
+import { followupPlainText } from '@ssrs/sync';
+import { docOf, parseFollowupDoc } from './followup-doc.js';
 
 const text = (value: string, marks?: unknown[]) => ({
   type: 'text',

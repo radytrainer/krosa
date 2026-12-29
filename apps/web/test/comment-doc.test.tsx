@@ -343,3 +343,30 @@ test('the thread: moves lie between the comments by time', () => {
   // Not loaded, or refused: the comments alone.
   assert.equal(shown(comments, undefined, true).length, 3);
 });
+
+test('the thread: System has its own tone, and its move comes before the comment it explains', () => {
+  const at = (hour: number) => new Date(2027, 0, 5, hour).toISOString();
+  const comment = (id: string, author: string | null, hour: number) =>
+    ({
+      id,
+      author: author && { id: author, name: author },
+      createdAt: at(hour),
+    }) as FollowupComment;
+  const back = { id: 'm', type: 'MOVED_BACK', actor: null, createdAt: at(10) } as FollowupCardEvent;
+  const items = thread(
+    [
+      comment('s3', null, 12),
+      comment('s2', null, 11),
+      comment('s1', null, 10),
+      comment('p', 'a', 9),
+    ],
+    [back],
+  );
+  assert.deepEqual(
+    items.map((i) => ('move' in i ? 'm' : [i.comment.id, i.first, i.last])),
+    [['p', true, true], 'm', ['s1', true, false], ['s2', false, false], ['s3', false, true]],
+  );
+  const tones = items.flatMap((i) => ('move' in i ? [] : [i.tone]));
+  assert.notEqual(tones[0]?.avatar, tones[1]?.avatar);
+  assert.equal(tones[1], tones[2]);
+});

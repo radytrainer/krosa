@@ -222,7 +222,8 @@ export interface FollowupCard {
   /** The same with its formatting; null for a reason from before the formatted editor (plain text). */
   reasonDoc: FollowupDoc | null;
   tutor: FollowupTutor | null;
-  createdBy: FollowupPerson;
+  /** Null: System, when a term was released. */
+  createdBy: FollowupPerson | null;
   createdAt: string;
   updatedAt: string;
   readOnly: boolean;
@@ -233,7 +234,10 @@ export interface FollowupCard {
 /** `GET /admin/followup/cards/:id/comments?page=&pageSize=` (followup.read), newest first. */
 export interface FollowupComment {
   id: string;
-  author: FollowupPerson;
+  /** Null: System. Such a comment has a `termNumber`, its `doc` is the list of failed subjects. */
+  author: FollowupPerson | null;
+  /** The released term of a System comment; null for a person's comment. */
+  termNumber: number | null;
   /** The plain text; Markdown when `doc` is null (a comment from before the formatted editor). */
   body: string;
   doc: FollowupDoc | null;
@@ -258,7 +262,8 @@ export interface FollowupCommentVersion {
 export interface FollowupCardEvent {
   id: string;
   type: FollowupEventType;
-  actor: FollowupPerson;
+  /** Null: System. */
+  actor: FollowupPerson | null;
   oldReason: string | null;
   /** The formatting of `oldReason`; null when it had none. */
   oldReasonDoc: FollowupDoc | null;

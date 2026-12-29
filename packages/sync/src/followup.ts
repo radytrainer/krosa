@@ -185,7 +185,8 @@ export async function computeTermFailures(tx: Db, termId: string): Promise<TermF
 }
 
 /**
- * At send time, for one student and the subjects of the job: which are still released to them
+ * At send time, for one student and the subjects of the job (without `subjectCodes`: every subject
+ * of the term): which are still released to them
  * and which still fail, recomputed now with the same calculation as `computeTermFailures` (a
  * mark corrected since the release is taken into account). Read only.
  */
@@ -193,9 +194,9 @@ export async function computeStudentFailures(
   db: Db,
   termId: string,
   studentId: string,
-  subjectCodes: readonly string[],
+  subjectCodes?: readonly string[],
 ): Promise<StudentFailures> {
-  if (subjectCodes.length === 0) {
+  if (subjectCodes?.length === 0) {
     return { noGradeScale: false, releasedSubjectCodes: [], failedSubjects: [] };
   }
   const { bands } = await termGrading(db, termId);
