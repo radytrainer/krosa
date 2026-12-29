@@ -156,7 +156,7 @@ async function seedGeneration(code: string, n: number): Promise<Gen> {
   };
 }
 
-/** A follow-up card with a file, a label, three history rows and one edited comment. Returns the file's id. */
+/** A follow-up card with a file, a label, history, an edited comment and one by System. Returns the file's id. */
 const addCard = async (studentId: string): Promise<string> => {
   const card = await app.followupCard.create({
     data: {
@@ -170,6 +170,14 @@ const addCard = async (studentId: string): Promise<string> => {
       },
     },
   });
+  // By System, after a release.
+  const { generationId } = await app.student.findUniqueOrThrow({ where: { id: studentId } });
+  const term = await app.term.findFirstOrThrow({ where: { generationId } });
+  const run = await app.followupReleaseRun.create({ data: { termId: term.id } });
+  await app.followupComment.create({
+    data: { cardId: card.id, releaseRunId: run.id, body: '- Invented: 1.00' },
+  });
+  await app.followupCardEvent.create({ data: { type: 'MOVED_BACK', cardId: card.id } });
   const file = await app.followupAttachment.create({
     data: {
       cardId: card.id,
@@ -210,6 +218,7 @@ async function snapshot(generationId: string): Promise<string> {
       'jobs', (SELECT json_agg(x ORDER BY id) FROM sync_jobs x WHERE generation_id = ${generationId}::uuid),
       'termPrograms', (SELECT json_agg(x ORDER BY x.term_id, x.program_id) FROM term_programs x JOIN terms t ON t.id = x.term_id WHERE t.generation_id = ${generationId}::uuid),
       'cards', (SELECT json_agg(c ORDER BY c.id) FROM followup_cards c JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
+      'releaseRuns', (SELECT json_agg(r ORDER BY r.id) FROM followup_release_runs r JOIN terms t ON t.id = r.term_id WHERE t.generation_id = ${generationId}::uuid),
       'comments', (SELECT json_agg(m ORDER BY m.id) FROM followup_comments m JOIN followup_cards c ON c.id = m.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
       'commentVersions', (SELECT json_agg(v ORDER BY v.id) FROM followup_comment_versions v JOIN followup_comments m ON m.id = v.comment_id JOIN followup_cards c ON c.id = m.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
       'cardEvents', (SELECT json_agg(e ORDER BY e.id) FROM followup_card_events e JOIN followup_cards c ON c.id = e.card_id JOIN students s ON s.id = c.student_id WHERE s.generation_id = ${generationId}::uuid),
@@ -410,7 +419,7 @@ describe('ssrs_delete_generation', () => {
       chatLinkCodes: 1,
       transcriptExports: 1,
       followupCards: 1,
-      followupComments: 1,
+      followupComments: 2,
       followupFiles: 1,
     });
     // Its bytes are removed later by the worker.
@@ -467,6 +476,37 @@ describe('ssrs_delete_student', () => {
     const audit = await app.auditLog.findFirstOrThrow({ where: { action: 'student.deleted' } });
     expect(audit.metadata).toMatchObject({ studentCode: 'GENA-0001', generationId: a.id });
     expect(JSON.stringify(audit.metadata)).not.toContain('Example Student');
+  });
+
+  it('refuses a student whose card System added', async () => {
+    await app.followupCard.create({
+      data: { studentId: a.studentId, reason: 'Failed 1 subject in Term 1' },
+    });
+    expect(await block()).toBe('HAS_FOLLOWUP_CARD');
+    expect(await codeOf(deleteStudent(app, a.studentId))).toBe('HAS_FOLLOWUP_CARD');
+  });
+
+  it('System only adds and moves back, comments once per run, and never edits', async () => {
+    const card = await app.followupCard.create({
+      data: { studentId: a.studentId, reason: 'Failed 1 subject in Term 1' },
+    });
+    const term = await app.term.findFirstOrThrow({ where: { generationId: a.id } });
+    const run = await app.followupReleaseRun.create({ data: { termId: term.id } });
+    const base = { cardId: card.id, body: 'x' };
+    const comment = await app.followupComment.create({ data: { ...base, releaseRunId: run.id } });
+    const refused = [
+      () => app.followupCardEvent.create({ data: { cardId: card.id, type: 'MOVED_OUT' } }),
+      () => app.followupComment.create({ data: base }),
+      () => app.followupComment.create({ data: { ...base, releaseRunId: run.id } }),
+      () =>
+        app.followupComment.create({
+          data: { ...base, releaseRunId: run.id, authorId: adminId },
+        }),
+      () =>
+        app.followupComment.update({ where: { id: comment.id }, data: { editedAt: new Date() } }),
+      () => app.followupReleaseRun.update({ where: { id: run.id }, data: { status: 'DONE' } }),
+    ];
+    for (const write of refused) await expect(write()).rejects.toThrow();
   });
 
   it('refuses a student with a follow-up card', async () => {

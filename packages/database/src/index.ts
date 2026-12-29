@@ -41,3 +41,4 @@ export function createPrismaClient(options: CreatePrismaClientOptions): PrismaCl
 }
 
 export * from './generation-lifecycle.js';
+export * from './errors.js';

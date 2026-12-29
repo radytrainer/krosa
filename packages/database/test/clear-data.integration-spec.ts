@@ -109,6 +109,12 @@ describe('scripts/clear-data-keep-staff.sql', () => {
         },
       },
     });
+    // By System, after a release.
+    const term = await owner.term.findFirstOrThrow({ where: { generationId: generation.id } });
+    const release = await owner.followupReleaseRun.create({ data: { termId: term.id } });
+    await owner.followupComment.create({
+      data: { cardId: card.id, releaseRunId: release.id, body: '- Invented: 1.00' },
+    });
     const file = {
       cardId: card.id,
       kind: 'FILE' as const,

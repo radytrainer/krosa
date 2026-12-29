@@ -235,7 +235,7 @@ model Term {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  generation    Generation          @relation(fields: [generationId], references: [id])
+  generation    Generation           @relation(fields: [generationId], references: [id])
   offerings     CourseOffering[]
   /// Term workbooks: one spreadsheet per term.
   sources       GoogleSheetSource[]
@@ -244,6 +244,7 @@ model Term {
   studentTerms  StudentTerm[]
   studentIssues StudentTermIssue[]
   notices       ChatNotification[]
+  followupRuns  FollowupReleaseRun[]
 
   @@unique([generationId, number])
   /// Target of the composite FK that keeps course_offerings.generation_id consistent.
@@ -1333,13 +1334,14 @@ model FollowupCard {
   richReason Json?              @map("rich_reason")
   /// A Trainer when assigned; may be disabled or have another role since ("needs a new tutor").
   tutorId    String?            @map("tutor_id") @db.Uuid
-  createdBy  String             @map("created_by") @db.Uuid
+  /// Null: System, when a term was released.
+  createdBy  String?            @map("created_by") @db.Uuid
   createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   student  Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
   tutor    User?                @relation("FollowupTutor", fields: [tutorId], references: [id], onDelete: Restrict)
-  creator  User                 @relation("FollowupCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  creator  User?                @relation("FollowupCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   comments FollowupComment[]
   events   FollowupCardEvent[]
   files    FollowupAttachment[]
@@ -1352,20 +1354,47 @@ model FollowupCard {
 /// body: the plain text. richBody: the checked document with the formatting (FollowupDoc); null for a
 /// comment from before, whose body is Markdown. Never deleted.
 model FollowupComment {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  cardId    String    @map("card_id") @db.Uuid
-  authorId  String    @map("author_id") @db.Uuid
-  body      String
-  richBody  Json?     @map("rich_body")
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+  id           String    @id @default(uuid(7)) @db.Uuid
+  cardId       String    @map("card_id") @db.Uuid
+  /// Null: System, exactly when releaseRunId is set (CHECK in the migration). Never edited.
+  authorId     String?   @map("author_id") @db.Uuid
+  releaseRunId String?   @map("release_run_id") @db.Uuid
+  body         String
+  richBody     Json?     @map("rich_body")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt     DateTime? @map("edited_at") @db.Timestamptz(3)
 
-  card     FollowupCard             @relation(fields: [cardId], references: [id], onDelete: Restrict)
-  author   User                     @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  versions FollowupCommentVersion[]
+  card       FollowupCard             @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  author     User?                    @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  releaseRun FollowupReleaseRun?      @relation(fields: [releaseRunId], references: [id], onDelete: Restrict)
+  versions   FollowupCommentVersion[]
 
+  @@unique([releaseRunId, cardId])
   @@index([cardId, createdAt])
   @@map("followup_comments")
+}
+
+enum FollowupRunStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// One release of a term, saved in the release's transaction; the worker then adds the failing
+/// students to Follow-up. Goes with its term.
+model FollowupReleaseRun {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  termId     String            @map("term_id") @db.Uuid
+  status     FollowupRunStatus @default(PENDING)
+  attempts   Int               @default(0)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt DateTime?         @map("finished_at") @db.Timestamptz(3)
+
+  term     Term              @relation(fields: [termId], references: [id], onDelete: Cascade)
+  comments FollowupComment[]
+
+  @@index([status, createdAt])
+  @@map("followup_release_runs")
 }
 
 /// The text a comment had before each edit. Append-only (grants).
@@ -1387,7 +1416,8 @@ model FollowupCardEvent {
   id            String            @id @default(uuid(7)) @db.Uuid
   cardId        String            @map("card_id") @db.Uuid
   type          FollowupEventType
-  actorId       String            @map("actor_id") @db.Uuid
+  /// Null: System (ADDED and MOVED_BACK only).
+  actorId       String?           @map("actor_id") @db.Uuid
   /// REASON_CHANGED only.
   oldReason     String?           @map("old_reason")
   /// REASON_CHANGED only: the formatting of that reason; null when it had none.
@@ -1402,7 +1432,7 @@ model FollowupCardEvent {
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   card       FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
-  actor      User                @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  actor      User?               @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)
   oldTutor   User?               @relation("FollowupEventOldTutor", fields: [oldTutorId], references: [id], onDelete: Restrict)
   newTutor   User?               @relation("FollowupEventNewTutor", fields: [newTutorId], references: [id], onDelete: Restrict)
   attachment FollowupAttachment? @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
