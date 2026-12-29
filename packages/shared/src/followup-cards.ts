@@ -90,6 +90,12 @@ export const FOLLOWUP_DOC_LIMITS = {
   href: 2_000,
   bytes: 150_000,
 } as const;
+/** Smaller for a reason: a board carries the reason of every card. */
+export const FOLLOWUP_REASON_DOC_LIMITS = {
+  ...FOLLOWUP_DOC_LIMITS,
+  nodes: 1_000,
+  bytes: 30_000,
+} as const;
 
 // Labels.
 export const FOLLOWUP_LABEL_COLORS = [
@@ -175,7 +181,10 @@ export interface FollowupCardSummary {
   id: string;
   student: FollowupStudent;
   status: FollowupCardStatus;
+  /** The plain text, always. */
   reason: string;
+  /** The same with its formatting; null for a reason from before the formatted editor (plain text). */
+  reasonDoc: FollowupDoc | null;
   tutor: FollowupTutor | null;
   comments: number;
   /** The latest comment, or when the card was added. */
@@ -202,7 +211,10 @@ export interface FollowupCard {
   id: string;
   student: FollowupStudent;
   status: FollowupCardStatus;
+  /** The plain text, always. */
   reason: string;
+  /** The same with its formatting; null for a reason from before the formatted editor (plain text). */
+  reasonDoc: FollowupDoc | null;
   tutor: FollowupTutor | null;
   createdBy: FollowupPerson;
   createdAt: string;
@@ -239,6 +251,8 @@ export interface FollowupCardEvent {
   type: FollowupEventType;
   actor: FollowupPerson;
   oldReason: string | null;
+  /** The formatting of `oldReason`; null when it had none. */
+  oldReasonDoc: FollowupDoc | null;
   oldTutor: FollowupPerson | null;
   newTutor: FollowupPerson | null;
   /** Only for the FILE_ events. */
@@ -275,15 +289,19 @@ export interface FollowupSyncJob {
 }
 
 // Request bodies.
+/**
+ * The reason, checked like a comment (below): 1 to FOLLOWUP_REASON_MAX characters of plain text, and
+ * COMMENT_FORMAT_NOT_ALLOWED for a format not allowed or over FOLLOWUP_REASON_DOC_LIMITS.
+ */
+export interface FollowupReasonBody {
+  doc: FollowupDoc;
+}
 /** `POST /admin/followup/cards` (followup.create) → 201 FollowupCard. 409 CARD_EXISTS, STUDENT_BUSY. */
-export interface CreateFollowupCardBody {
+export interface CreateFollowupCardBody extends FollowupReasonBody {
   studentId: string;
-  reason: string;
 }
 /** `PATCH /admin/followup/cards/:id` (followup.edit) → FollowupCard. */
-export interface UpdateFollowupCardBody {
-  reason: string;
-}
+export type UpdateFollowupCardBody = FollowupReasonBody;
 /** `POST /admin/followup/cards/:id/move` (followup.move) → FollowupCard. */
 export interface MoveFollowupCardBody {
   to: FollowupCardStatus;

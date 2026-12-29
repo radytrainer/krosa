@@ -1324,16 +1324,18 @@ enum FollowupAttachmentStatus {
 /// the student's generation and the column is their class, so neither is stored. Never deleted,
 /// except with an archived generation (ssrs_delete_generation).
 model FollowupCard {
-  id        String             @id @default(uuid(7)) @db.Uuid
-  studentId String             @unique @map("student_id") @db.Uuid
-  status    FollowupCardStatus @default(OPEN)
-  /// Plain text, 1-1000 characters (CHECK in the migration). Sensitive: never in logs or audit.
-  reason    String
+  id         String             @id @default(uuid(7)) @db.Uuid
+  studentId  String             @unique @map("student_id") @db.Uuid
+  status     FollowupCardStatus @default(OPEN)
+  /// The plain text of the reason, 1-1000 characters (CHECK in the migration). Sensitive: never in logs or audit.
+  reason     String
+  /// The checked document with the formatting (FollowupDoc); null for a reason from before.
+  richReason Json?              @map("rich_reason")
   /// A Trainer when assigned; may be disabled or have another role since ("needs a new tutor").
-  tutorId   String?            @map("tutor_id") @db.Uuid
-  createdBy String             @map("created_by") @db.Uuid
-  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  tutorId    String?            @map("tutor_id") @db.Uuid
+  createdBy  String             @map("created_by") @db.Uuid
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   student  Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
   tutor    User?                @relation("FollowupTutor", fields: [tutorId], references: [id], onDelete: Restrict)
@@ -1382,20 +1384,22 @@ model FollowupCommentVersion {
 
 /// Card history. Append-only (grants).
 model FollowupCardEvent {
-  id           String            @id @default(uuid(7)) @db.Uuid
-  cardId       String            @map("card_id") @db.Uuid
-  type         FollowupEventType
-  actorId      String            @map("actor_id") @db.Uuid
+  id            String            @id @default(uuid(7)) @db.Uuid
+  cardId        String            @map("card_id") @db.Uuid
+  type          FollowupEventType
+  actorId       String            @map("actor_id") @db.Uuid
   /// REASON_CHANGED only.
-  oldReason    String?           @map("old_reason")
+  oldReason     String?           @map("old_reason")
+  /// REASON_CHANGED only: the formatting of that reason; null when it had none.
+  oldRichReason Json?             @map("old_rich_reason")
   /// TUTOR_CHANGED only; null: no tutor.
-  oldTutorId   String?           @map("old_tutor_id") @db.Uuid
-  newTutorId   String?           @map("new_tutor_id") @db.Uuid
+  oldTutorId    String?           @map("old_tutor_id") @db.Uuid
+  newTutorId    String?           @map("new_tutor_id") @db.Uuid
   /// The FILE_ events only.
-  attachmentId String?           @map("attachment_id") @db.Uuid
+  attachmentId  String?           @map("attachment_id") @db.Uuid
   /// The LABEL_ events only.
-  labelId      String?           @map("label_id") @db.Uuid
-  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  labelId       String?           @map("label_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   card       FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
   actor      User                @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)

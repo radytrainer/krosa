@@ -100,6 +100,7 @@ describe('scripts/clear-data-keep-staff.sql', () => {
       data: {
         studentId: student.id,
         reason: 'Invented reason',
+        richReason: { type: 'doc', content: [] },
         createdBy: staffId,
         tutorId: staffId,
         events: { create: { type: 'ADDED', actorId: staffId } },

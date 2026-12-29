@@ -162,6 +162,7 @@ const addCard = async (studentId: string): Promise<string> => {
     data: {
       studentId,
       reason: 'Invented reason',
+      richReason: { type: 'doc', content: [] },
       createdBy: adminId,
       events: { create: { type: 'ADDED', actorId: adminId } },
       comments: {
