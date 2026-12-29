@@ -10,7 +10,8 @@ _Last updated: 2026-12-29_
 ## Formatted reason and same-size board cards (2026-12-29, built, not deployed)
 
 Decisions LB8 and LB9. Branch `feature/followup-phase1`. Migration `20261229110000_followup_rich_reason`
-applied to `ssrs_test` only; the local `ssrs` and `krosa_beta` wait for approval. Team mode without the
+applied to `ssrs_test` and, with the owner's approval after a restore-tested backup, to the local
+`ssrs` (2026-12-29); `krosa_beta` waits for approval. Team mode without the
 QA agent (the owner tests by hand): task-reviewer and security-reviewer PASS; their findings were fixed
 or accepted, and the fixes not reviewed again.
 
