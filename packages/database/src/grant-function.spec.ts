@@ -73,3 +73,53 @@ describe('ssrs_grant_app_role() in 20261204120000_generation_lifecycle', () => {
     ]);
   });
 });
+
+describe('ssrs_grant_app_role() in 20261224090100_roles_permissions', () => {
+  const lifecycle = grantFunction('20261204120000_generation_lifecycle');
+  const roles = grantFunction('20261224090100_roles_permissions');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(roles.filter((l) => lifecycle.includes(l))).toEqual(lifecycle);
+  });
+
+  it('adds only the revokes on the roles and permissions', () => {
+    expect(roles.filter((l) => !lifecycle.includes(l))).toEqual([
+      '-- 20261224090100_roles_permissions: what a role may do changes only by migration; a role',
+      '-- assignment is changed, never deleted.',
+      `EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON TABLE "permission_sets", "permission_set_items", "roles" FROM %I', app_role);`,
+      `EXECUTE format('REVOKE DELETE ON TABLE "user_roles" FROM %I', app_role);`,
+    ]);
+  });
+});
+
+describe('ssrs_grant_app_role() in 20261229090100_followup_files', () => {
+  const followup = grantFunction('20261225090000_followup');
+  const files = grantFunction('20261229090100_followup_files');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(files.filter((l) => followup.includes(l))).toEqual(followup);
+  });
+
+  it('adds only the DELETE revoke on the file rows', () => {
+    expect(files.filter((l) => !followup.includes(l))).toEqual([
+      '-- Phase 3: the row of a file is never deleted, only marked.',
+      `EXECUTE format('REVOKE DELETE ON TABLE "followup_attachments" FROM %I', app_role);`,
+    ]);
+  });
+});
+
+describe('ssrs_grant_app_role() in 20261229100100_followup_labels', () => {
+  const files = grantFunction('20261229090100_followup_files');
+  const labels = grantFunction('20261229100100_followup_labels');
+
+  it('keeps every line of the previous version, in order', () => {
+    expect(labels.filter((l) => files.includes(l))).toEqual(files);
+  });
+
+  it('adds only the DELETE revoke on the label rows', () => {
+    expect(labels.filter((l) => !files.includes(l))).toEqual([
+      '-- Labels: the row of a label is never deleted, only marked: the card history names it.',
+      `EXECUTE format('REVOKE DELETE ON TABLE "followup_labels" FROM %I', app_role);`,
+    ]);
+  });
+});

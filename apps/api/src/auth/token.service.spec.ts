@@ -12,7 +12,6 @@ const env = loadApiEnv({
 const tokens = new TokenService(env);
 const user = {
   userId: '0199a3f0-0000-7000-8000-000000000001',
-  role: 'STUDENT' as const,
   sessionId: '0199a3f0-0000-7000-8000-0000000000aa',
   mustChangePassword: true,
 };
@@ -21,6 +20,29 @@ describe('TokenService', () => {
   it('round-trips an access token', async () => {
     const jwt = await tokens.signAccessToken(user);
     await expect(tokens.verifyAccessToken(jwt)).resolves.toEqual({ ok: true, user });
+  });
+
+  it('puts no role in the token and ignores one in an older token', async () => {
+    const jwt = await tokens.signAccessToken(user);
+    const claims = JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString()) as object;
+    expect(Object.keys(claims).toSorted()).toEqual([
+      'aud',
+      'exp',
+      'iat',
+      'iss',
+      'mcp',
+      'sid',
+      'sub',
+    ]);
+    const old = await new SignJWT({ role: 'ADMIN', sid: user.sessionId, mcp: true })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(user.userId)
+      .setIssuer(JWT_ISSUER)
+      .setAudience(JWT_AUDIENCE)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode(env.JWT_ACCESS_SECRET));
+    await expect(tokens.verifyAccessToken(old)).resolves.toEqual({ ok: true, user });
   });
 
   it('reports expiry separately from invalid tokens', async () => {

@@ -15,7 +15,7 @@ import {
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import { NoticePageQueryDto, SetGroupChatDto } from './group-chat.dto.js';
 import { GroupChatService } from './group-chat.service.js';
@@ -23,7 +23,7 @@ import { GroupChatService } from './group-chat.service.js';
 /** A generation's Telegram group and its notices (docs/plan-group-chat-notifications.md). */
 @ApiTags('admin: group chat')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('notices.manage')
 @Controller('admin')
 export class GroupChatController {
   constructor(private readonly groupChat: GroupChatService) {}

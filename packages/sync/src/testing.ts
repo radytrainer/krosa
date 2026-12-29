@@ -119,3 +119,4 @@ export async function confirmAllTabs(
     }
   }
 }
+export * from './followup-fixture.js';

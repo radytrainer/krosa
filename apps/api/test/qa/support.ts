@@ -1,3 +1,9 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FileStorage } from '@ssrs/storage';
+import sharp from 'sharp';
+import { FOLLOWUP_STORAGE } from '../../src/followup-cards/followup-files.service.js';
 import { createHash } from 'node:crypto';
 import {
   InMemorySheetsReader,
@@ -9,6 +15,7 @@ import { runSourceSync } from '@ssrs/sync';
 import { confirmAllTabs } from '@ssrs/sync/testing';
 import request from 'supertest';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -160,7 +167,9 @@ export async function createHarness(options: TestAppOptions = {}): Promise<Harne
 
     async activate(studentCode) {
       const row = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode } });
-      const issued = await h.admin
+      const issued = await (
+        await accountAdmin(ctx)
+      )
         .post(`${ADMIN_V1}/students/${row.id}/reset-password`)
         .expect(200);
       const student = api(await login(ctx, studentCode, issued.body.temporaryPassword));
@@ -282,4 +291,35 @@ export function call(
   path: string,
 ) {
   return (agent as unknown as Record<string, (p: string) => request.Test>)[method]!(path);
+}
+
+/** Settings that keep follow-up files in a new folder, and how to remove it again. */
+export async function localFiles() {
+  const dir = await mkdtemp(join(tmpdir(), 'ssrs-qa-files-'));
+  return {
+    env: { FOLLOWUP_FILES_STORAGE: 'local', FOLLOWUP_FILES_DIR: dir },
+    remove: () => rm(dir, { recursive: true, force: true }),
+  };
+}
+
+/** A photo that passed its virus scan, without the upload route. Needs `localFiles`. */
+export async function seedPhoto(ctx: TestContext, cardId: string, uploadedBy: string) {
+  const bytes = await sharp({
+    create: { width: 30, height: 20, channels: 3, background: '#336699' },
+  })
+    .jpeg()
+    .toBuffer();
+  const { id } = await ctx.prisma.followupAttachment.create({
+    data: {
+      cardId,
+      kind: 'PHOTO',
+      status: 'CLEAN',
+      fileName: 'Zq-made-up.jpg',
+      contentType: 'image/jpeg',
+      sizeBytes: bytes.length,
+      uploadedBy,
+    },
+  });
+  await ctx.app.get<FileStorage>(FOLLOWUP_STORAGE).put(id, bytes, 'image/jpeg');
+  return id;
 }

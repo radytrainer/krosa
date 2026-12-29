@@ -12,6 +12,7 @@ import {
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SyncJobsTable } from '@/components/admin/sync-jobs-table';
+import { Can, useCan } from '@/components/app/can';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { GenerationStatusPill } from '@/components/app/status';
 import { SummarySkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
@@ -33,35 +34,43 @@ function Stat({
   label: string;
   value: number;
   detail: ReactNode;
-  href: string;
+  /** Left out when the viewer may not open the page behind the number. */
+  href?: string;
   icon: ReactNode;
   attention?: boolean;
 }) {
+  const card = (
+    <Card
+      className={cn(
+        'h-full',
+        href && 'transition-colors group-hover:bg-muted/40',
+        attention && 'ring-warning/40',
+      )}
+    >
+      <CardHeader>
+        <CardDescription className="flex items-center gap-2">
+          <span aria-hidden>{icon}</span>
+          {label}
+        </CardDescription>
+        <CardTitle className="text-3xl font-semibold tabular-nums">{value}</CardTitle>
+      </CardHeader>
+      <CardContent className="text-xs text-muted-foreground">{detail}</CardContent>
+    </Card>
+  );
+  if (!href) return card;
   return (
     <Link
       href={href}
       className="group rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
     >
-      <Card
-        className={cn(
-          'h-full transition-colors group-hover:bg-muted/40',
-          attention && 'ring-warning/40',
-        )}
-      >
-        <CardHeader>
-          <CardDescription className="flex items-center gap-2">
-            <span aria-hidden>{icon}</span>
-            {label}
-          </CardDescription>
-          <CardTitle className="text-3xl font-semibold tabular-nums">{value}</CardTitle>
-        </CardHeader>
-        <CardContent className="text-xs text-muted-foreground">{detail}</CardContent>
-      </Card>
+      {card}
     </Link>
   );
 }
 
 export default function AdminDashboardPage() {
+  const canReadSync = useCan('sync.read');
+  const canManageSheets = useCan('sheets.manage');
   const { data, error, isPending, refetch } = useApi<Dashboard>('/admin/dashboard', {
     refetchInterval: (q) => (q.state.data?.jobs.active ? 5000 : false),
   });
@@ -74,17 +83,21 @@ export default function AdminDashboardPage() {
         description="Overview of students, courses and synchronization."
         actions={
           <>
-            <Link
-              href="/admin/students?status=PENDING"
-              className={buttonVariants({ variant: 'outline' })}
-            >
-              <KeyRound aria-hidden />
-              Issue credentials
-            </Link>
-            <Link href="/admin/sync" className={buttonVariants()}>
-              <RefreshCw aria-hidden />
-              Sync center
-            </Link>
+            <Can permission="users.credentials.issue">
+              <Link
+                href="/admin/student-accounts?status=PENDING"
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                <KeyRound aria-hidden />
+                Issue credentials
+              </Link>
+            </Can>
+            <Can permission="sync.read">
+              <Link href="/admin/sync" className={buttonVariants()}>
+                <RefreshCw aria-hidden />
+                Sync center
+              </Link>
+            </Can>
           </>
         }
       />
@@ -129,7 +142,9 @@ export default function AdminDashboardPage() {
                     <GenerationStatusPill status="ARCHIVED" />
                     <span className="tabular-nums">{data.generations.archived}</span>
                   </span>
-                  <span>{data.sources.active} active sheet sources</span>
+                  <Can permission="sheets.read">
+                    <span>{data.sources.active} active sheet sources</span>
+                  </Can>
                 </span>
               }
             />
@@ -143,7 +158,7 @@ export default function AdminDashboardPage() {
             <Stat
               label="Failed syncs"
               value={data.jobs.failedRecently}
-              href="/admin/sync?status=FAILED"
+              href={canReadSync ? '/admin/sync?status=FAILED' : undefined}
               icon={<AlertTriangle className="size-4" />}
               attention={data.jobs.failedRecently > 0}
               detail={`Last ${data.jobs.failedWindowDays} days · ${data.jobs.active} running now`}
@@ -153,10 +168,15 @@ export default function AdminDashboardPage() {
           <Section
             title="Recent synchronizations"
             actions={
-              <Link href="/admin/sync" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-                All jobs
-                <ArrowRight aria-hidden />
-              </Link>
+              canReadSync ? (
+                <Link
+                  href="/admin/sync"
+                  className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                >
+                  All jobs
+                  <ArrowRight aria-hidden />
+                </Link>
+              ) : null
             }
           >
             {data.recentJobs.length ? (
@@ -164,14 +184,20 @@ export default function AdminDashboardPage() {
             ) : (
               <EmptyState
                 title="No synchronizations yet"
-                description="Connect a Google Sheet to a generation, then run a sync to import students and marks."
+                description={
+                  canManageSheets
+                    ? 'Connect a Google Sheet to a generation, then run a sync to import students and marks.'
+                    : 'Students and marks appear after the first sync.'
+                }
                 action={
-                  <Link
-                    href="/admin/generations"
-                    className={buttonVariants({ variant: 'outline' })}
-                  >
-                    Go to generations
-                  </Link>
+                  canManageSheets ? (
+                    <Link
+                      href="/admin/generations"
+                      className={buttonVariants({ variant: 'outline' })}
+                    >
+                      Go to generations
+                    </Link>
+                  ) : null
                 }
               />
             )}

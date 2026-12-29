@@ -16,7 +16,22 @@ export type {
   TopScoringSubject,
   TopScoringView,
 } from '@ssrs/shared';
-import type { ChatLinkStatus, ChatNotificationKind, ChatNotificationStatus } from '@ssrs/shared';
+export type {
+  MeRole,
+  Permission,
+  StaffAccount,
+  StaffCredential,
+  StaffRoleCode,
+  StudentAccount,
+  StudentAccountGroup,
+} from '@ssrs/shared';
+import type {
+  ChatLinkStatus,
+  ChatNotificationKind,
+  ChatNotificationStatus,
+  MeRole,
+  Permission,
+} from '@ssrs/shared';
 export type { ChatLinkStatus, ChatNotificationKind, ChatNotificationStatus };
 
 export interface Paginated<T> {
@@ -24,11 +39,12 @@ export interface Paginated<T> {
   meta: { page: number; pageSize: number; total: number };
 }
 
-export type Role = 'ADMIN' | 'STUDENT';
-
 export interface Me {
   id: string;
-  role: Role;
+  /** Null when a staff account has no role yet: it may only change its own password. */
+  role: MeRole | null;
+  /** What this account may do, from its role in the database. */
+  permissions: Permission[];
   username: string;
   displayName: string | null;
   mustChangePassword: boolean;
@@ -272,7 +288,7 @@ export type ReplacementCounts = {
   enrollments: number;
   termEnrollments: number;
   accounts: number;
-  /** Accounts the deletion would take but keeps (logged in, or name edited by an admin). */
+  /** Accounts the deletion would take but keeps (logged in, name edited by an admin, or with a follow-up card). */
   accountsProtected?: number;
 };
 
@@ -300,7 +316,7 @@ export interface Replacement {
     accountsProtected?: {
       studentCode: string;
       fullName: string;
-      reason: 'LOGGED_IN' | 'NAME_EDITED';
+      reason: 'LOGGED_IN' | 'NAME_EDITED' | 'FOLLOWUP_CARD';
     }[];
   };
   counts: ReplacementCounts;
@@ -527,6 +543,32 @@ export interface SyncJob {
   finishedAt: string | null;
 }
 
+/** A dashboard job without `sync.read`: no sheet, staff account, student, counts or error text. */
+export type SyncJobSummary = Pick<
+  SyncJob,
+  | 'id'
+  | 'scope'
+  | 'status'
+  | 'phase'
+  | 'progress'
+  | 'errorCount'
+  | 'warningCount'
+  | 'failureCode'
+  | 'generation'
+  | 'termNumber'
+  | 'queuedAt'
+  | 'startedAt'
+  | 'finishedAt'
+> & {
+  source: Pick<NonNullable<SyncJob['source']>, 'generation' | 'term'> | null;
+  /** A one-student sync; whose is not said. */
+  singleStudent: boolean;
+};
+
+/** What a row of the jobs table needs; a whole SyncJob is one too. */
+export type SyncJobRow = Omit<SyncJobSummary, 'singleStudent'> &
+  Partial<Pick<SyncJobSummary, 'singleStudent'> & Pick<SyncJob, 'student' | 'requestedBy'>>;
+
 export interface SyncJobDetail extends SyncJob {
   children: SyncJob[];
 }
@@ -555,7 +597,7 @@ export interface AuditEntry {
   action: string;
   actorType: 'USER' | 'SYSTEM';
   /** Null for the system, or for a user whose account was deleted (`actorUserId` still set). */
-  actor: { id: string; username: string; role: Role } | null;
+  actor: { id: string; username: string; role: string | null } | null;
   actorUserId?: string | null;
   entityType: string | null;
   entityId: string | null;
@@ -572,7 +614,8 @@ export interface Dashboard {
   sources: { active: number; disabled: number };
   offerings: { total: number; visible: number; withoutPublishedScheme: number };
   jobs: { active: number; failedRecently: number; failedWindowDays: number };
-  recentJobs: SyncJob[];
+  /** Whole jobs with `sync.read`, summaries without it. */
+  recentJobs: SyncJobRow[];
 }
 
 /** Release state of a source's term (decisions.md R1–R5). EMPTY: nothing synced yet. */

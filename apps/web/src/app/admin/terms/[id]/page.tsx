@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { TranscriptSubjects } from '@/components/admin/transcript-subjects';
 import { NativeSelect } from '@/components/app/form';
 import { PageHeader, Section } from '@/components/app/page-header';
+import { Can, useCan } from '@/components/app/can';
 import { Confirm } from '@/components/app/confirm';
 import { Pagination } from '@/components/app/pagination';
 import { EmptyState, ErrorState, LoadingRows, PageLoading } from '@/components/app/states';
@@ -58,6 +59,7 @@ function ClassLists({ term }: { term: TermClasses }) {
   const initial = Object.fromEntries(
     term.programs.map((p) => [p.code, p.classes.map((c) => c.name).join(', ')]),
   );
+  const canEdit = useCan('generations.manage');
   const [lines, setLines] = useState<Record<string, string>>(initial);
   const save = useApiMutation(
     () =>
@@ -80,7 +82,7 @@ function ClassLists({ term }: { term: TermClasses }) {
   );
   const changed = term.programs.some((p) => (lines[p.code] ?? '') !== initial[p.code]);
   // The previous term's lists, for the programs both terms have (Term 1's General has none).
-  const terms = useApi<Term[]>(`/admin/generations/${term.generationId}/terms`);
+  const terms = useApi<Term[]>(canEdit ? `/admin/generations/${term.generationId}/terms` : null);
   const previousTerm = terms.data?.find((t) => t.number === term.termNumber - 1);
   const previous = useApi<TermClasses>(
     previousTerm ? `/admin/terms/${previousTerm.id}/classes` : null,
@@ -113,54 +115,61 @@ function ClassLists({ term }: { term: TermClasses }) {
                       </StatusPill>
                     ))}
                   </div>
-                  <div className="max-w-sm space-y-1">
-                    <Label htmlFor={`classes-${p.code}`} className="sr-only">
-                      Classes of {p.code}
-                    </Label>
-                    <Input
-                      id={`classes-${p.code}`}
-                      value={lines[p.code] ?? ''}
-                      onChange={(e) => setLines({ ...lines, [p.code]: e.target.value })}
-                      placeholder="A, B, C"
-                    />
-                  </div>
+                  {canEdit ? (
+                    <div className="max-w-sm space-y-1">
+                      <Label htmlFor={`classes-${p.code}`} className="sr-only">
+                        Classes of {p.code}
+                      </Label>
+                      <Input
+                        id={`classes-${p.code}`}
+                        value={lines[p.code] ?? ''}
+                        onChange={(e) => setLines({ ...lines, [p.code]: e.target.value })}
+                        placeholder="A, B, C"
+                      />
+                    </div>
+                  ) : p.classes.length === 0 ? (
+                    <span className="text-muted-foreground">No classes</span>
+                  ) : null}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          Separate classes with commas. A class name can belong to one program per term, and a class
-          that has students cannot be removed.
-        </p>
-        <span className="inline-flex flex-wrap gap-2">
-          {copyable ? (
-            <Button
-              variant="outline"
-              onClick={() =>
-                setLines({
-                  ...lines,
-                  ...Object.fromEntries(
-                    copyable.map((p) => [p.code, p.classes.map((c) => c.name).join(', ')]),
-                  ),
-                })
-              }
-            >
-              Copy {previousTerm?.name}&apos;s classes
+      {canEdit ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            Separate classes with commas. A class name can belong to one program per term, and a
+            class that has students cannot be removed.
+          </p>
+          <span className="inline-flex flex-wrap gap-2">
+            {copyable ? (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  setLines({
+                    ...lines,
+                    ...Object.fromEntries(
+                      copyable.map((p) => [p.code, p.classes.map((c) => c.name).join(', ')]),
+                    ),
+                  })
+                }
+              >
+                Copy {previousTerm?.name}&apos;s classes
+              </Button>
+            ) : null}
+            <Button disabled={!changed || save.isPending} onClick={() => save.mutate(undefined)}>
+              {save.isPending ? 'Saving…' : 'Save class lists'}
             </Button>
-          ) : null}
-          <Button disabled={!changed || save.isPending} onClick={() => save.mutate(undefined)}>
-            {save.isPending ? 'Saving…' : 'Save class lists'}
-          </Button>
-        </span>
-      </div>
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 function StudentIssues({ termId }: { termId: string }) {
+  const canSettle = useCan('students.manage');
   const [status, setStatus] = useState('OPEN');
   const [page, setPage] = useState(1);
   const path = `/admin/terms/${termId}/student-issues`;
@@ -179,7 +188,7 @@ function StudentIssues({ termId }: { termId: string }) {
   return (
     <Section
       title="Student issues"
-      description="Students the sync could not enroll in this term, and program switches waiting for you. Only that student is affected; their rows are skipped until it is settled."
+      description={`Students the sync could not enroll in this term, and program switches waiting for ${canSettle ? 'you' : 'a decision'}. Only that student is affected; their rows are skipped until it is settled.`}
       actions={
         <NativeSelect
           aria-label="Status"
@@ -249,7 +258,7 @@ function StudentIssues({ termId }: { termId: string }) {
                       {formatDateTime(i.createdAt)}
                     </TableCell>
                     <TableCell className="text-right">
-                      {i.kind === 'PROGRAM_SWITCH' && !i.resolvedAt ? (
+                      {!canSettle ? null : i.kind === 'PROGRAM_SWITCH' && !i.resolvedAt ? (
                         <Confirm
                           trigger={
                             <Button size="sm">
@@ -315,8 +324,12 @@ export default function TermPage() {
         >
           <ClassLists key={JSON.stringify(term.data.programs)} term={term.data} />
         </Section>
-        <StudentIssues termId={id} />
-        <TranscriptSubjects termId={id} />
+        <Can permission="students.read">
+          <StudentIssues termId={id} />
+        </Can>
+        <Can permission="transcripts.read">
+          <TranscriptSubjects termId={id} />
+        </Can>
       </div>
     </>
   );

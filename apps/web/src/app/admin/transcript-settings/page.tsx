@@ -2,9 +2,11 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ImageOff, Trash2, Upload } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { BlobImage } from '@/components/app/blob-image';
 import { Confirm } from '@/components/app/confirm';
 import { Field, fieldErrors } from '@/components/app/form';
+import { useCan } from '@/components/app/can';
 import { PageHeader, Section } from '@/components/app/page-header';
 import { PageSkeleton, Spinner, useLoading } from '@/components/app/loading';
 import { ErrorState } from '@/components/app/states';
@@ -32,6 +34,7 @@ function textProblem(value: string, required: boolean): string | null {
 
 /** Signer name, title and place. */
 function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
+  const canEdit = useCan('transcripts.manage');
   const [name, setName] = useState(settings.signerName ?? '');
   const [title, setTitle] = useState(settings.signerTitle ?? '');
   const [place, setPlace] = useState(settings.place);
@@ -77,6 +80,7 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
           <Input
             {...p}
             value={name}
+            readOnly={!canEdit}
             maxLength={TEXT_MAX + 50}
             onChange={(e) => setName(e.target.value)}
           />
@@ -87,6 +91,7 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
           <Input
             {...p}
             value={title}
+            readOnly={!canEdit}
             maxLength={TEXT_MAX + 50}
             onChange={(e) => setTitle(e.target.value)}
           />
@@ -97,20 +102,23 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
           <Input
             {...p}
             value={place}
+            readOnly={!canEdit}
             maxLength={TEXT_MAX + 50}
             onChange={(e) => setPlace(e.target.value)}
           />
         )}
       </Field>
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="submit"
-          disabled={!changed || invalid || save.isPending}
-          aria-busy={save.isPending || undefined}
-        >
-          {save.isPending ? <Spinner /> : null}
-          {changed ? 'Save' : 'No changes'}
-        </Button>
+        {canEdit ? (
+          <Button
+            type="submit"
+            disabled={!changed || invalid || save.isPending}
+            aria-busy={save.isPending || undefined}
+          >
+            {save.isPending ? <Spinner /> : null}
+            {changed ? 'Save' : 'No changes'}
+          </Button>
+        ) : null}
         {settings.updatedAt ? (
           <span className="text-xs text-muted-foreground">
             Last changed {formatDateTime(settings.updatedAt)}
@@ -121,12 +129,7 @@ function SignerForm({ settings }: { settings: TranscriptSettingsView }) {
   );
 }
 
-/**
- * The stored signature, fetched with the session (never a public URL). The Blob URL is made when
- * the image element attaches and revoked by the ref cleanup: when a new signature replaces it
- * (new blob, new ref callback), when it is removed (this component unmounts) and when the page
- * closes. Strict Mode's detach/attach makes a fresh URL, so a revoked one is never shown.
- */
+/** The stored signature, fetched with the session (never a public URL). */
 function SignaturePreview({ version }: { version: string }) {
   const image = useQuery({
     queryKey: ['transcript-signature-preview', version],
@@ -136,25 +139,12 @@ function SignaturePreview({ version }: { version: string }) {
     staleTime: 0,
   });
   const blob = image.data ?? null;
-  const attach = useCallback(
-    (img: HTMLImageElement | null) => {
-      if (!img || !blob) return undefined;
-      const url = URL.createObjectURL(blob);
-      img.src = url;
-      return () => {
-        img.removeAttribute('src');
-        URL.revokeObjectURL(url);
-      };
-    },
-    [blob],
-  );
 
   if (image.error) return <ErrorState error={image.error} onRetry={() => image.refetch()} />;
   if (!blob) return <Skeleton className="h-24 w-32" aria-label="Loading the signature" />;
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a local Blob URL, not an optimizable asset
-    <img
-      ref={attach}
+    <BlobImage
+      blob={blob}
       alt="Current signature"
       className="h-24 max-w-full rounded-md bg-white object-contain p-1 ring-1 ring-foreground/10"
     />
@@ -162,6 +152,7 @@ function SignaturePreview({ version }: { version: string }) {
 }
 
 function SignatureCard({ settings }: { settings: TranscriptSettingsView }) {
+  const canEdit = useCan('transcripts.manage');
   const input = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const upload = useApiMutation(
@@ -235,7 +226,7 @@ function SignatureCard({ settings }: { settings: TranscriptSettingsView }) {
           aria-hidden
           onChange={(e) => pick(e.target.files?.[0])}
         />
-        <div className="flex flex-wrap gap-2">
+        <div className={canEdit ? 'flex flex-wrap gap-2' : 'hidden'}>
           <Button
             variant={settings.hasSignature ? 'outline' : 'default'}
             disabled={busy}

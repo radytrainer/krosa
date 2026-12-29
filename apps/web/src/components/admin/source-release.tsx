@@ -4,6 +4,7 @@ import { CircleDashed, Eye, EyeOff, Info } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import { jobTarget } from '@/components/admin/sync-jobs-table';
+import { useCan } from '@/components/app/can';
 import { StatusPill, SyncStatusPill } from '@/components/app/status';
 import { ErrorState, LoadingRows } from '@/components/app/states';
 import {
@@ -277,7 +278,11 @@ function useReleaseAction() {
  * students and a Hide / Release action, plus the same actions for the selected workbooks.
  */
 export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
-  const sourceIds = [...new Set(jobs.flatMap((j) => (j.source ? [j.source.id] : [])))];
+  const canRelease = useCan('scores.release');
+  // Without the permission: the plain list of jobs, and no request for the release states.
+  const sourceIds = canRelease
+    ? [...new Set(jobs.flatMap((j) => (j.source ? [j.source.id] : [])))]
+    : [];
   const status = useReleaseStatus(sourceIds);
   const byId = new Map(status.data?.map((r) => [r.sourceId, r]));
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -296,34 +301,36 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
 
   return (
     <div className="space-y-3">
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 p-2 text-sm"
-        role="toolbar"
-        aria-label="Selected workbooks"
-      >
-        <span className="px-1 text-muted-foreground" aria-live="polite">
-          {chosen.length
-            ? `${chosen.length} selected`
-            : 'Select workbooks to change several at once'}
-        </span>
-        <Button
-          size="sm"
-          disabled={!chosen.length || mutation.isPending}
-          onClick={() => openRelease(chosen, true)}
+      {canRelease ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 p-2 text-sm"
+          role="toolbar"
+          aria-label="Selected workbooks"
         >
-          <Eye aria-hidden />
-          Release selected
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!chosen.length || mutation.isPending}
-          onClick={() => openRelease(chosen, false)}
-        >
-          <EyeOff aria-hidden />
-          Hide selected
-        </Button>
-      </div>
+          <span className="px-1 text-muted-foreground" aria-live="polite">
+            {chosen.length
+              ? `${chosen.length} selected`
+              : 'Select workbooks to change several at once'}
+          </span>
+          <Button
+            size="sm"
+            disabled={!chosen.length || mutation.isPending}
+            onClick={() => openRelease(chosen, true)}
+          >
+            <Eye aria-hidden />
+            Release selected
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!chosen.length || mutation.isPending}
+            onClick={() => openRelease(chosen, false)}
+          >
+            <EyeOff aria-hidden />
+            Hide selected
+          </Button>
+        </div>
+      ) : null}
       {status.error ? <ErrorState error={status.error} onRetry={() => status.refetch()} /> : null}
       <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
         <Table>
@@ -384,7 +391,7 @@ export function PerSourceJobs({ jobs }: { jobs: SyncJob[] }) {
                   </TableCell>
                   <TableCell>
                     {!job.source ? null : !row ? (
-                      status.isPending ? (
+                      canRelease && status.isPending ? (
                         <span className="text-xs text-muted-foreground">Loading…</span>
                       ) : null
                     ) : (

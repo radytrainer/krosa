@@ -4,6 +4,7 @@ import { ScrollText } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { NativeSelect } from '@/components/app/form';
+import { useCan } from '@/components/app/can';
 import { PageHeader } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
 import { PageSkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
@@ -34,7 +35,17 @@ const ACTION_GROUPS = [
   ['group_chat.', 'Telegram group'],
   ['notification.', 'Telegram notices'],
   ['scheme.', 'Grading schemes'],
-  ['admin.', 'Administrators'],
+  ['user.', 'Staff accounts'],
+  ['admin.', 'Accounts created on the server'],
+] as const;
+
+/** For someone who may read account entries only: the API returns nothing else. */
+const ACCOUNT_GROUPS = [
+  ['', 'All account actions'],
+  ['auth.', 'Sign-in and sessions'],
+  ['user.', 'Staff accounts'],
+  ['student.', 'Student accounts'],
+  ['admin.', 'Accounts created on the server'],
 ] as const;
 
 /** `2026-10-26` (local date input) → ISO timestamp at local midnight, or the next day for `to`. */
@@ -46,6 +57,8 @@ function dayBoundary(value: string, endOfDay: boolean): string | undefined {
 }
 
 function AuditLog() {
+  const full = useCan('audit.read');
+  const groups = full ? ACTION_GROUPS : ACCOUNT_GROUPS;
   const { values, page, set } = useUrlState([
     'action',
     'entityType',
@@ -79,7 +92,11 @@ function AuditLog() {
     <>
       <PageHeader
         title="Audit log"
-        description="Every sign-in, account change and configuration change, newest first. Entries cannot be edited."
+        description={
+          full
+            ? 'Every sign-in, account change and configuration change, newest first. Entries cannot be edited.'
+            : 'Sign-ins and account changes, newest first. Entries cannot be edited.'
+        }
       />
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[14rem_minmax(0,16rem)_10rem_10rem]">
         <NativeSelect
@@ -87,15 +104,15 @@ function AuditLog() {
           value={values.action}
           onChange={(e) => set({ action: e.target.value })}
         >
-          {ACTION_GROUPS.map(([value, label]) => (
+          {groups.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
           ))}
         </NativeSelect>
         <Input
-          aria-label="Entity ID"
-          placeholder="Entity ID"
+          aria-label={full ? 'Entity ID' : 'Account ID'}
+          placeholder={full ? 'Entity ID' : 'Account ID'}
           value={entityId}
           onChange={(e) => setEntityId(e.target.value)}
         />

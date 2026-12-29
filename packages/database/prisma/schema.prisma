@@ -22,8 +22,11 @@ datasource db {
 // ---------------------------------------------------------------------------------------------
 
 enum UserRole {
+  /// Staff accounts from before the roles (20261224090100); gives no rights by itself.
   ADMIN
   STUDENT
+  /// Staff accounts created since the roles. What they may do comes from user_roles.
+  STAFF
 }
 
 enum UserStatus {
@@ -66,22 +69,83 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  student              Student?
-  sessions             AuthSession[]
-  sourcesCreated       GoogleSheetSource[]
-  syncJobsRequested    SyncJob[]
-  schemesCreated       GradingScheme[]           @relation("SchemeCreatedBy")
-  schemesPublished     GradingScheme[]           @relation("SchemePublishedBy")
-  scoresUpdated        AssessmentScore[]
-  scoreRevisions       AssessmentScoreRevision[]
-  tabMappingsConfirmed SheetTabMapping[]
-  previewsRun          SheetPreview[]            @relation("PreviewRunBy")
-  previewsConfirmed    SheetPreview[]            @relation("PreviewConfirmedBy")
-  gradeScalesConfirmed GradeScale[]
-  termIssuesResolved   StudentTermIssue[]
+  student               Student?
+  sessions              AuthSession[]
+  sourcesCreated        GoogleSheetSource[]
+  syncJobsRequested     SyncJob[]
+  schemesCreated        GradingScheme[]           @relation("SchemeCreatedBy")
+  schemesPublished      GradingScheme[]           @relation("SchemePublishedBy")
+  scoresUpdated         AssessmentScore[]
+  scoreRevisions        AssessmentScoreRevision[]
+  tabMappingsConfirmed  SheetTabMapping[]
+  previewsRun           SheetPreview[]            @relation("PreviewRunBy")
+  previewsConfirmed     SheetPreview[]            @relation("PreviewConfirmedBy")
+  gradeScalesConfirmed  GradeScale[]
+  termIssuesResolved    StudentTermIssue[]
+  staffRole             UserRoleAssignment?
+  followupTutorOf       FollowupCard[]            @relation("FollowupTutor")
+  followupCardsAdded    FollowupCard[]            @relation("FollowupCreatedBy")
+  followupComments      FollowupComment[]
+  followupEvents        FollowupCardEvent[]       @relation("FollowupEventActor")
+  followupOldTutorIn    FollowupCardEvent[]       @relation("FollowupEventOldTutor")
+  followupNewTutorIn    FollowupCardEvent[]       @relation("FollowupEventNewTutor")
+  followupFilesAdded    FollowupAttachment[]      @relation("FollowupFileUploadedBy")
+  followupFilesDeleted  FollowupAttachment[]      @relation("FollowupFileDeletedBy")
+  followupLabelsCreated FollowupLabel[]           @relation("FollowupLabelCreatedBy")
+  followupLabelsDeleted FollowupLabel[]           @relation("FollowupLabelDeletedBy")
+  followupLabelsAdded   FollowupCardLabel[]
 
   @@index([role, status])
   @@map("users")
+}
+
+/// A named list of permissions. Read-only for the application: changed only by migration.
+model PermissionSet {
+  code        String @id
+  description String
+
+  items PermissionSetItem[]
+  roles Role[]
+
+  @@map("permission_sets")
+}
+
+model PermissionSetItem {
+  setCode    String @map("set_code")
+  /// One of PERMISSIONS in packages/shared/src/permissions.ts.
+  permission String
+
+  set PermissionSet @relation(fields: [setCode], references: [code], onDelete: Restrict)
+
+  @@id([setCode, permission])
+  @@map("permission_set_items")
+}
+
+/// The five roles. Manager and Coordinator point to the same set.
+model Role {
+  code    String @id
+  name    String
+  setCode String @map("set_code")
+
+  set         PermissionSet        @relation(fields: [setCode], references: [code], onDelete: Restrict)
+  assignments UserRoleAssignment[]
+
+  @@map("roles")
+}
+
+/// The role of one staff account. Students have no row (role STUDENT follows from users.role); a
+/// trigger refuses one. Never deleted.
+model UserRoleAssignment {
+  userId     String   @id @map("user_id") @db.Uuid
+  roleCode   String   @map("role_code")
+  /// No FK, like audit_logs. Null: the migration or the command line.
+  assignedBy String?  @map("assigned_by") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role Role @relation(fields: [roleCode], references: [code], onDelete: Restrict)
+
+  @@map("user_roles")
 }
 
 model AuthSession {
@@ -171,7 +235,7 @@ model Term {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  generation    Generation          @relation(fields: [generationId], references: [id])
+  generation    Generation           @relation(fields: [generationId], references: [id])
   offerings     CourseOffering[]
   /// Term workbooks: one spreadsheet per term.
   sources       GoogleSheetSource[]
@@ -180,6 +244,7 @@ model Term {
   studentTerms  StudentTerm[]
   studentIssues StudentTermIssue[]
   notices       ChatNotification[]
+  followupRuns  FollowupReleaseRun[]
 
   @@unique([generationId, number])
   /// Target of the composite FK that keeps course_offerings.generation_id consistent.
@@ -593,6 +658,7 @@ model Student {
   terms             StudentTerm[]
   termIssues        StudentTermIssue[]
   syncJobs          SyncJob[]
+  followupCard      FollowupCard?
 
   /// Target of the composite FK keeping a student term in the student's generation.
   @@unique([id, generationId])
@@ -1222,4 +1288,232 @@ model TranscriptExport {
   @@index([generationId, queuedAt(sort: Desc)])
   @@index([status])
   @@map("transcript_exports")
+}
+
+enum FollowupCardStatus {
+  OPEN
+  MOVED_OUT
+}
+
+enum FollowupEventType {
+  ADDED
+  REASON_CHANGED
+  MOVED_OUT
+  MOVED_BACK
+  TUTOR_CHANGED
+  FILE_ADDED
+  FILE_DELETED
+  FILE_RESTORED
+  LABEL_ADDED
+  LABEL_REMOVED
+}
+
+enum FollowupAttachmentKind {
+  PHOTO
+  FILE
+}
+
+enum FollowupAttachmentStatus {
+  UPLOADING
+  SCANNING
+  CLEAN
+  BLOCKED
+  FAILED
+}
+
+/// Student Follow-up (docs/plan-student-followup.md): one card per student, for ever. The board is
+/// the student's generation and the column is their class, so neither is stored. Never deleted,
+/// except with an archived generation (ssrs_delete_generation).
+model FollowupCard {
+  id         String             @id @default(uuid(7)) @db.Uuid
+  studentId  String             @unique @map("student_id") @db.Uuid
+  status     FollowupCardStatus @default(OPEN)
+  /// The plain text of the reason, 1-1000 characters (CHECK in the migration). Sensitive: never in logs or audit.
+  reason     String
+  /// The checked document with the formatting (FollowupDoc); null for a reason from before.
+  richReason Json?              @map("rich_reason")
+  /// A Trainer when assigned; may be disabled or have another role since ("needs a new tutor").
+  tutorId    String?            @map("tutor_id") @db.Uuid
+  /// Null: System, when a term was released.
+  createdBy  String?            @map("created_by") @db.Uuid
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student  Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  tutor    User?                @relation("FollowupTutor", fields: [tutorId], references: [id], onDelete: Restrict)
+  creator  User?                @relation("FollowupCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  comments FollowupComment[]
+  events   FollowupCardEvent[]
+  files    FollowupAttachment[]
+  labels   FollowupCardLabel[]
+
+  @@index([tutorId])
+  @@map("followup_cards")
+}
+
+/// body: the plain text. richBody: the checked document with the formatting (FollowupDoc); null for a
+/// comment from before, whose body is Markdown. Never deleted.
+model FollowupComment {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  cardId       String    @map("card_id") @db.Uuid
+  /// Null: System, exactly when releaseRunId is set (CHECK in the migration). Never edited.
+  authorId     String?   @map("author_id") @db.Uuid
+  releaseRunId String?   @map("release_run_id") @db.Uuid
+  body         String
+  richBody     Json?     @map("rich_body")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt     DateTime? @map("edited_at") @db.Timestamptz(3)
+
+  card       FollowupCard             @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  author     User?                    @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  releaseRun FollowupReleaseRun?      @relation(fields: [releaseRunId], references: [id], onDelete: Restrict)
+  versions   FollowupCommentVersion[]
+
+  @@unique([releaseRunId, cardId])
+  @@index([cardId, createdAt])
+  @@map("followup_comments")
+}
+
+enum FollowupRunStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// One release of a term, saved in the release's transaction; the worker then adds the failing
+/// students to Follow-up. Goes with its term.
+model FollowupReleaseRun {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  termId     String            @map("term_id") @db.Uuid
+  status     FollowupRunStatus @default(PENDING)
+  attempts   Int               @default(0)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt DateTime?         @map("finished_at") @db.Timestamptz(3)
+
+  term     Term              @relation(fields: [termId], references: [id], onDelete: Cascade)
+  comments FollowupComment[]
+
+  @@index([status, createdAt])
+  @@map("followup_release_runs")
+}
+
+/// The text a comment had before each edit. Append-only (grants).
+model FollowupCommentVersion {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  commentId  String   @map("comment_id") @db.Uuid
+  body       String
+  richBody   Json?    @map("rich_body")
+  replacedAt DateTime @default(now()) @map("replaced_at") @db.Timestamptz(3)
+
+  comment FollowupComment @relation(fields: [commentId], references: [id], onDelete: Restrict)
+
+  @@index([commentId, replacedAt])
+  @@map("followup_comment_versions")
+}
+
+/// Card history. Append-only (grants).
+model FollowupCardEvent {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  cardId        String            @map("card_id") @db.Uuid
+  type          FollowupEventType
+  /// Null: System (ADDED and MOVED_BACK only).
+  actorId       String?           @map("actor_id") @db.Uuid
+  /// REASON_CHANGED only.
+  oldReason     String?           @map("old_reason")
+  /// REASON_CHANGED only: the formatting of that reason; null when it had none.
+  oldRichReason Json?             @map("old_rich_reason")
+  /// TUTOR_CHANGED only; null: no tutor.
+  oldTutorId    String?           @map("old_tutor_id") @db.Uuid
+  newTutorId    String?           @map("new_tutor_id") @db.Uuid
+  /// The FILE_ events only.
+  attachmentId  String?           @map("attachment_id") @db.Uuid
+  /// The LABEL_ events only.
+  labelId       String?           @map("label_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card       FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  actor      User?               @relation("FollowupEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  oldTutor   User?               @relation("FollowupEventOldTutor", fields: [oldTutorId], references: [id], onDelete: Restrict)
+  newTutor   User?               @relation("FollowupEventNewTutor", fields: [newTutorId], references: [id], onDelete: Restrict)
+  attachment FollowupAttachment? @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
+  label      FollowupLabel?      @relation(fields: [labelId], references: [id], onDelete: Restrict)
+
+  @@index([cardId, createdAt])
+  @@map("followup_card_events")
+}
+
+/// A label for follow-up cards, one list for all boards. Never deleted (grants), only marked: the card
+/// history names it. One name at a time whatever its capitals: a partial unique index in the
+/// migration, which Prisma cannot express.
+model FollowupLabel {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  /// 1-40 characters. Sensitive like a reason: never in logs or audit.
+  name      String
+  /// One of FOLLOWUP_LABEL_COLORS (CHECK in the migration).
+  color     String
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedBy String?   @map("deleted_by") @db.Uuid
+
+  creator User                @relation("FollowupLabelCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  deleter User?               @relation("FollowupLabelDeletedBy", fields: [deletedBy], references: [id], onDelete: Restrict)
+  cards   FollowupCardLabel[]
+  events  FollowupCardEvent[]
+
+  @@map("followup_labels")
+}
+
+/// The labels a card has now. Goes with its card.
+model FollowupCardLabel {
+  cardId  String   @map("card_id") @db.Uuid
+  labelId String   @map("label_id") @db.Uuid
+  addedBy String   @map("added_by") @db.Uuid
+  addedAt DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
+
+  card  FollowupCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  label FollowupLabel @relation(fields: [labelId], references: [id], onDelete: Restrict)
+  adder User          @relation(fields: [addedBy], references: [id], onDelete: Restrict)
+
+  @@id([cardId, labelId])
+  @@index([labelId])
+  @@map("followup_card_labels")
+}
+
+/// The photo or a file of a card; the bytes are in private storage under this id. Never deleted
+/// (grants), only marked, except with an archived generation. At most one current photo per card: a
+/// partial unique index in the migration, which Prisma cannot express.
+model FollowupAttachment {
+  id          String                   @id @default(uuid(7)) @db.Uuid
+  cardId      String                   @map("card_id") @db.Uuid
+  kind        FollowupAttachmentKind
+  status      FollowupAttachmentStatus @default(UPLOADING)
+  /// Sensitive like a reason: never in logs or audit.
+  fileName    String                   @map("file_name")
+  contentType String                   @map("content_type")
+  sizeBytes   Int                      @map("size_bytes")
+  uploadedBy  String                   @map("uploaded_by") @db.Uuid
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  scannedAt   DateTime?                @map("scanned_at") @db.Timestamptz(3)
+  /// Nobody can open it from then on; the worker removes the stored file.
+  deletedAt   DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  deletedBy   String?                  @map("deleted_by") @db.Uuid
+  /// The bytes are gone from storage.
+  purgedAt    DateTime?                @map("purged_at") @db.Timestamptz(3)
+
+  card     FollowupCard        @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  uploader User                @relation("FollowupFileUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  deleter  User?               @relation("FollowupFileDeletedBy", fields: [deletedBy], references: [id], onDelete: Restrict)
+  events   FollowupCardEvent[]
+
+  @@index([cardId, createdAt])
+  @@map("followup_attachments")
+}
+
+/// Stored files without a row (a deleted generation), still to remove by the worker.
+model FollowupFileDeletion {
+  attachmentId String   @id @map("attachment_id") @db.Uuid
+  queuedAt     DateTime @default(now()) @map("queued_at") @db.Timestamptz(3)
+
+  @@map("followup_file_deletions")
 }

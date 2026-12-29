@@ -4,9 +4,11 @@ import {
   TERM_FIXTURE_SPREADSHEET_ID,
   termWorkbookFixture,
 } from '@ssrs/sheets/testing';
-import { runSourceSync } from '@ssrs/sync';
+import { lockReplacementCandidates, runSourceSync } from '@ssrs/sync';
 import { confirmAllTabs } from '@ssrs/sync/testing';
+import { textDoc } from './support/comment-doc.js';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -204,7 +206,11 @@ describe('Changing the sheet of a term (integration)', () => {
     const row = await ctx.prisma.student.findUniqueOrThrow({
       where: { studentCode: 'PNC2027-001' },
     });
-    const issued = await admin.post(`${V1}/students/${row.id}/reset-password`).expect(200);
+    const issued = await (
+      await accountAdmin(ctx)
+    )
+      .post(`${V1}/students/${row.id}/reset-password`)
+      .expect(200);
     student = api(await login(ctx, 'PNC2027-001', issued.body.temporaryPassword));
     await student
       .post('/api/v1/auth/change-password', {
@@ -271,7 +277,11 @@ describe('Changing the sheet of a term (integration)', () => {
       const other = await ctx.prisma.student.findUniqueOrThrow({
         where: { studentCode: 'PNC2027-002' },
       });
-      const issued = await admin.post(`${V1}/students/${other.id}/reset-password`).expect(200);
+      const issued = await (
+        await accountAdmin(ctx)
+      )
+        .post(`${V1}/students/${other.id}/reset-password`)
+        .expect(200);
       const s2 = api(await login(ctx, 'PNC2027-002', issued.body.temporaryPassword));
       await s2
         .post('/api/v1/auth/change-password', {
@@ -890,11 +900,14 @@ describe('Changing the sheet of a term (integration)', () => {
     });
   });
 
-  async function replace(sheet: ReturnType<typeof sheetB>) {
+  const addCard = (studentId: string) =>
+    admin.post(`${V1}/followup/cards`, { studentId, doc: textDoc('Invented reason') }).expect(201);
+  async function replace(sheet: ReturnType<typeof sheetB>, beforeSync?: () => Promise<unknown>) {
     reader.set(SHEET_B, sheet);
     const source = (await change(SHEET_B).expect(201)).body as { id: string };
     await reviewTabs(source.id);
     const preview = await previewAndConfirm(source.id);
+    await beforeSync?.();
     return { preview: preview.summary, job: await sync(source.id) };
   }
   async function editName(code: string) {
@@ -964,6 +977,57 @@ describe('Changing the sheet of a term (integration)', () => {
       expect(job.status).toBe('SUCCEEDED');
       expect(await ctx.prisma.student.count({ where: { id: edited.id } })).toBe(1);
       expect(await scoresOf(edited.id)).toBe(0);
+    });
+
+    it.each(['a person', 'System'])(
+      'keeps a student with a card added by %s, and the card, when missing from the new sheet',
+      async (by) => {
+        const { id, fullName } = await ctx.prisma.student.findUniqueOrThrow({
+          where: { studentCode: S3 },
+        });
+        if (by === 'System') {
+          await ctx.prisma.followupCard.create({
+            data: { studentId: id, reason: 'Failed 1 subject in Term 1' },
+          });
+        } else {
+          await addCard(id);
+        }
+        const { preview, job } = await replace(dropFromSheet(sheetB(), S3));
+        expect(preview.replacement.students.accountsProtected).toEqual([
+          { studentCode: S3, fullName, reason: 'FOLLOWUP_CARD' },
+        ]);
+        expect(preview.replacement.students.accountsDeleted).toEqual([]);
+        expect(job.status).toBe('SUCCEEDED');
+        expect(await ctx.prisma.followupCard.count({ where: { studentId: id } })).toBe(1);
+        expect(await scoresOf(id)).toBe(0);
+      },
+    );
+
+    it('stops with REPLACEMENT_CHANGED when a card was added after the preview', async () => {
+      const { id } = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode: S3 } });
+      const { preview, job } = await replace(dropFromSheet(sheetB(), S3), () => addCard(id));
+      expect(preview.replacement.counts).toMatchObject({ accounts: 1, accountsProtected: 0 });
+      expect(job).toMatchObject({ status: 'FAILED', failureCode: 'REPLACEMENT_CHANGED' });
+      expect(await ctx.prisma.followupCard.count({ where: { studentId: id } })).toBe(1);
+      expect(await scoresOf(id)).toBeGreaterThan(0);
+    });
+
+    it('makes a new card wait while a replacement decides who is deleted', async () => {
+      const { id } = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode: S3 } });
+      let done = false;
+      let pending: Promise<unknown> | undefined;
+      await ctx.prisma.$transaction(
+        async (tx) => {
+          await lockReplacementCandidates(tx, { termId, generationId });
+          pending = addCard(id).then(() => (done = true));
+          await new Promise((r) => setTimeout(r, 700));
+          expect(done).toBe(false);
+          expect(await tx.followupCard.count()).toBe(0);
+        },
+        { timeout: 15_000 },
+      );
+      await pending;
+      expect(await ctx.prisma.followupCard.count({ where: { studentId: id } })).toBe(1);
     });
 
     it('skips a student whose name was edited when the sheet still has the old name', async () => {

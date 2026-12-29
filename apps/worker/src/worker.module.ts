@@ -1,8 +1,13 @@
 import { Logger, Module, type DynamicModule } from '@nestjs/common';
 import { createSheetsReader } from '@ssrs/sheets';
+import { createStorage } from '@ssrs/storage';
 import { SofficeConverter } from '@ssrs/transcript';
 import { LoggerModule } from 'nestjs-pino';
 import { WORKER_ENV, type WorkerEnv } from './config/env.js';
+import { FollowupQueue } from './followup/followup-queue.js';
+import { FollowupProcessor } from './followup/followup.processor.js';
+import { FILE_STORAGE, FollowupFilesTask } from './followup-files/followup-files.task.js';
+import { FollowupReleaseTask } from './followup-release/followup-release.task.js';
 import { HeartbeatService } from './heartbeat/heartbeat.service.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
@@ -25,7 +30,16 @@ export class WorkerModule {
             // The worker has no HTTP requests, so tag every log line via pino's mixin.
             mixin: () => ({ service: 'worker' }),
             redact: {
-              paths: ['*.password', '*.temporaryPassword', '*.token', '*.privateKey', '*.botToken'],
+              paths: [
+                '*.password',
+                '*.temporaryPassword',
+                '*.token',
+                '*.privateKey',
+                '*.botToken',
+                '*.FOLLOWUP_PASSWORD',
+                '*.authorization',
+                '*.Authorization',
+              ],
               censor: '[REDACTED]',
             },
             ...(env.NODE_ENV === 'development'
@@ -40,6 +54,8 @@ export class WorkerModule {
         PrismaService,
         RedisService,
         HeartbeatService,
+        FollowupQueue,
+        FollowupProcessor,
         SyncProcessor,
         {
           provide: TELEGRAM_CLIENT,
@@ -53,6 +69,19 @@ export class WorkerModule {
           useFactory: () => new SofficeConverter({ bin: env.SOFFICE_BIN }),
         },
         TranscriptsProcessor,
+        {
+          provide: FILE_STORAGE,
+          useFactory: () => {
+            if (env.followupFiles?.driver === 'local') {
+              new Logger('FollowupFiles').warn(
+                'Files are in a local folder with a simulated virus scan',
+              );
+            }
+            return createStorage(env.followupFiles);
+          },
+        },
+        FollowupFilesTask,
+        FollowupReleaseTask,
       ],
       exports: [WORKER_ENV, PrismaService, RedisService],
     };

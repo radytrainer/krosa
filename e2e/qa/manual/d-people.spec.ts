@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   activate,
   apiLogin,
+  asAccounts,
   asAdmin,
   asDemo,
   clearLimits,
@@ -81,10 +82,10 @@ test.describe('Students', () => {
   }
 
   test('TC-146 Disable an account', async ({ browser }) => {
-    const { admin, code, student, row } = await setup(browser);
-    const page = admin.page;
-    await page.goto(`/admin/students/${row.id}`);
-    await page.getByRole('button', { name: 'Disable account' }).click();
+    const { code, student } = await setup(browser);
+    const page = (await asAccounts(browser)).page;
+    await page.goto(`/admin/student-accounts?q=${code}`);
+    await page.getByRole('button', { name: /^Disable/ }).click();
     await page
       .getByRole('alertdialog')
       .getByRole('button', { name: /Disable/ })
@@ -97,21 +98,22 @@ test.describe('Students', () => {
   });
 
   test('TC-147 Enable an account', async ({ browser }) => {
-    const { admin, code, row } = await setup(browser);
+    const { code, row } = await setup(browser);
+    const admin = await asAccounts(browser);
     await ok(admin, 'PATCH', `/admin/students/${row.id}/status`, { status: 'DISABLED' });
-    await admin.page.goto(`/admin/students/${row.id}`);
-    await admin.page.getByRole('button', { name: 'Enable account' }).click();
+    await admin.page.goto(`/admin/student-accounts?q=${code}`);
+    await admin.page.getByRole('button', { name: /^Enable/ }).click();
     const confirm = admin.page.getByRole('alertdialog').getByRole('button', { name: /Enable/ });
     if (await confirm.count()) await confirm.click();
-    await expect(admin.page.getByRole('button', { name: 'Disable account' })).toBeVisible();
+    await expect(admin.page.getByRole('button', { name: /^Disable/ })).toBeVisible();
     await apiLogin(browser, code, NEW_PASSWORD);
   });
 
   test('TC-148 Reset a password', async ({ browser }) => {
-    const { admin, code, student, row } = await setup(browser);
-    const page = admin.page;
-    await page.goto(`/admin/students/${row.id}`);
-    await page.getByRole('button', { name: 'Reset password' }).click();
+    const { code, student } = await setup(browser);
+    const page = (await asAccounts(browser)).page;
+    await page.goto(`/admin/student-accounts?q=${code}`);
+    await page.getByRole('button', { name: /^Reset password/ }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Reset password' }).click();
     const shown = page.getByRole('dialog').locator('code');
     await page.getByRole('dialog').getByRole('button', { name: 'Show password' }).click();
@@ -129,15 +131,17 @@ test.describe('Students', () => {
   test('TC-149 Issue a password to one pending student', async ({ browser }) => {
     const admin = await asAdmin(browser);
     const row = await studentRow(admin, 'GEN26-0003');
-    const page = admin.page;
-    await page.goto(`/admin/students/${row.id}`);
-    await page.getByRole('button', { name: 'Issue password' }).click();
+    const page = (await asAccounts(browser)).page;
+    await page.goto(`/admin/student-accounts?q=GEN26-0003`);
+    await page.getByRole('button', { name: /^Issue password/ }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Issue password' }).click();
     await expect(page.getByRole('dialog').locator('code')).toBeVisible();
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(/Temporary/).first()).toBeVisible();
-    await expect(main(page)).toContainText(/expires|Expires/);
+    // The expiry shows on the student's page, for those who may read it.
+    await admin.page.goto(`/admin/students/${row.id}`);
+    await expect(admin.page.getByText(/Temporary/).first()).toBeVisible();
+    await expect(main(admin.page)).toContainText(/expires|Expires/);
   });
 
   test('TC-150 Search finds nothing', async ({ browser }) => {
@@ -158,10 +162,11 @@ test.describe('Students', () => {
   });
 
   test('TC-152 Reset on a disabled account', async ({ browser }) => {
-    const { admin, row } = await setup(browser);
+    const { code, row } = await setup(browser);
+    const admin = await asAccounts(browser);
     await ok(admin, 'PATCH', `/admin/students/${row.id}/status`, { status: 'DISABLED' });
-    await admin.page.goto(`/admin/students/${row.id}`);
-    await expect(admin.page.getByRole('button', { name: 'Reset password' })).toBeDisabled();
+    await admin.page.goto(`/admin/student-accounts?q=${code}`);
+    await expect(admin.page.getByRole('button', { name: /^Reset password/ })).toBeDisabled();
   });
 
   test('TC-153 Unknown student address', async ({ browser }) => {
@@ -172,10 +177,10 @@ test.describe('Students', () => {
   });
 
   test('TC-154 Temporary password is shown once', async ({ browser }) => {
-    const { admin, row } = await setup(browser);
-    const page = admin.page;
-    await page.goto(`/admin/students/${row.id}`);
-    await page.getByRole('button', { name: 'Reset password' }).click();
+    const { code } = await setup(browser);
+    const page = (await asAccounts(browser)).page;
+    await page.goto(`/admin/student-accounts?q=${code}`);
+    await page.getByRole('button', { name: /^Reset password/ }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Reset password' }).click();
     const dialog = page.getByRole('dialog');
     const temp = (await dialog.locator('code').textContent())!.trim();
@@ -200,8 +205,8 @@ test.describe('Students', () => {
   });
 
   test('QA-021 Fast Tab stays inside every kind of popup', async ({ browser }) => {
-    const { admin, row } = await setup(browser);
-    const page = admin.page;
+    const { code } = await setup(browser);
+    const page = (await asAccounts(browser)).page;
     const staysInside = async (popup: string) => {
       await expect(page.locator(popup)).toContainText(/\S/);
       await page.waitForFunction((s) => document.activeElement?.closest(s) !== null, popup);
@@ -215,8 +220,8 @@ test.describe('Students', () => {
         expect(inside, `${popup} after key ${i + 1}`).toBe(true);
       }
     };
-    await page.goto(`/admin/students/${row.id}`);
-    await page.getByRole('button', { name: 'Reset password' }).click();
+    await page.goto(`/admin/student-accounts?q=${code}`);
+    await page.getByRole('button', { name: /^Reset password/ }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await staysInside('[role=alertdialog]');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Reset password' }).click();
@@ -267,7 +272,7 @@ test.describe('Students', () => {
 
 test.describe('Issue Credentials', () => {
   const dialog = async (page: Page) => {
-    await page.goto('/admin/students');
+    await page.goto('/admin/student-accounts');
     await page.getByRole('button', { name: 'Issue credentials' }).click();
     return page.getByRole('dialog');
   };
@@ -280,14 +285,15 @@ test.describe('Issue Credentials', () => {
   test('TC-158 Issue by generation', async ({ browser }) => {
     const admin = await asAdmin(browser);
     const s = await synced(admin);
-    const d = await dialog(admin.page);
+    const accounts = await asAccounts(browser);
+    const d = await dialog(accounts.page);
     await d.getByLabel(/Generation/).selectOption({ label: s.code });
     await expect(
       d.getByRole('checkbox', { name: /Only accounts still awaiting credentials/ }),
     ).toBeChecked();
-    const csv = await issue(admin.page);
+    const csv = await issue(accounts.page);
     expect(csv.trim().split(/\r?\n/)).toHaveLength(4);
-    await expect(admin.page.getByText('Issued 3 temporary passwords').first()).toBeVisible();
+    await expect(accounts.page.getByText('Issued 3 temporary passwords').first()).toBeVisible();
     expect(
       sql(`select count(*) from users where username like '${s.prefix}-%' and status='ACTIVE'`),
     ).toBe('3');
@@ -296,14 +302,14 @@ test.describe('Issue Credentials', () => {
   test('TC-159 Issue to selected students', async ({ browser }) => {
     const admin = await asAdmin(browser);
     const s = await synced(admin);
-    const page = admin.page;
-    await page.goto(`/admin/students?q=${s.prefix}`);
+    const page = (await asAccounts(browser)).page;
+    await page.goto(`/admin/student-accounts?q=${s.prefix}`);
     const boxes = page.getByRole('checkbox', { name: /^Select [A-Z]/ });
     await boxes.nth(0).check();
     await boxes.nth(1).check();
     await page.getByRole('button', { name: 'Issue credentials' }).click();
     const d = page.getByRole('dialog');
-    await d.getByText(/Selected on this page \(2\)/).click();
+    await d.getByText(/Selected \(2\)/).click();
     const csv = await issue(page);
     expect(csv.trim().split(/\r?\n/)).toHaveLength(3);
   });
@@ -311,10 +317,11 @@ test.describe('Issue Credentials', () => {
   test('TC-160 Issue by class', async ({ browser }) => {
     const admin = await asAdmin(browser);
     const s = await synced(admin);
-    const d = await dialog(admin.page);
+    const accounts = await asAccounts(browser);
+    const d = await dialog(accounts.page);
     await d.getByLabel(/Generation/).selectOption({ label: s.code });
-    await d.getByLabel(/Class/).fill('B');
-    const csv = await issue(admin.page);
+    await d.getByLabel(/^Class/).selectOption('B');
+    const csv = await issue(accounts.page);
     const rows = csv.trim().split(/\r?\n/);
     expect(rows).toHaveLength(2);
     expect(rows[1]).toContain(s.students[2]);
@@ -323,17 +330,22 @@ test.describe('Issue Credentials', () => {
   test('TC-161 Nobody needs credentials', async ({ browser }) => {
     const admin = await asAdmin(browser);
     const s = await synced(admin);
-    await ok(admin, 'POST', '/admin/students/issue-credentials', { generationId: s.generationId });
+    await ok(await asAccounts(browser), 'POST', '/admin/students/issue-credentials', {
+      generationId: s.generationId,
+    });
     const before = sql(
       `select string_agg(password_hash, ',' order by username) from users where username like '${s.prefix}-%'`,
     );
     clearLimits();
-    const d = await dialog(admin.page);
+    const accounts = await asAccounts(browser);
+    const d = await dialog(accounts.page);
     await d.getByLabel(/Generation/).selectOption({ label: s.code });
-    await admin.page.getByRole('button', { name: 'Issue and download CSV' }).click();
-    await expect(admin.page.getByText('No file was issued').first()).toBeVisible();
+    await accounts.page.getByRole('button', { name: 'Issue and download CSV' }).click();
+    await expect(accounts.page.getByText('No file was issued').first()).toBeVisible();
     await expect(
-      admin.page.getByText('No matching students needed credentials. Nothing was issued.').first(),
+      accounts.page
+        .getByText('No matching students needed credentials. Nothing was issued.')
+        .first(),
     ).toBeVisible();
     expect(
       sql(
@@ -366,11 +378,12 @@ test.describe('Issue Credentials', () => {
     const source = await connect(admin, g.terms[0]!.id, sheet);
     await confirmAll(admin, source.id);
     expect((await syncNow(admin, source.id)).status).toBe('SUCCEEDED');
-    const d = await dialog(admin.page);
+    const accounts = await asAccounts(browser);
+    const d = await dialog(accounts.page);
     await d.getByLabel(/Generation/).selectOption({ label: prefix });
-    await admin.page.getByRole('button', { name: 'Issue and download CSV' }).click();
+    await accounts.page.getByRole('button', { name: 'Issue and download CSV' }).click();
     await expect(
-      admin.page
+      accounts.page
         .getByText('At most 500 students per file. Narrow the selection (for example by class).')
         .first(),
     ).toBeVisible();
@@ -381,10 +394,11 @@ test.describe('Issue Credentials', () => {
     const admin = await asAdmin(browser);
     const s = await synced(admin);
     const student = await activate(browser, admin, s.students[0]);
-    const d = await dialog(admin.page);
+    const accounts = await asAccounts(browser);
+    const d = await dialog(accounts.page);
     await d.getByLabel(/Generation/).selectOption({ label: s.code });
     await d.getByRole('checkbox', { name: /Only accounts still awaiting credentials/ }).uncheck();
-    await issue(admin.page);
+    await issue(accounts.page);
     await student.page.goto('/student/results');
     await expect(student.page).toHaveURL(/\/login/);
     clearLimits();
@@ -401,10 +415,11 @@ test.describe('Issue Credentials', () => {
         x.tabs['ALL']![5]![1] = '=1+1';
       },
     });
-    const d = await dialog(admin.page);
+    const accounts = await asAccounts(browser);
+    const d = await dialog(accounts.page);
     await d.getByLabel(/Generation/).selectOption({ label: s.code });
-    const download = admin.page.waitForEvent('download');
-    await admin.page.getByRole('button', { name: 'Issue and download CSV' }).click();
+    const download = accounts.page.waitForEvent('download');
+    await accounts.page.getByRole('button', { name: 'Issue and download CSV' }).click();
     const bytes = readFileSync(await (await download).path());
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = bytes.toString('utf8');
@@ -798,7 +813,7 @@ test.describe('Audit Log', () => {
     const admin = await asAdmin(browser);
     const s = await synced(admin);
     const temp = await issueTemp(admin, s.students[0]);
-    const csv = await ok(admin, 'POST', '/admin/students/issue-credentials', {
+    const csv = await ok(await asAccounts(browser), 'POST', '/admin/students/issue-credentials', {
       generationId: s.generationId,
     });
     const tempFromCsv = String(csv).trim().split(/\r?\n/)[1]?.split(',')[3] ?? 'none';

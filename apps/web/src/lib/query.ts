@@ -46,6 +46,8 @@ export function useFreshApi<T>(
   path: string | null,
   options: {
     refetchOnWindowFocus?: boolean;
+    /** Default true. False when each request counts, as for a page whose opening is audited. */
+    refetchOnReconnect?: boolean;
     /** Poll while this returns a number of milliseconds (e.g. while a sync runs). */
     refetchInterval?: UseQueryOptions<T>['refetchInterval'];
   } = {},
@@ -55,6 +57,7 @@ export function useFreshApi<T>(
     gcTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: options.refetchOnWindowFocus ? 'always' : false,
+    refetchOnReconnect: options.refetchOnReconnect ?? true,
     refetchInterval: options.refetchInterval ?? false,
   });
   return { ...query, data: query.isFetchedAfterMount ? query.data : undefined };

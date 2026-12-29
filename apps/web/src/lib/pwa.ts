@@ -38,13 +38,18 @@ export async function registerServiceWorker(): Promise<void> {
       await clearAppCaches();
       return;
     }
-    await navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(BUILD_ID)}`, {
+    const script = `/sw.js?v=${encodeURIComponent(BUILD_ID)}`;
+    await navigator.serviceWorker.register(script, {
       scope: '/',
       updateViaCache: 'none',
     });
     // After a sign-out cleared the caches: store the offline page and icons again (static only).
-    const ready = await navigator.serviceWorker.ready;
-    ready.active?.postMessage({ type: 'precache' });
+    // Only to this build's worker: a message to the old one while the new one takes over can leave
+    // the new one waiting and the next page load hanging. A new worker stores them on install.
+    const { active } = await navigator.serviceWorker.ready;
+    if (active?.scriptURL === new URL(script, window.location.href).href) {
+      active.postMessage({ type: 'precache' });
+    }
   } catch {
     // No worker: the app works the same, only without the offline page.
   }

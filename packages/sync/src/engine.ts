@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Prisma, PrismaClient, SyncStatus } from '@ssrs/database';
-import { generationStatus } from '@ssrs/shared';
+import { FOLLOWUP_ENQUEUE_TIMEOUT_MS, generationStatus, withTimeout } from '@ssrs/shared';
 import {
   isMetaIssueCode,
   SheetsAccessError,
@@ -29,6 +29,7 @@ import { archiveSubjects, compareSheet, sameRemovals, type RemovedSubject } from
 import {
   applyReplacement,
   computeReplacement,
+  lockReplacementCandidates,
   deleteUnfedSubjects,
   replacedSource,
   type ReplacementSet,
@@ -347,11 +348,15 @@ async function releaseAfterSync(
   job: { id: string; sourceId: string | null; requestedById: string },
   termId: string,
   logger: SyncLogger,
+  followup: SyncDeps['followup'],
 ): Promise<boolean> {
+  // True whenever setTermVisibility made a release, also a re-release of a visible term.
+  let changed = false;
   try {
     await prisma.$transaction(async (tx) => {
       const change = await setTermVisibility(tx, termId, true);
       if (!change) return;
+      changed = true;
       const term = await tx.term.findUniqueOrThrow({
         where: { id: termId },
         select: { number: true },
@@ -376,13 +381,56 @@ async function releaseAfterSync(
         },
       });
     });
-    return true;
   } catch (err) {
     logger.error('Release after sync failed', {
       syncJobId: job.id,
       error: err instanceof Error ? err.message : String(err),
     });
     return false;
+  }
+  if (changed) await enqueueFollowupRelease(prisma, followup, job, termId, logger);
+  return true;
+}
+
+/**
+ * After the release committed: one `followup.release` job (Follow-up Part B). Off: nothing. A
+ * failure is logged (ids only) and audited as `followup.release.not_queued`; never thrown, so
+ * it never fails the sync or the release.
+ */
+async function enqueueFollowupRelease(
+  prisma: PrismaClient,
+  followup: SyncDeps['followup'],
+  job: { id: string; sourceId: string | null; requestedById: string },
+  termId: string,
+  logger: SyncLogger,
+): Promise<void> {
+  if (!followup?.enabled) return;
+  try {
+    // A Redis that hangs must not hold the sync: after 3 s it counts as not queued.
+    await withTimeout(
+      followup.enqueueRelease({ termId, trigger: 'AFTER_SYNC' }),
+      FOLLOWUP_ENQUEUE_TIMEOUT_MS,
+    );
+  } catch (err) {
+    logger.error('Follow-up release job not queued', {
+      syncJobId: job.id,
+      termId,
+      error: err instanceof Error ? err.name : 'unknown',
+    });
+    await prisma.auditLog
+      .create({
+        data: {
+          actorType: 'USER',
+          actorUserId: job.requestedById,
+          action: 'followup.release.not_queued',
+          entityType: 'term',
+          entityId: termId,
+          metadata: { termId, trigger: 'AFTER_SYNC', sourceId: job.sourceId, syncJobId: job.id },
+        },
+      })
+      .catch(() =>
+        logger.error('Follow-up not-queued audit entry not written', { syncJobId: job.id, termId }),
+      );
   }
 }
 
@@ -423,7 +471,13 @@ async function execute(
   ): Promise<RunOutcome> => {
     const issues = [...(extra.issues ?? [])];
     if (status !== 'FAILED' && job.releaseAfterSync && job.source) {
-      const released = await releaseAfterSync(prisma, job, job.source.termId, logger);
+      const released = await releaseAfterSync(
+        prisma,
+        job,
+        job.source.termId,
+        logger,
+        deps.followup,
+      );
       if (!released) {
         issues.push({
           severity: 'WARNING',
@@ -678,6 +732,7 @@ async function execute(
         await lockRoster(tx);
         await verifyRoster?.(tx);
         if (replacement && old) {
+          await lockReplacementCandidates(tx, source);
           // Recomputed under the roster lock: anything else to delete stops the whole sync.
           const again = await computeReplacement(tx, {
             source,

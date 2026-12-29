@@ -21,16 +21,13 @@ overrides:
 
 auditConfig:
   ignoreGhsas:
-    # GHSA-fc5q-39xc-vjpf (high): picomatch ReDoS when a glob PATTERN contains repeated extglobs
-    # such as +(*). Affects every version up to 4.0.7; no fixed release exists (2026-11-18).
-    # Where it is, checked 2026-11-18 (docs/progress.md):
-    #   - dependency tree (picomatch 4.0.7 and 2.3.2): build and dev tools only - the shadcn CLI
-    #     (declared in @ssrs/web dependencies, used for its CSS at build time, not traced into the
-    #     standalone output), vitest and vite, the Nest CLI, ESLint plugins; not in the api or
-    #     worker image.
-    #   - web image: Next.js's own bundled copy (next/dist/compiled/picomatch). Next compiles
-    #     patterns only from next.config (images.localPatterns/remotePatterns, none set here) and
-    #     only tests request URLs against them; no configured pattern uses an extglob, so the
-    #     vulnerable expression is never built and no user input ever becomes a pattern.
-    # Review by 2026-12-31, and again after the Next.js 16.4.5 upgrade; remove once fixed.
+    # GHSA-fc5q-39xc-vjpf: picomatch ReDoS when a glob PATTERN contains repeated extglobs such as
+    # +(*). WITHDRAWN by GitHub on 2026-11-18 ("not a security issue"), so no fixed release is
+    # expected: 4.0.7 is still the latest. Re-checked 2026-12-24 with Next.js 16.4.5: pnpm audit
+    # no longer reports it even without this entry, so the entry can be removed.
+    # Where picomatch is:
+    #   - dependency tree (4.0.7 and 2.3.2): build and dev tools only, not in the api or worker image.
+    #   - web image: Next.js's own bundled copy (next/dist/compiled/picomatch, built from 4.0.1),
+    #     byte for byte the same in 16.4.3 and 16.4.5. Next compiles patterns only from next.config
+    #     (images.localPatterns/remotePatterns, none set here); no user input becomes a pattern.
     - GHSA-fc5q-39xc-vjpf

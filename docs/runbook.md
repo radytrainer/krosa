@@ -66,6 +66,86 @@ Migrations only go forward. If the new release's migration changed data, or the 
 run on the new schema, restore the dump from Deploy step 3 ("Restore a backup"). Migrations should
 stay backwards compatible (add, then remove in a later release).
 
+## Deploy the roles release (Phase 1)
+
+Once, for the release with the migrations `20261224090000_staff_role` and
+`20261224090100_roles_permissions` (decisions.md RO1–RO11). **Not before 1 January 2027**, and only with
+the owner's approval.
+
+**Why the order matters.** After this release only an account with the Admin role can issue or reset a
+password. Today's admin accounts become Managers and cannot. Without a working Admin account, nobody can.
+
+1. [ ] The IT administrator who will hold the Admin account is available now.
+2. [ ] Choose one student account you may reset (a test student, or a student waiting for a password).
+3. [ ] Do Deploy steps 1 to 5. **Do not restart yet**: the old version keeps running.
+4. [ ] Check that the backup of step 3 can be read: `pg_restore --list <dump> | grep -c "TABLE DATA"`.
+5. [ ] Do Deploy step 6 (migrate, then `db:app-role`). The old version runs on the new tables.
+6. [ ] Check the move, read only: every `ADMIN` account has a Manager row, so the two numbers are equal.
+
+   ```bash
+   # as root, with OWNER_URL loaded
+   /usr/bin/psql -X "$OWNER_URL" -c "SELECT (SELECT count(*) FROM users WHERE role = 'ADMIN') AS admins,
+     (SELECT count(*) FROM user_roles WHERE role_code = 'MANAGER') AS managers"
+   ```
+
+   On a second try after a rollback the migration does not run again: an admin account created on the old
+   version in between has no role. The new Admin gives it one after step 8.
+
+7. [ ] **Create the Admin account before the new version starts.** The IT administrator types
+       the password. Until the restart this account cannot sign in: the old version does not know it.
+
+   ```bash
+   # as ssrs (sudo -u ssrs -H bash), from /opt/ssrs/app; loads the settings without printing them
+   set -a; . /etc/ssrs/app.env; set +a
+   scripts/db-guard.sh krosa_beta "$DATABASE_URL" \
+     pnpm --filter @ssrs/api admin:create -- --username <name> --display-name "<Name>"
+   ```
+
+8. [ ] Restart (Deploy step 7), and at once, before telling anyone:
+   - [ ] the Admin signs in and sees Staff accounts, Student accounts and the Audit log, nothing academic;
+   - [ ] the Admin resets the password of the student from step 2, and that student signs in with it;
+   - [ ] a former admin signs in as Manager and opens a generation, a student and the Sync center.
+9. [ ] **If the Admin cannot sign in or cannot reset the password, roll back now** (below).
+10. [ ] The Admin creates the Coordinator and other accounts. Managers send password requests to the Admin.
+
+**Roll back.**
+
+1. [ ] **First, while the new version still runs, look for people whose rights were reduced.** The old version
+       reads only `users.role`, so a former admin who was made a Trainer or Admin, or has no role, gets every
+       old right back. List them, and have the Admin disable each one in Staff accounts:
+
+   ```bash
+   # as root, with OWNER_URL loaded; read only
+   /usr/bin/psql -X "$OWNER_URL" -c "SELECT u.username, r.role_code, u.status FROM users u
+     LEFT JOIN user_roles r ON r.user_id = u.id
+     WHERE u.role = 'ADMIN' AND coalesce(r.role_code, '') NOT IN ('MANAGER', 'COORDINATOR')"
+   ```
+
+2. [ ] Go back to the previous version ("Roll back" above: previous commit, build, restart). That is enough:
+       the former admin accounts work as before. People may have to sign in again.
+
+`STAFF` accounts, the new Admin included, cannot sign in on the old version: they see "An unexpected error
+occurred". **Expect its audit page to fail** on every page or filter that includes an entry made by a `STAFF`
+account, first of all the newest one. Nothing is lost; it works again on the new version. Rehearsed on
+`ssrs_test` 2026-12-24 (API only; [progress.md](progress.md)).
+
+Leave the new tables in place; they do no harm, and the next try continues from there. Remove them only if
+the roles are given up. That needs a new backup and the owner's approval, and **it deletes every role
+assignment**:
+
+```bash
+# as root, with OWNER_URL loaded; the previous version must already be running
+scripts/db-guard.sh krosa_beta "$OWNER_URL" \
+  /usr/bin/psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -f <path>/20261224090100_roles_permissions.sql
+```
+
+- The script is `packages/database/prisma/reverts/20261224090100_roles_permissions.sql` of this release.
+  Copy it out before checking out the previous commit, which does not have it. Write `/usr/bin/psql` in
+  full: plain `psql` makes db-guard look for a Docker container, and this server has none.
+- It runs in one transaction: it puts back the earlier `ssrs_grant_app_role`, drops the four tables and
+  the trigger, and removes its own migration record.
+- The `STAFF` value and any `STAFF` account stay. PostgreSQL cannot drop an enum value.
+
 ## A migration failed
 
 Prisma records the failed migration and refuses every later `db:deploy` (`P3009`) until it is
@@ -354,6 +434,101 @@ decisions.md TR1–TR14.
 - **PDF on a developer laptop**: install LibreOffice (on Windows,
   `winget install --id TheDocumentFoundation.LibreOffice -e`), set
   `SOFFICE_BIN=C:\Program Files\LibreOffice\program\soffice.exe` in `.env`, restart `pnpm dev`.
+
+## Integration API key
+
+SITS reads student records with one API key ([integration/sits-student-sync.md](integration/sits-student-sync.md),
+[security.md](security.md) §8b). The server keeps only the key's SHA-256 hash, in
+`INTEGRATION_API_KEY_HASHES` in `/etc/ssrs/app.env` (at most 2, comma-separated). Run the command as
+`ssrs`, from `/opt/ssrs/app`. It writes nothing anywhere.
+
+- **Create a key:** `pnpm --filter @ssrs/api integration:new-key`. It prints the key and its hash
+  once. Put the hash in `INTEGRATION_API_KEY_HASHES`, then `sudo systemctl restart ssrs-api`. Store
+  the key in the password manager and give it to the SITS team only through a secure channel.
+- **Rotate it:** create a new key and add its hash after the old one
+  (`INTEGRATION_API_KEY_HASHES=<old>,<new>`), restart `ssrs-api`, give the new key to the SITS
+  team. When they confirm they switched, remove the old hash and restart again.
+- **Revoke it** (the key leaked): remove its hash and restart `ssrs-api`. Calls with it get `401`
+  at once. Then create a new key as above.
+- **Keep the route with marks off:** leave `INTEGRATION_STUDENT_RESULTS_ENABLED` unset. SITS does not need it.
+- **Turn the integration off:** blank `INTEGRATION_API_KEY_HASHES` and restart `ssrs-api`; every
+  integration route answers 404.
+- Refused calls are audited (`integration.auth.failed`, `integration.rate_limited`); successful
+  calls are only in the API log.
+
+Two more switches belong to the old outside Follow-up system and stay off: `FOLLOWUP_POSTS_ENABLED` and
+its `FOLLOWUP_BASE_URL`, `FOLLOWUP_USERNAME`, `FOLLOWUP_PASSWORD`
+([archive/follow-up-api.md](archive/follow-up-api.md)).
+
+## Follow-up after a release (System cards)
+
+Releasing a term leaves one row in `followup_release_runs`. The worker takes it within about 15 seconds
+and adds the students who failed a subject to Follow-up (plan-student-followup.md §8). There is no
+setting. It is not the posts to the outside system above.
+
+- **First deploy:** migrate before the restart. Terms already released get nothing; releasing one again
+  adds its failing students. **Going back to an older version** after System added something: that version
+  cannot show those cards (error 500), and the revert script refuses. Fix forward or restore the backup.
+- **Nobody was added** and the worker log warns `the grade scale is not confirmed`: confirm the
+  generation's grade scale, then release the term again.
+- **A FAILED run** could not be finished for at least one student in five attempts (about 80 minutes, less
+  after a worker restart). The other students are done, except when many rows were locked
+  (`LOCK_TIMEOUT`): three in a row end an attempt. The worker log has one line `Follow-up release run
+failed` with the kinds of error, the audit log one entry `followup.run.failed` (ids and counts). See the
+  open and failed runs:
+
+  ```sql
+  SELECT id, term_id, status, attempts, created_at FROM followup_release_runs WHERE status <> 'DONE';
+  ```
+
+- **Try again:** find and fix the cause first. Then, with the owner's approval and through
+  `scripts/db-guard.sh`, make the run open again; nothing is written twice:
+
+  ```sql
+  UPDATE followup_release_runs SET status = 'PENDING', attempts = 0, finished_at = NULL
+   WHERE id = '<run id>' AND status = 'FAILED';
+  ```
+
+  Releasing the term again works too, but also sends what a release sends (posts, group notice).
+
+## Follow-up files (AWS setup, turn on or off)
+
+Off until `FOLLOWUP_FILES_STORAGE` is set (decisions.md FL7). First confirm PNC has the students'
+permission for photos (FL9). In the AWS console, region `ap-southeast-2`:
+
+1. **Bucket.** Private: Block Public Access fully on, ACLs disabled, default encryption on, **versioning
+   and Object Lock off** (with versions, a file "removed for good" would stay). Add a bucket policy that
+   refuses requests without TLS (`aws:SecureTransport` false).
+2. **Scan.** GuardDuty → Malware Protection for S3 → enable for this bucket and turn on **tagging of
+   scanned objects**, before the first upload (older files are never tagged). Also add the AWS
+   [tag-based access policy](https://docs.aws.amazon.com/guardduty/latest/ug/tag-based-access-s3-malware-protection.html):
+   reads need a clean tag and only GuardDuty may set it. The worker reads the tag `GuardDutyMalwareScanStatus`; without it every file ends
+   as "could not be checked".
+3. **Server access.** An IAM role for EC2, attached to the instance, with only `s3:PutObject`,
+   `s3:GetObject`, `s3:DeleteObject` and `s3:GetObjectTagging` on `<bucket>/followup/*`. Not
+   `s3:PutObjectTagging`: the server must not be able to mark a file clean. No access keys.
+4. **Budget.** A billing alarm; prices are in plan-student-followup.md §7.
+5. **Server.** Set `FOLLOWUP_FILES_STORAGE=s3`, `FOLLOWUP_FILES_BUCKET` and `FOLLOWUP_FILES_REGION` in
+   `/etc/ssrs/app.env`, restart `ssrs-api` and `ssrs-worker`.
+6. **Check.** On a test student's card upload a PDF: it becomes Ready and downloads. Then upload the
+   harmless EICAR test text inside an accepted file: it must become Blocked.
+
+Turn off: remove `FOLLOWUP_FILES_STORAGE` and restart both; the section is hidden and nothing is
+deleted; deletions already made are finished when files are on again.
+
+A deleted file is gone for good: the worker removes it from storage within seconds (it looks every 15
+seconds, and tries again after a storage error; the worker log shows `removal of <id> failed`).
+
+**Before the first start of this version on a database that already has files:** the worker's first
+run also removes every file deleted earlier, when a deletion could still be undone for 30 days. Count
+them and tell the owner first:
+
+```sql
+SELECT count(*) FROM followup_attachments WHERE deleted_at IS NOT NULL AND purged_at IS NULL;
+```
+
+Database backups do not contain the files. After restoring an older database, files removed
+since then cannot come back, and files added since then stay in the bucket without a row.
 
 ## Server lost
 

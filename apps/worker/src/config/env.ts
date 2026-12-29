@@ -1,4 +1,11 @@
-import { envFields, parseEnv } from '@ssrs/shared';
+import {
+  envFields,
+  followupConfigStatus,
+  followupFilesConfig,
+  followupFilesEnvFields,
+  parseEnv,
+  requireNodeEnvForLocalFiles,
+} from '@ssrs/shared';
 import { z } from 'zod';
 
 export const TELEGRAM_DEFAULT_API_BASE = 'https://api.telegram.org';
@@ -73,6 +80,16 @@ export const workerEnvSchema = z
     NOTIFY_PER_MINUTE: z.coerce.number().int().min(1).max(60).default(20),
     /** getUpdates long-poll timeout, seconds. 0 = short polling (tests). */
     TELEGRAM_POLL_TIMEOUT_S: z.coerce.number().int().min(0).max(50).default(30),
+
+    // Follow-up integration, Part B (docs/archive/follow-up-api.md B1–B5, decisions.md FU14).
+    // Off unless FOLLOWUP_POSTS_ENABLED is true (FU15). Any other unset, or a non-https URL outside development and test: the feature is off (one log
+    // line at start, naming the reason, never a value). The password and their token are secrets:
+    // never logged, and validation messages never echo them.
+    FOLLOWUP_POSTS_ENABLED: envFields.optInFlag,
+    FOLLOWUP_BASE_URL: blankAsUnset(z.string().trim()),
+    FOLLOWUP_USERNAME: blankAsUnset(z.string().trim()),
+    FOLLOWUP_PASSWORD: blankAsUnset(z.string()),
+    ...followupFilesEnvFields,
   })
   .refine((env) => !(env.SHEETS_TEST_MODE && env.NODE_ENV === 'production'), {
     path: ['SHEETS_TEST_MODE'],
@@ -102,12 +119,20 @@ export const workerEnvSchema = z
         });
       }
     }
-  });
+  })
+  .transform((env, ctx) => ({
+    ...env,
+    followup: followupConfigStatus(env),
+    /** Null: follow-up photos and files are off. */
+    followupFiles: followupFilesConfig(env, ctx),
+  }));
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 export function loadWorkerEnv(source: Record<string, string | undefined> = process.env): WorkerEnv {
-  return parseEnv(workerEnvSchema, source);
+  const env = parseEnv(workerEnvSchema, source);
+  requireNodeEnvForLocalFiles(env.followupFiles, source);
+  return env;
 }
 
 export const WORKER_ENV = Symbol('WORKER_ENV');

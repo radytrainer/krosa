@@ -11,6 +11,7 @@ import {
 import { TERMS_PER_GENERATION } from '@ssrs/shared';
 import { runSourceSync } from '@ssrs/sync';
 import {
+  accountAdmin,
   api,
   createTestApp,
   login,
@@ -110,7 +111,11 @@ describe('Term enrollments (integration)', () => {
 
   async function studentApi(i: number) {
     const row = await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode: code(i) } });
-    const issued = await admin.post(`${V1}/students/${row.id}/reset-password`).expect(200);
+    const issued = await (
+      await accountAdmin(ctx)
+    )
+      .post(`${V1}/students/${row.id}/reset-password`)
+      .expect(200);
     const session = api(await login(ctx, code(i), issued.body.temporaryPassword));
     await session
       .post('/api/v1/auth/change-password', {

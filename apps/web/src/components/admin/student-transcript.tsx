@@ -50,7 +50,13 @@ export function StudyStatusPill({ status }: { status: StudyStatus }) {
 }
 
 /** "Study status" card: the current status and a two-step change dialog (form, then review). */
-export function StudyStatusCard({ student }: { student: Student }) {
+export function StudyStatusCard({
+  student,
+  readOnly = false,
+}: {
+  student: Student;
+  readOnly?: boolean;
+}) {
   const current: StudyStatus = student.studyStatus;
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<'form' | 'review'>('form');
@@ -116,160 +122,162 @@ export function StudyStatusCard({ student }: { student: Student }) {
             </div>
           </dl>
         )}
-        <Dialog
-          open={open}
-          onOpenChange={(next) => {
-            if (save.isPending) return;
-            setOpen(next);
-            if (next) {
-              setStep('form');
-              setStatus(current);
-              setDate((student.studyStatusDate ?? '').slice(0, 10) || transcriptToday());
-              setReason(student.studyStatusReason ?? '');
-              save.reset();
-            }
-          }}
-        >
-          <DialogTrigger render={<Button variant="outline" size="sm" />}>
-            <Pencil aria-hidden />
-            Change study status
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>
-                {step === 'form' ? 'Change study status' : 'Save this study status?'}
-              </DialogTitle>
-              <DialogDescription>
-                {step === 'form'
-                  ? 'Withdrawn and dropped-out students get no transcript. Marks and the account are not changed.'
-                  : 'Check the change. It is recorded in the audit log.'}
-              </DialogDescription>
-            </DialogHeader>
-            {step === 'form' ? (
-              <form
-                className="space-y-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!invalid && !unchanged) setStep('review');
-                }}
-              >
-                <Field label="Status" required error={server['status']}>
-                  {(p) => (
-                    <NativeSelect
-                      {...p}
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value as StudyStatus)}
-                    >
-                      {STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {STUDY_STATUS_LABEL[s]}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  )}
-                </Field>
-                {active ? null : (
-                  <>
-                    <Field label="Date" required error={errors.date ?? server['date']}>
-                      {(p) => (
-                        <Input
-                          {...p}
-                          type="date"
-                          value={date}
-                          onChange={(e) => setDate(e.target.value)}
-                          className="w-48"
-                        />
-                      )}
-                    </Field>
-                    <Field
-                      label="Reason"
-                      required
-                      hint={`${reason.trim().length} / ${REASON_MAX} characters. Shown to admins only.`}
-                      error={errors.reason ?? server['reason']}
-                    >
-                      {(p) => (
-                        <Textarea
-                          {...p}
-                          value={reason}
-                          maxLength={REASON_MAX + 50}
-                          rows={3}
-                          onChange={(e) => setReason(e.target.value)}
-                        />
-                      )}
-                    </Field>
-                  </>
-                )}
-                {unchanged ? (
-                  <p className="text-xs text-muted-foreground">Nothing changed yet.</p>
-                ) : null}
-                <DialogFooter>
-                  <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={invalid || unchanged}>
-                    {unchanged ? 'No changes' : 'Review'}
-                  </Button>
-                </DialogFooter>
-              </form>
-            ) : (
-              <>
-                <dl className="space-y-3 rounded-lg bg-muted p-4 text-sm">
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Student ID</dt>
-                    <dd className="font-mono">{student.studentCode}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Status</dt>
-                    <dd className="flex flex-wrap items-center gap-2">
-                      <span className={status !== current ? 'line-through decoration-1' : ''}>
-                        {STUDY_STATUS_LABEL[current]}
-                      </span>
-                      {status !== current ? (
-                        <>
-                          <ArrowRight aria-label="changes to" className="size-4 shrink-0" />
-                          <span className="font-medium">{STUDY_STATUS_LABEL[status]}</span>
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">(unchanged)</span>
-                      )}
-                    </dd>
-                  </div>
-                  {active ? (
-                    current !== 'ACTIVE' ? (
-                      <p>The date and reason are cleared. The student gets transcripts again.</p>
-                    ) : null
-                  ) : (
+        {readOnly ? null : (
+          <Dialog
+            open={open}
+            onOpenChange={(next) => {
+              if (save.isPending) return;
+              setOpen(next);
+              if (next) {
+                setStep('form');
+                setStatus(current);
+                setDate((student.studyStatusDate ?? '').slice(0, 10) || transcriptToday());
+                setReason(student.studyStatusReason ?? '');
+                save.reset();
+              }
+            }}
+          >
+            <DialogTrigger render={<Button variant="outline" size="sm" />}>
+              <Pencil aria-hidden />
+              Change study status
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>
+                  {step === 'form' ? 'Change study status' : 'Save this study status?'}
+                </DialogTitle>
+                <DialogDescription>
+                  {step === 'form'
+                    ? 'Withdrawn and dropped-out students get no transcript. Marks and the account are not changed.'
+                    : 'Check the change. It is recorded in the audit log.'}
+                </DialogDescription>
+              </DialogHeader>
+              {step === 'form' ? (
+                <form
+                  className="space-y-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!invalid && !unchanged) setStep('review');
+                  }}
+                >
+                  <Field label="Status" required error={server['status']}>
+                    {(p) => (
+                      <NativeSelect
+                        {...p}
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as StudyStatus)}
+                      >
+                        {STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {STUDY_STATUS_LABEL[s]}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    )}
+                  </Field>
+                  {active ? null : (
                     <>
-                      <div>
-                        <dt className="text-xs text-muted-foreground">Date</dt>
-                        <dd>{formatDate(date)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted-foreground">Reason</dt>
-                        <dd className="break-words whitespace-pre-line">{reason.trim()}</dd>
-                      </div>
-                      <p>From now on, transcript exports skip this student.</p>
+                      <Field label="Date" required error={errors.date ?? server['date']}>
+                        {(p) => (
+                          <Input
+                            {...p}
+                            type="date"
+                            value={date}
+                            onChange={(e) => setDate(e.target.value)}
+                            className="w-48"
+                          />
+                        )}
+                      </Field>
+                      <Field
+                        label="Reason"
+                        required
+                        hint={`${reason.trim().length} / ${REASON_MAX} characters. Managers, Coordinators and Trainers can read it; the student cannot.`}
+                        error={errors.reason ?? server['reason']}
+                      >
+                        {(p) => (
+                          <Textarea
+                            {...p}
+                            value={reason}
+                            maxLength={REASON_MAX + 50}
+                            rows={3}
+                            onChange={(e) => setReason(e.target.value)}
+                          />
+                        )}
+                      </Field>
                     </>
                   )}
-                </dl>
-                {save.error ? <ErrorState error={save.error} /> : null}
-                <DialogFooter>
-                  <Button
-                    variant="outline"
-                    onClick={() => setStep('form')}
-                    disabled={save.isPending}
-                  >
-                    Back
-                  </Button>
-                  <Button onClick={() => save.mutate(body)} disabled={save.isPending}>
-                    {save.isPending ? <Spinner /> : null}
-                    Save study status
-                  </Button>
-                </DialogFooter>
-              </>
-            )}
-          </DialogContent>
-        </Dialog>
+                  {unchanged ? (
+                    <p className="text-xs text-muted-foreground">Nothing changed yet.</p>
+                  ) : null}
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={invalid || unchanged}>
+                      {unchanged ? 'No changes' : 'Review'}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              ) : (
+                <>
+                  <dl className="space-y-3 rounded-lg bg-muted p-4 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Student ID</dt>
+                      <dd className="font-mono">{student.studentCode}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Status</dt>
+                      <dd className="flex flex-wrap items-center gap-2">
+                        <span className={status !== current ? 'line-through decoration-1' : ''}>
+                          {STUDY_STATUS_LABEL[current]}
+                        </span>
+                        {status !== current ? (
+                          <>
+                            <ArrowRight aria-label="changes to" className="size-4 shrink-0" />
+                            <span className="font-medium">{STUDY_STATUS_LABEL[status]}</span>
+                          </>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">(unchanged)</span>
+                        )}
+                      </dd>
+                    </div>
+                    {active ? (
+                      current !== 'ACTIVE' ? (
+                        <p>The date and reason are cleared. The student gets transcripts again.</p>
+                      ) : null
+                    ) : (
+                      <>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">Date</dt>
+                          <dd>{formatDate(date)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">Reason</dt>
+                          <dd className="break-words whitespace-pre-line">{reason.trim()}</dd>
+                        </div>
+                        <p>From now on, transcript exports skip this student.</p>
+                      </>
+                    )}
+                  </dl>
+                  {save.error ? <ErrorState error={save.error} /> : null}
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      onClick={() => setStep('form')}
+                      disabled={save.isPending}
+                    >
+                      Back
+                    </Button>
+                    <Button onClick={() => save.mutate(body)} disabled={save.isPending}>
+                      {save.isPending ? <Spinner /> : null}
+                      Save study status
+                    </Button>
+                  </DialogFooter>
+                </>
+              )}
+            </DialogContent>
+          </Dialog>
+        )}
       </CardContent>
     </Card>
   );

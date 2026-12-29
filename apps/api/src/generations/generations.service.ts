@@ -34,6 +34,7 @@ import { RateLimitedException } from '../common/rate-limited.exception.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { formatDateOnly, parseDateOnly } from '../common/dates.js';
+import { FollowupService } from '../followup/followup.service.js';
 import { GroupChatService, type ReleaseNotice } from '../group-chat/group-chat.service.js';
 import {
   groupActiveByGeneration,
@@ -155,6 +156,7 @@ export class GenerationsService {
     private readonly groupChat: GroupChatService,
     @Inject(SHEETS_READER) private readonly reader: SheetsReader,
     private readonly limiter: RateLimiter,
+    private readonly followup: FollowupService,
   ) {}
 
   private readonly metaCache = new Map<string, { value: string | null; expiresAt: number }>();
@@ -433,6 +435,10 @@ export class GenerationsService {
       return { subjects: change.subjects, outcome: notice };
     });
     await this.groupChat.enqueueAfterCommit([outcome.notificationId]);
+    // Follow-up posts after every release action, even of a released term; never on hide.
+    if (visible) {
+      await this.followup.enqueueRelease({ termId, trigger: 'TERM', actorUserId: actor.userId });
+    }
     return { termId, visible, subjects, notice: outcome.notice };
   }
 

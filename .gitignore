@@ -59,3 +59,6 @@ graphify-out/
 # QA evidence (screenshots with test data) and security audit reports: never in this public repo
 docs/qa/evidence/
 docs/security-audit-*.md
+
+# Follow-up files kept locally (FOLLOWUP_FILES_DIR in development)
+.data/

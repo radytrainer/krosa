@@ -5,6 +5,7 @@ import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { RequestMeta } from '../common/request-meta.js';
+import { FollowupService } from '../followup/followup.service.js';
 import { GroupChatService, type ReleaseNotice } from '../group-chat/group-chat.service.js';
 import { groupActiveByGeneration, lockTermNotices } from '../group-chat/notices.js';
 import { PrismaService } from '../infra/prisma.service.js';
@@ -106,6 +107,7 @@ export class SourceReleaseService {
     private readonly audit: AuditService,
     private readonly guard: AcademicGuardService,
     private readonly groupChat: GroupChatService,
+    private readonly followup: FollowupService,
   ) {}
 
   status(sourceIds: readonly string[]): Promise<SourceReleaseView[]> {
@@ -225,6 +227,21 @@ export class SourceReleaseService {
       return results;
     });
     await this.groupChat.enqueueAfterCommit(notificationIds);
+    // Follow-up posts once per term after every release action; never on hide.
+    if (visible) {
+      const firstSource = new Map<string, string>();
+      for (const r of released) {
+        if (!firstSource.has(r.termId)) firstSource.set(r.termId, r.sourceId);
+      }
+      for (const [termId, sourceId] of firstSource) {
+        await this.followup.enqueueRelease({
+          termId,
+          trigger: 'SOURCE',
+          actorUserId: actor.userId,
+          auditMetadata: { sourceId },
+        });
+      }
+    }
     return released;
   }
 }

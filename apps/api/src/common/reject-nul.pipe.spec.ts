@@ -13,6 +13,13 @@ describe('RejectNulPipe', () => {
     expect(() => pipe.transform(value, body)).toThrow(BadRequestException);
   });
 
+  it('reads a body of any depth', () => {
+    let value: unknown = 'x';
+    for (let i = 0; i < 100_000; i++) value = [value];
+    expect(pipe.transform(value, body)).toBe(value);
+    expect(() => pipe.transform([value, 'a\u0000b'], body)).toThrow(BadRequestException);
+  });
+
   it('passes other values, and skips values from decorators', () => {
     const value = { a: ['fine'], n: 1, none: null };
     expect(pipe.transform(value, body)).toBe(value);

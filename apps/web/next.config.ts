@@ -24,6 +24,9 @@ const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_BUILD_ID: buildId },
   cacheComponents: true,
   experimental: {
+    // src/proxy.ts forwards /api in development and tests; a larger body would be cut off silently.
+    // A 10 MB Follow-up file (FOLLOWUP_FILE_MAX_BYTES) plus its multipart envelope, no more.
+    proxyClientMaxBodySize: 10 * 1024 * 1024 + 64 * 1024,
     // Every page renders per request (the CSP nonce in src/proxy.ts needs it; see the root layout),
     // so dev-time instant-navigation checks can't render any page and only report it as skipped.
     // Validate only segments that opt in with `export const instant`. Pinned: the default may change.

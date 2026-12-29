@@ -1,4 +1,5 @@
 import { InMemorySheetsReader } from '@ssrs/sheets/testing';
+import { textDoc } from './support/comment-doc.js';
 import { testAdminPassword, testStudentPassword } from './support/credentials.js';
 import {
   api,
@@ -321,13 +322,43 @@ describe('Generation lifecycle (integration)', () => {
         .patch(`${V1}/generations/${generationId}/code`, { code: 'X1' })
         .expect(403);
 
+      const card = await a
+        .post(`${V1}/followup/cards`, { studentId, doc: textDoc('Invented reason') })
+        .expect(201);
+      await a
+        .post(`${V1}/followup/cards/${card.body.id}/comments`, { doc: textDoc('x') })
+        .expect(201);
+      const label = await a
+        .post(`${V1}/followup/labels`, { name: 'Invented label', color: 'red' })
+        .expect(201);
+      await a.put(`${V1}/followup/cards/${card.body.id}/labels/${label.body.id}`).expect(204);
       await a.post(`${V1}/generations/${generationId}/archive`).expect(200);
       const job = await ctx.prisma.syncJob.create({
         data: { scope: 'GENERATION', generationId, requestedById: adminId },
       });
+      const file = {
+        cardId: card.body.id as string,
+        kind: 'FILE' as const,
+        fileName: 'invented.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1,
+        uploadedBy: card.body.createdBy.id as string,
+      };
+      const kept = await ctx.prisma.followupAttachment.create({ data: file });
+      // Already gone from storage: not counted, not queued.
+      await ctx.prisma.followupAttachment.create({
+        data: { ...file, status: 'FAILED', purgedAt: new Date() },
+      });
+      const followup = { followupCards: 1, followupComments: 1, followupFiles: 1 };
       const preview = await a.get(`${V1}/generations/${generationId}/deletion-preview`).expect(200);
       expect(preview.body).toMatchObject({ code: 'GEN2026', archived: true, busy: true });
-      expect(preview.body.counts).toMatchObject({ terms: 1, students: 1, users: 1, syncJobs: 1 });
+      expect(preview.body.counts).toMatchObject({
+        terms: 1,
+        students: 1,
+        users: 1,
+        syncJobs: 1,
+        ...followup,
+      });
       const busy = await del(a, { confirmCode: 'GEN2026', password: ADMIN.password });
       expect(busy.status).toBe(409);
       expect(busy.body.error.code).toBe('GENERATION_BUSY');
@@ -338,7 +369,15 @@ describe('Generation lifecycle (integration)', () => {
       });
       const res = await del(a, { confirmCode: 'GEN2026', password: ADMIN.password });
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ deleted: true, counts: { students: 1, terms: 1 } });
+      expect(res.body).toMatchObject({
+        deleted: true,
+        counts: { students: 1, terms: 1, ...followup },
+      });
+      expect(await ctx.prisma.followupCard.count()).toBe(0);
+      expect(await ctx.prisma.followupAttachment.count()).toBe(0);
+      expect((await ctx.prisma.followupFileDeletion.findMany()).map((d) => d.attachmentId)).toEqual(
+        [kept.id],
+      );
       expect(await ctx.prisma.generation.count({ where: { id: generationId } })).toBe(0);
       expect(await ctx.prisma.student.count()).toBe(0);
       expect(await ctx.prisma.auditLog.count({ where: { action: 'generation.deleted' } })).toBe(1);
@@ -395,6 +434,25 @@ describe('Generation lifecycle (integration)', () => {
         where: { action: 'student.deleted' },
       });
       expect(audit.metadata).toMatchObject({ studentCode: 'GEN26-0001' });
+    });
+
+    it('refuses a student with a follow-up card, saying no more than that', async () => {
+      const a = await admin();
+      await a
+        .post(`${V1}/followup/cards`, { studentId, doc: textDoc('Invented reason') })
+        .expect(201);
+      const check = await a.get(`${V1}/students/${studentId}/deletion-check`).expect(200);
+      expect(check.body).toMatchObject({ allowed: false, reason: 'HAS_FOLLOWUP_CARD' });
+      const res = await a
+        .delete(`${V1}/students/${studentId}`)
+        .send({ confirmStudentId: 'GEN26-0001' });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatchObject({
+        code: 'STUDENT_PROTECTED',
+        reason: 'HAS_FOLLOWUP_CARD',
+        message: 'This student has a follow-up card.',
+      });
+      expect(await ctx.prisma.student.count({ where: { id: studentId } })).toBe(1);
     });
 
     it('refuses data in a term with no connected or a removed sheet (TERM_NO_SHEET, TERM_SHEET_REMOVED)', async () => {

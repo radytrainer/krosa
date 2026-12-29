@@ -9,6 +9,7 @@ import {
   type UserStatus,
 } from '@ssrs/database';
 import { assertTestAppDatabaseUrl, truncateAllTables } from '@ssrs/database/testing';
+import type { MeRole, StaffRoleCode } from '@ssrs/shared';
 import type { SheetsReader } from '@ssrs/sheets';
 import { InMemorySheetsReader } from '@ssrs/sheets/testing';
 import { loadRootEnv } from '@ssrs/shared/node';
@@ -16,6 +17,7 @@ import type { Redis } from 'ioredis';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
+import { readAccess } from '../../src/auth/access.js';
 import { PasswordService } from '../../src/auth/password.service.js';
 import { SessionService } from '../../src/auth/session.service.js';
 import { configureApp } from '../../src/bootstrap.js';
@@ -57,6 +59,8 @@ function testEnv(overrides: Record<string, string> = {}): ApiEnv {
     JWT_ACCESS_SECRET: testSecret('jwt'),
     SWAGGER_ENABLED: 'false',
     COOKIE_SECURE: 'false',
+    // Off unless a suite sets a folder of its own.
+    FOLLOWUP_FILES_STORAGE: '',
     // High enough that ordinary suites never hit the global limit; throttling tests lower it.
     RATE_LIMIT_PER_MINUTE: '10000',
     ...overrides,
@@ -118,7 +122,10 @@ export async function clearRateLimits(ctx: TestContext): Promise<void> {
 export interface SeedUserOptions {
   username: string;
   password: string;
+  /** The account kind (`users.role`); it gives staff no rights. */
   role?: UserRole;
+  /** The staff role that gives the rights (default MANAGER); null: an account with no role. */
+  staffRole?: StaffRoleCode | null;
   status?: UserStatus;
   mustChangePassword?: boolean;
   passwordExpiresAt?: Date | null;
@@ -137,6 +144,11 @@ export async function seedUser(ctx: TestContext, options: SeedUserOptions) {
       passwordExpiresAt: options.passwordExpiresAt ?? null,
     },
   });
+  if (role !== 'STUDENT' && options.staffRole !== null) {
+    await ctx.prisma.userRoleAssignment.create({
+      data: { userId: user.id, roleCode: options.staffRole ?? 'MANAGER' },
+    });
+  }
   if (role === 'STUDENT') {
     let generation = await ctx.prisma.generation.findFirst({ where: { code: 'GEN2026' } });
     if (!generation) {
@@ -181,7 +193,7 @@ export interface LoggedIn {
   agent: ReturnType<typeof request.agent>;
   csrf: string;
   cookies: Map<string, { value: string; attrs: string }>;
-  body: { user: { id: string; role: string; mustChangePassword: boolean } };
+  body: { user: { id: string; role: MeRole | null; mustChangePassword: boolean } };
 }
 
 /** Request helpers that send Origin + CSRF headers for an authenticated session. */
@@ -192,7 +204,7 @@ export function api(session: LoggedIn) {
     get: (url: string) => session.agent.get(url),
     post: (url: string, body?: object) => withHeaders(session.agent.post(url)).send(body ?? {}),
     patch: (url: string, body: object) => withHeaders(session.agent.patch(url)).send(body),
-    put: (url: string, body: object) => withHeaders(session.agent.put(url)).send(body),
+    put: (url: string, body?: object) => withHeaders(session.agent.put(url)).send(body ?? {}),
     delete: (url: string) => withHeaders(session.agent.delete(url)),
   };
 }
@@ -241,6 +253,31 @@ export async function insertSession(ctx: TestContext, userId: string): Promise<L
     agent,
     csrf: issued.csrfToken,
     cookies,
-    body: { user: { id: user.id, role: user.role, mustChangePassword: user.mustChangePassword } },
+    body: {
+      user: {
+        id: user.id,
+        role: (await readAccess(ctx.prisma, user.id))?.role ?? null,
+        mustChangePassword: user.mustChangePassword,
+      },
+    },
   };
+}
+
+/**
+ * A signed-in Admin, for the calls a Manager may not make: issue or reset passwords, enable or
+ * disable accounts. Creates the account on first use after a reset; no sign-in, so it uses up no
+ * login budget and writes no audit entry.
+ */
+export async function accountAdmin(ctx: TestContext): Promise<ReturnType<typeof api>> {
+  const username = 'account-admin';
+  const user =
+    (await ctx.prisma.user.findUnique({ where: { username } })) ??
+    (await seedUser(ctx, {
+      username,
+      password: '',
+      passwordHash: 'x',
+      role: 'STAFF',
+      staffRole: 'ADMIN',
+    }));
+  return api(await insertSession(ctx, user.id));
 }

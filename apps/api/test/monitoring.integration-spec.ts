@@ -23,6 +23,7 @@ import type {
 import { runSourceSync } from '@ssrs/sync';
 import request from 'supertest';
 import {
+  accountAdmin,
   api,
   clearRateLimits,
   createTestApp,
@@ -49,10 +50,25 @@ const M = `${A}/monitoring`;
 const urlFor = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
 
 const pad = (i: number) => String(i).padStart(3, '0');
-const profile = (i: number, cls: string) => [code(i), `FN${pad(i)}`, `LN${pad(i)}`, i % 2 ? 'M' : 'F', cls];
+const profile = (i: number, cls: string) => [
+  code(i),
+  `FN${pad(i)}`,
+  `LN${pad(i)}`,
+  i % 2 ? 'M' : 'F',
+  cls,
+];
 const T1_CLASS = (i: number) => (i <= 26 ? 'A' : i <= 50 ? 'B' : i <= 75 ? 'C' : 'D');
 const T1_STUDENTS = Array.from({ length: 101 }, (_, k) => k + 1);
-const HEAD = ['STUDENT ID', 'FIRST NAME', 'LAST NAME', 'GENDER', 'CLASS', 'Quiz 50%', 'Final 50%', 'COMMENTS'];
+const HEAD = [
+  'STUDENT ID',
+  'FIRST NAME',
+  'LAST NAME',
+  'GENDER',
+  'CLASS',
+  'Quiz 50%',
+  'Final 50%',
+  'COMMENTS',
+];
 
 /** Teacher comment of PNC2027-001 in Logic: markup and a line break, kept as plain text. */
 const COMMENT = '<b>Not bold</b> & <i>x</i>\nSecond line <script>alert(1)</script>';
@@ -72,7 +88,10 @@ const CLEARED = 3;
 
 function term1Workbook(opts: { clearLogicQuizOf?: number } = {}): FakeSpreadsheet {
   const sheet = programTerm1Workbook();
-  const tab = (marks: (i: number) => [number | null, number | null], comment?: (i: number) => string | null) => [
+  const tab = (
+    marks: (i: number) => [number | null, number | null],
+    comment?: (i: number) => string | null,
+  ) => [
     HEAD,
     ...T1_STUDENTS.map((i) => {
       const [q, f] = marks(i);
@@ -104,7 +123,15 @@ function term2Workbook(stage: 1 | 2): FakeSpreadsheet {
   const sheet = programTerm2Workbook();
   // Web Design: every row keeps its own name, so the tab imports (the fixture shifts names).
   sheet.tabs['Web Design'] = sheet.tabs['Web Design']!.map((row, k) =>
-    k < 3 ? row : [row[0] ?? null, row[1] ?? null, `FN${String(row[1]).slice(-3)}`, `LN${String(row[1]).slice(-3)}`, ...row.slice(4)],
+    k < 3
+      ? row
+      : [
+          row[0] ?? null,
+          row[1] ?? null,
+          `FN${String(row[1]).slice(-3)}`,
+          `LN${String(row[1]).slice(-3)}`,
+          ...row.slice(4),
+        ],
   );
   const all = sheet.tabs['ALL']!;
   const unknown = all.find((r) => r[1] === code(UNKNOWN))!;
@@ -124,7 +151,12 @@ function term2Workbook(stage: 1 | 2): FakeSpreadsheet {
 interface Tab {
   id: string;
   tabName: string;
-  columns: { columnIndex: number; role: string; proposedName: string | null; proposedWeight: string | null }[];
+  columns: {
+    columnIndex: number;
+    role: string;
+    proposedName: string | null;
+    proposedWeight: string | null;
+  }[];
 }
 
 interface AdminCourse {
@@ -182,7 +214,8 @@ describe('Subject monitoring (integration)', () => {
     }
   }
   async function sync(sourceId: string) {
-    const { jobId } = (await admin.post(`${A}/sync`, { scope: 'SOURCE', sourceId }).expect(202)).body;
+    const { jobId } = (await admin.post(`${A}/sync`, { scope: 'SOURCE', sourceId }).expect(202))
+      .body;
     await runSourceSync({ prisma: ctx.prisma, reader }, jobId, { attempt: 1, maxAttempts: 1 });
     return (await admin.get(`${A}/sync/${jobId}`).expect(200)).body;
   }
@@ -203,7 +236,8 @@ describe('Subject monitoring (integration)', () => {
     for (let page = 1; ; page++) {
       const body = await students(term, title, `${extra}&pageSize=100&page=${page}`);
       out.push(...body.data);
-      if (out.length >= body.meta.total || body.data.length === 0) return { rows: out, total: body.meta.total };
+      if (out.length >= body.meta.total || body.data.length === 0)
+        return { rows: out, total: body.meta.total };
     }
   }
   const adminCourse = (studentId: string, term: number, offeringId: string) =>
@@ -221,13 +255,20 @@ describe('Subject monitoring (integration)', () => {
     admin = api(await login(ctx, ADMIN.username, ADMIN.password));
     generationId = (
       await admin
-        .post(`${A}/generations`, { code: 'GEN2027', name: 'Generation 2027', startDate: '2026-11-02' })
+        .post(`${A}/generations`, {
+          code: 'GEN2027',
+          name: 'Generation 2027',
+          startDate: '2026-11-02',
+        })
         .expect(201)
     ).body.id;
     terms = (await admin.get(`${A}/generations/${generationId}/terms`).expect(200)).body;
     const connect = async (index: number, id: string, label: string) =>
-      (await admin.post(`${A}/terms/${terms[index]!.id}/sources`, { url: urlFor(id), label }).expect(201))
-        .body.id as string;
+      (
+        await admin
+          .post(`${A}/terms/${terms[index]!.id}/sources`, { url: urlFor(id), label })
+          .expect(201)
+      ).body.id as string;
     sources = { t1: await connect(0, T1, 'Term 1'), t2: await connect(1, T2, 'Term 2') };
 
     // Term 1: import, then erase one Logic quiz (CLEARED).
@@ -252,12 +293,16 @@ describe('Subject monitoring (integration)', () => {
       await admin.post(`${A}/terms/${terms[t]!.id}/release`, { visible: true }).expect(200);
     }
     for (const n of [1, 2] as const) {
-      const offerings = await ctx.prisma.courseOffering.findMany({ where: { termId: terms[n - 1]!.id } });
+      const offerings = await ctx.prisma.courseOffering.findMany({
+        where: { termId: terms[n - 1]!.id },
+      });
       for (const o of offerings) subject[n][o.title] = o.courseId;
     }
 
     // Data the sheet cannot produce: a mark above its maximum (NEEDS_REVIEW) and a withdrawn row.
-    const pl2 = await ctx.prisma.courseOffering.findFirstOrThrow({ where: { termId: terms[1]!.id, title: 'PL' } });
+    const pl2 = await ctx.prisma.courseOffering.findFirstOrThrow({
+      where: { termId: terms[1]!.id, title: 'PL' },
+    });
     const review1 = await ctx.prisma.enrollment.findFirstOrThrow({
       where: { offeringId: pl2.id, student: { studentCode: code(PROGRAM_WEP_STUDENTS[2]!) } },
       include: { scores: { include: { criterion: true } } },
@@ -266,7 +311,9 @@ describe('Subject monitoring (integration)', () => {
       where: { id: review1.scores[0]!.id },
       data: { mark: '150' },
     });
-    const eng2 = await ctx.prisma.courseOffering.findFirstOrThrow({ where: { termId: terms[1]!.id, title: 'ENG' } });
+    const eng2 = await ctx.prisma.courseOffering.findFirstOrThrow({
+      where: { termId: terms[1]!.id, title: 'ENG' },
+    });
     await ctx.prisma.enrollment.updateMany({
       where: { offeringId: eng2.id, student: { studentCode: code(PROGRAM_WEP_STUDENTS[3]!) } },
       data: { status: 'WITHDRAWN' },
@@ -276,7 +323,10 @@ describe('Subject monitoring (integration)', () => {
       where: { termId: terms[1]!.id, title: 'Web Design' },
       data: { status: 'ARCHIVED', archivedAt: new Date() },
     });
-    await ctx.prisma.generation.update({ where: { id: generationId }, data: { cacheVersion: { increment: 1 } } });
+    await ctx.prisma.generation.update({
+      where: { id: generationId },
+      data: { cacheVersion: { increment: 1 } },
+    });
 
     const all = await ctx.prisma.student.findMany({ select: { id: true, studentCode: true } });
     studentIdByCode = new Map(all.map((s) => [s.studentCode, s.id]));
@@ -289,7 +339,8 @@ describe('Subject monitoring (integration)', () => {
 
   describe('generations', () => {
     it('lists GEN2027 with its five terms and subject counts', async () => {
-      const body = (await admin.get(`${M}/generations`).expect(200)).body as MonitoringGenerationsView;
+      const body = (await admin.get(`${M}/generations`).expect(200))
+        .body as MonitoringGenerationsView;
       const gen = body.data.find((g) => g.id === generationId)!;
       expect(gen).toMatchObject({ code: 'GEN2027', status: 'ACTIVE' });
       expect(gen.terms.map((t) => t.number)).toEqual([1, 2, 3, 4, 5]);
@@ -305,7 +356,13 @@ describe('Subject monitoring (integration)', () => {
   describe('AC1 / AC2 / AC7: page 1', () => {
     it('AC1 Term 1 lists all 5 subjects; level counts add up to each subject’s students', async () => {
       const body = await page1(1);
-      expect(body.subjects.map((s) => s.title).toSorted()).toEqual(['BCU', 'ENG', 'Logic', 'MATH', 'PL']);
+      expect(body.subjects.map((s) => s.title).toSorted()).toEqual([
+        'BCU',
+        'ENG',
+        'Logic',
+        'MATH',
+        'PL',
+      ]);
       expect(body.term.programs.map((p) => p.code)).toEqual(['GENERAL']);
       expect(body.gradeScale.usable).toBe(true);
       for (const s of body.subjects) {
@@ -338,7 +395,9 @@ describe('Subject monitoring (integration)', () => {
         for (const s of body.subjects) {
           const sum = (
             await admin
-              .get(`${M}/subjects/summary?generationId=${generationId}&termNumber=${term}&subjectId=${s.subjectId}`)
+              .get(
+                `${M}/subjects/summary?generationId=${generationId}&termNumber=${term}&subjectId=${s.subjectId}`,
+              )
               .expect(200)
           ).body as MonitoringSubjectSummaryView;
           const label = `T${term} ${s.title}`;
@@ -346,13 +405,18 @@ describe('Subject monitoring (integration)', () => {
           expect(sum.stats.complete, label).toBe(s.complete);
           expect(sum.stats.needsReview, label).toBe(s.needsReview);
           expect(sum.stats.passRate, label).toBe(s.passRate);
-          expect(Object.fromEntries(sum.stats.levels!.map((l) => [l.level, l.count])), label).toEqual(s.levels);
+          expect(
+            Object.fromEntries(sum.stats.levels!.map((l) => [l.level, l.count])),
+            label,
+          ).toEqual(s.levels);
           const table = await admin
             .get(
               `${M}/subjects/students?generationId=${generationId}&termNumber=${term}&subjectId=${s.subjectId}&pageSize=100`,
             )
             .expect(200);
-          const enrolledRows = (table.body.data as MonitoringStudentRow[]).filter((r) => !r.flags.withdrawn);
+          const enrolledRows = (table.body.data as MonitoringStudentRow[]).filter(
+            (r) => !r.flags.withdrawn,
+          );
           if (table.body.meta.total <= 100) expect(enrolledRows.length, label).toBe(s.students);
         }
       }
@@ -381,13 +445,17 @@ describe('Subject monitoring (integration)', () => {
   describe('AC3: page 2 equals the student view (parity)', () => {
     it('every enrolled student of English Term 1 is listed with marks, total, grade and level', async () => {
       const { rows, total } = await allRows(1, 'ENG');
-      const eng = await ctx.prisma.courseOffering.findFirstOrThrow({ where: { termId: terms[0]!.id, title: 'ENG' } });
+      const eng = await ctx.prisma.courseOffering.findFirstOrThrow({
+        where: { termId: terms[0]!.id, title: 'ENG' },
+      });
       const enrolled = await ctx.prisma.enrollment.findMany({
         where: { offeringId: eng.id },
         include: { student: true },
       });
       expect(total).toBe(enrolled.length);
-      expect(rows.map((r) => r.studentCode).toSorted()).toEqual(enrolled.map((e) => e.student.studentCode).toSorted());
+      expect(rows.map((r) => r.studentCode).toSorted()).toEqual(
+        enrolled.map((e) => e.student.studentCode).toSorted(),
+      );
       expect(rows.map((r) => r.studentCode)).toEqual(rows.map((r) => r.studentCode).toSorted());
     });
 
@@ -415,30 +483,45 @@ describe('Subject monitoring (integration)', () => {
               view.admin!.enrollmentStatus !== 'ENROLLED',
             ];
             if (JSON.stringify(got) !== JSON.stringify(want)) {
-              mismatches.push(`T${term} ${s.title} ${r.studentCode}: ${JSON.stringify(got)} vs ${JSON.stringify(want)}`);
+              mismatches.push(
+                `T${term} ${s.title} ${r.studentCode}: ${JSON.stringify(got)} vs ${JSON.stringify(want)}`,
+              );
             }
             for (const c of view.criteria) {
               if (JSON.stringify(r.marks[c.criterionId] ?? null) !== JSON.stringify(c.score)) {
                 mismatches.push(`T${term} ${s.title} ${r.studentCode} criterion ${c.criterionId}`);
               }
             }
-            const level = r.status === 'COMPLETE' ? OFFICIAL_LEVEL[r.finalGrade ?? ''] ?? null : 'INCOMPLETE';
-            if (r.level !== level) mismatches.push(`T${term} ${s.title} ${r.studentCode}: level ${r.level} vs ${level}`);
+            const level =
+              r.status === 'COMPLETE' ? (OFFICIAL_LEVEL[r.finalGrade ?? ''] ?? null) : 'INCOMPLETE';
+            if (r.level !== level)
+              mismatches.push(`T${term} ${s.title} ${r.studentCode}: level ${r.level} vs ${level}`);
             compared++;
           }
         }
       }
-      console.log(`[AC3] parity: ${compared} monitoring rows compared, ${mismatches.length} mismatches`);
+      console.log(
+        `[AC3] parity: ${compared} monitoring rows compared, ${mismatches.length} mismatches`,
+      );
       expect(mismatches).toEqual([]);
       expect(compared).toBeGreaterThan(780);
     });
 
     it('matches what real students see in /student/me/results (Term-1-only, WEP, SNAC, switched)', async () => {
-      const codes = [code(76), code(PROGRAM_WEP_STUDENTS[0]!), code(PROGRAM_SNAC_STUDENTS[1]!), code(SWITCHED)];
+      const codes = [
+        code(76),
+        code(PROGRAM_WEP_STUDENTS[0]!),
+        code(PROGRAM_SNAC_STUDENTS[1]!),
+        code(SWITCHED),
+      ];
       for (const c of codes) {
         await clearRateLimits(ctx);
         const id = studentIdByCode.get(c)!;
-        const issued = await admin.post(`${A}/students/${id}/reset-password`).expect(200);
+        const issued = await (
+          await accountAdmin(ctx)
+        )
+          .post(`${A}/students/${id}/reset-password`)
+          .expect(200);
         const session = api(await login(ctx, c, issued.body.temporaryPassword));
         await session
           .post(`${V1}/auth/change-password`, {
@@ -446,19 +529,23 @@ describe('Subject monitoring (integration)', () => {
             newPassword: STUDENT_PASSWORD,
           })
           .expect(204);
-        const mine = (await session.get(`${V1}/student/me/results`).expect(200)).body as AdminResults;
+        const mine = (await session.get(`${V1}/student/me/results`).expect(200))
+          .body as AdminResults;
         let seen = 0;
         for (const t of mine.terms) {
           for (const course of t.courses) {
             const title = course.title;
-            const rows = await students(t.number as 1 | 2, title, `&search=${encodeURIComponent(c)}&includeArchived=true`);
+            const rows = await students(
+              t.number as 1 | 2,
+              title,
+              `&search=${encodeURIComponent(c)}&includeArchived=true`,
+            );
             const row = rows.data.find((r) => r.studentCode === c)!;
             expect(row, `${c} T${t.number} ${title}`).toBeDefined();
-            expect([row.status, row.finalScore, row.finalGrade], `${c} T${t.number} ${title}`).toEqual([
-              course.status,
-              course.finalScore,
-              course.finalGrade,
-            ]);
+            expect(
+              [row.status, row.finalScore, row.finalGrade],
+              `${c} T${t.number} ${title}`,
+            ).toEqual([course.status, course.finalScore, course.finalGrade]);
             seen++;
           }
         }
@@ -468,7 +555,10 @@ describe('Subject monitoring (integration)', () => {
           const titles = mine.terms.find((t) => t.number === 2)!.courses.map((x) => x.title);
           expect(titles).not.toContain('Algorithm');
           const alg = await students(2, 'Algorithm', `&search=${c}`);
-          expect(alg.data[0]!.flags).toMatchObject({ withdrawn: true, withdrawnByProgramSwitch: true });
+          expect(alg.data[0]!.flags).toMatchObject({
+            withdrawn: true,
+            withdrawnByProgramSwitch: true,
+          });
         }
       }
     });
@@ -480,7 +570,12 @@ describe('Subject monitoring (integration)', () => {
       expect(s.filters.programFilter).toBe(true);
       expect(s.filters.programs.map((p) => p.code)).toEqual(['SNAC', 'WEP']);
       expect(s.subject.audience.kind).toBe('SHARED');
-      expect(s.filters.classes.map((c) => `${c.programCode} ${c.name}`)).toEqual(['SNAC D', 'WEP A', 'WEP B', 'WEP C']);
+      expect(s.filters.classes.map((c) => `${c.programCode} ${c.name}`)).toEqual([
+        'SNAC D',
+        'WEP A',
+        'WEP B',
+        'WEP C',
+      ]);
       const { rows } = await allRows(2, 'ENG');
       const programs = new Set(rows.map((r) => r.program?.code));
       expect(programs).toEqual(new Set(['WEP', 'SNAC']));
@@ -513,14 +608,18 @@ describe('Subject monitoring (integration)', () => {
       expect(s.subject.audience).toMatchObject({ kind: 'PROGRAM' });
       expect(s.filters.programs.map((p) => p.code)).toEqual(['WEP']);
       for (const path of ['summary', 'students']) {
-        const res = await admin.get(`${M}/subjects/${path}?${q(2, 'Algorithm', '&program=SNAC')}`).expect(422);
+        const res = await admin
+          .get(`${M}/subjects/${path}?${q(2, 'Algorithm', '&program=SNAC')}`)
+          .expect(422);
         expect(res.body.error?.code ?? res.body.code).toBe('PROGRAM_NOT_OFFERED');
       }
       const ccna = await summary(2, 'CCNA1');
       expect(ccna.filters.programs.map((p) => p.code)).toEqual(['SNAC']);
       await admin.get(`${M}/subjects/students?${q(2, 'CCNA1', '&program=WEP')}`).expect(422);
       // A class of another program.
-      const res = await admin.get(`${M}/subjects/summary?${q(2, 'ENG', '&program=WEP&className=D')}`).expect(422);
+      const res = await admin
+        .get(`${M}/subjects/summary?${q(2, 'ENG', '&program=WEP&className=D')}`)
+        .expect(422);
       expect(JSON.stringify(res.body)).toContain('CLASS_NOT_IN_PROGRAM');
       // Term 1 has one program: no Program filter.
       expect((await summary(1, 'ENG')).filters.programFilter).toBe(false);
@@ -530,7 +629,12 @@ describe('Subject monitoring (integration)', () => {
   describe('AC6 and the counting rules', () => {
     it('AC6 one blank component → INCOMPLETE, no total/grade, not a Fail, not in the average', async () => {
       const row = (await students(1, 'Logic', `&search=${code(BLANK)}`)).data[0]!;
-      expect(row).toMatchObject({ status: 'INCOMPLETE', finalScore: null, finalGrade: null, level: 'INCOMPLETE' });
+      expect(row).toMatchObject({
+        status: 'INCOMPLETE',
+        finalScore: null,
+        finalGrade: null,
+        level: 'INCOMPLETE',
+      });
       expect(Object.values(row.marks).filter((m) => m === null)).toHaveLength(1);
       const s = await summary(1, 'Logic');
       const { rows } = await allRows(1, 'Logic');
@@ -561,7 +665,11 @@ describe('Subject monitoring (integration)', () => {
       };
       for (const [i, [total, grade, level]] of Object.entries(want)) {
         const row = (await students(1, 'Logic', `&search=${code(Number(i))}`)).data[0]!;
-        expect([row.finalScore, row.finalGrade, row.level], code(Number(i))).toEqual([total, grade, level]);
+        expect([row.finalScore, row.finalGrade, row.level], code(Number(i))).toEqual([
+          total,
+          grade,
+          level,
+        ]);
       }
     });
 
@@ -597,8 +705,13 @@ describe('Subject monitoring (integration)', () => {
       expect(levelTotal).toBe(s.stats.students);
       for (const level of LEVELS) {
         const filtered = await students(2, 'ENG', `&level=${level}&pageSize=100`);
-        expect(filtered.data.some((r) => r.flags.withdrawn), level).toBe(false);
-        expect(filtered.meta.total, level).toBe(s.stats.levels!.find((l) => l.level === level)!.count);
+        expect(
+          filtered.data.some((r) => r.flags.withdrawn),
+          level,
+        ).toBe(false);
+        expect(filtered.meta.total, level).toBe(
+          s.stats.levels!.find((l) => l.level === level)!.count,
+        );
       }
     });
 
@@ -655,8 +768,11 @@ describe('Subject monitoring (integration)', () => {
         await ctx.prisma.gradeBand.update({ where: { id: b.id }, data: { level: 'FAIR' } });
         expect((await row7()).level).toBe('FAIR');
         const after = await summary(1, 'Logic');
-        const count = (s: MonitoringSubjectSummaryView, l: MonitoringLevel) => s.stats.levels!.find((x) => x.level === l)!.count;
-        const bCount = (await allRows(1, 'Logic', '&level=FAIR')).rows.filter((r) => r.finalGrade === 'B').length;
+        const count = (s: MonitoringSubjectSummaryView, l: MonitoringLevel) =>
+          s.stats.levels!.find((x) => x.level === l)!.count;
+        const bCount = (await allRows(1, 'Logic', '&level=FAIR')).rows.filter(
+          (r) => r.finalGrade === 'B',
+        ).length;
         expect(bCount).toBeGreaterThan(0);
         expect(count(after, 'FAIR')).toBe(count(before, 'FAIR') + bCount);
         expect(count(after, 'GOOD')).toBe(count(before, 'GOOD') - bCount);
@@ -675,7 +791,10 @@ describe('Subject monitoring (integration)', () => {
         const p1 = await page1(1);
         expect(p1.gradeScale).toEqual({ usable: false, levels: [] });
         for (const s of p1.subjects) {
-          expect([s.levels.VERY_GOOD, s.levels.GOOD, s.levels.FAIR, s.levels.FAIL], s.title).toEqual([0, 0, 0, 0]);
+          expect(
+            [s.levels.VERY_GOOD, s.levels.GOOD, s.levels.FAIR, s.levels.FAIL],
+            s.title,
+          ).toEqual([0, 0, 0, 0]);
           expect(s.passRate, s.title).toBeNull();
           expect(s.levels.INCOMPLETE + s.complete, s.title).toBe(s.students);
         }
@@ -702,7 +821,11 @@ describe('Subject monitoring (integration)', () => {
       await clearRateLimits(ctx);
       const c = code(PROGRAM_WEP_STUDENTS[5]!);
       const id = studentIdByCode.get(c)!;
-      const issued = await admin.post(`${A}/students/${id}/reset-password`).expect(200);
+      const issued = await (
+        await accountAdmin(ctx)
+      )
+        .post(`${A}/students/${id}/reset-password`)
+        .expect(200);
       const session = await login(ctx, c, issued.body.temporaryPassword);
       const urls = [
         `${M}/generations`,
@@ -735,7 +858,14 @@ describe('Subject monitoring (integration)', () => {
       expect(first.meta).toEqual({ page: 1, pageSize: 25, total: 101 });
       expect(first.data).toHaveLength(25);
       expect((await students(1, 'Logic', '&pageSize=100')).data).toHaveLength(100);
-      for (const bad of ['pageSize=101', 'pageSize=0', 'pageSize=abc', 'page=0', 'page=-1', 'pageSize=1e3']) {
+      for (const bad of [
+        'pageSize=101',
+        'pageSize=0',
+        'pageSize=abc',
+        'page=0',
+        'page=-1',
+        'pageSize=1e3',
+      ]) {
         await admin.get(`${M}/subjects/students?${q(1, 'Logic')}&${bad}`).expect(400);
       }
     });
@@ -754,14 +884,28 @@ describe('Subject monitoring (integration)', () => {
     });
 
     it('sorts by total (nulls last both ways), name, level, grade and criterion:<id>', async () => {
-      const check = async (sort: string, order: 'asc' | 'desc', key: (r: MonitoringStudentRow) => number | string | null) => {
-        const { rows } = await allRows(1, 'Logic', `&sort=${encodeURIComponent(sort)}&order=${order}`);
+      const check = async (
+        sort: string,
+        order: 'asc' | 'desc',
+        key: (r: MonitoringStudentRow) => number | string | null,
+      ) => {
+        const { rows } = await allRows(
+          1,
+          'Logic',
+          `&sort=${encodeURIComponent(sort)}&order=${order}`,
+        );
         const vals = rows.map(key);
         const firstNull = vals.indexOf(null);
-        if (firstNull >= 0) expect(vals.slice(firstNull).every((v) => v === null), `${sort} ${order} nulls last`).toBe(true);
+        if (firstNull >= 0)
+          expect(
+            vals.slice(firstNull).every((v) => v === null),
+            `${sort} ${order} nulls last`,
+          ).toBe(true);
         const nonNull = vals.filter((v) => v !== null) as (number | string)[];
         const sorted = nonNull.toSorted((a, b) =>
-          typeof a === 'number' ? (a as number) - (b as number) : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }),
+          typeof a === 'number'
+            ? (a as number) - (b as number)
+            : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }),
         );
         expect(nonNull, `${sort} ${order}`).toEqual(order === 'asc' ? sorted : sorted.toReversed());
         return rows;
@@ -782,10 +926,14 @@ describe('Subject monitoring (integration)', () => {
       }
       // A criterion of another subject, or a bad key.
       const eng = (await summary(1, 'ENG')).criteria[0]!;
-      const other = await admin.get(`${M}/subjects/students?${q(1, 'Logic')}&sort=criterion:${eng.criterionId}`);
+      const other = await admin.get(
+        `${M}/subjects/students?${q(1, 'Logic')}&sort=criterion:${eng.criterionId}`,
+      );
       expect(other.status).toBe(422);
       for (const bad of ['criterion:abc', 'fullName', 'total;drop', 'criterion:']) {
-        await admin.get(`${M}/subjects/students?${q(1, 'Logic')}&sort=${encodeURIComponent(bad)}`).expect(400);
+        await admin
+          .get(`${M}/subjects/students?${q(1, 'Logic')}&sort=${encodeURIComponent(bad)}`)
+          .expect(400);
       }
       await admin.get(`${M}/subjects/students?${q(1, 'Logic')}&order=up`).expect(400);
       await admin.get(`${M}/terms/${generationId}/1/subjects?sort=pass`).expect(400);
@@ -793,21 +941,37 @@ describe('Subject monitoring (integration)', () => {
 
     it('search (ID or name, case-insensitive) + level + sort + paging combine', async () => {
       expect((await students(1, 'Logic', '&search=pnc2027-00')).meta.total).toBe(9);
-      expect((await students(1, 'Logic', '&search=fn011')).data.map((r) => r.studentCode)).toEqual([code(11)]);
-      expect((await students(1, 'Logic', '&search=%20%20LN012%20')).data.map((r) => r.studentCode)).toEqual([code(12)]);
+      expect((await students(1, 'Logic', '&search=fn011')).data.map((r) => r.studentCode)).toEqual([
+        code(11),
+      ]);
+      expect(
+        (await students(1, 'Logic', '&search=%20%20LN012%20')).data.map((r) => r.studentCode),
+      ).toEqual([code(12)]);
       expect((await students(1, 'Logic', '&search=nobody-here')).meta.total).toBe(0);
       expect((await students(1, 'Logic', '&search=%25')).meta.total).toBe(0);
       expect((await students(1, 'Logic', '&search=_')).meta.total).toBe(0);
-      await admin.get(`${M}/subjects/students?${q(1, 'Logic')}&search=${'x'.repeat(101)}`).expect(400);
+      await admin
+        .get(`${M}/subjects/students?${q(1, 'Logic')}&search=${'x'.repeat(101)}`)
+        .expect(400);
       await admin.get(`${M}/subjects/students?${q(1, 'Logic')}&level=EXCELLENT`).expect(400);
 
       const fails = await allRows(1, 'Logic', '&level=FAIL');
-      const combined = await students(1, 'Logic', '&level=FAIL&search=PNC2027-0&sort=total&order=desc&pageSize=2&page=1');
+      const combined = await students(
+        1,
+        'Logic',
+        '&level=FAIL&search=PNC2027-0&sort=total&order=desc&pageSize=2&page=1',
+      );
       const expected = fails.rows
         .filter((r) => r.studentCode.includes('PNC2027-0'))
-        .toSorted((a, b) => Number(b.finalScore) - Number(a.finalScore) || a.studentCode.localeCompare(b.studentCode));
+        .toSorted(
+          (a, b) =>
+            Number(b.finalScore) - Number(a.finalScore) ||
+            a.studentCode.localeCompare(b.studentCode),
+        );
       expect(combined.meta.total).toBe(expected.length);
-      expect(combined.data.map((r) => r.studentCode)).toEqual(expected.slice(0, 2).map((r) => r.studentCode));
+      expect(combined.data.map((r) => r.studentCode)).toEqual(
+        expected.slice(0, 2).map((r) => r.studentCode),
+      );
       for (const r of combined.data) expect(r.level).toBe('FAIL');
     });
 
@@ -821,17 +985,37 @@ describe('Subject monitoring (integration)', () => {
     it('termNumber 0 / 6 / x → 400; bad UUID → 400; unknown term → 404', async () => {
       for (const t of ['0', '6', 'x', '1.5', '-1', '01a']) {
         await admin.get(`${M}/terms/${generationId}/${t}/subjects`).expect(400);
-        await admin.get(`${M}/subjects/summary?generationId=${generationId}&termNumber=${t}&subjectId=${subject[1]['ENG']}`).expect(400);
-        await admin.get(`${M}/subjects/students?generationId=${generationId}&termNumber=${t}&subjectId=${subject[1]['ENG']}`).expect(400);
+        await admin
+          .get(
+            `${M}/subjects/summary?generationId=${generationId}&termNumber=${t}&subjectId=${subject[1]['ENG']}`,
+          )
+          .expect(400);
+        await admin
+          .get(
+            `${M}/subjects/students?generationId=${generationId}&termNumber=${t}&subjectId=${subject[1]['ENG']}`,
+          )
+          .expect(400);
       }
       await admin.get(`${M}/terms/not-a-uuid/1/subjects`).expect(400);
-      await admin.get(`${M}/subjects/summary?generationId=nope&termNumber=1&subjectId=${subject[1]['ENG']}`).expect(400);
-      await admin.get(`${M}/subjects/summary?generationId=${generationId}&termNumber=1&subjectId=nope`).expect(400);
-      await admin.get(`${M}/subjects/summary?termNumber=1&subjectId=${subject[1]['ENG']}`).expect(400);
-      await admin.get(`${M}/subjects/summary?generationId=${generationId}&subjectId=${subject[1]['ENG']}`).expect(400);
+      await admin
+        .get(`${M}/subjects/summary?generationId=nope&termNumber=1&subjectId=${subject[1]['ENG']}`)
+        .expect(400);
+      await admin
+        .get(`${M}/subjects/summary?generationId=${generationId}&termNumber=1&subjectId=nope`)
+        .expect(400);
+      await admin
+        .get(`${M}/subjects/summary?termNumber=1&subjectId=${subject[1]['ENG']}`)
+        .expect(400);
+      await admin
+        .get(`${M}/subjects/summary?generationId=${generationId}&subjectId=${subject[1]['ENG']}`)
+        .expect(400);
       const zero = '00000000-0000-7000-8000-000000000000';
       await admin.get(`${M}/terms/${zero}/1/subjects`).expect(404);
-      await admin.get(`${M}/subjects/summary?generationId=${zero}&termNumber=1&subjectId=${subject[1]['ENG']}`).expect(404);
+      await admin
+        .get(
+          `${M}/subjects/summary?generationId=${zero}&termNumber=1&subjectId=${subject[1]['ENG']}`,
+        )
+        .expect(404);
       // A term without a sheet: empty list, not an error.
       const t3 = await page1(3 as 1);
       expect(t3.subjects).toEqual([]);
@@ -856,11 +1040,19 @@ describe('Subject monitoring (integration)', () => {
       }
       await admin.get(`${M}/subjects/summary?${q(1, 'ENG', '&program=WEP')}`).expect(422);
       await admin.get(`${M}/subjects/summary?${q(1, 'ENG', '&unknown=1')}`).expect(400);
-      await admin.get(`${M}/subjects/summary?${q(1, 'ENG', `&program=${'X'.repeat(17)}`)}`).expect(400);
+      await admin
+        .get(`${M}/subjects/summary?${q(1, 'ENG', `&program=${'X'.repeat(17)}`)}`)
+        .expect(400);
     });
 
     it('parameter pollution never gives a 500', async () => {
-      for (const extra of ['&termNumber=2', '&subjectId[]=x', '&program=WEP&program=SNAC', '&page=1&page=2', '&level[]=FAIL']) {
+      for (const extra of [
+        '&termNumber=2',
+        '&subjectId[]=x',
+        '&program=WEP&program=SNAC',
+        '&page=1&page=2',
+        '&level[]=FAIL',
+      ]) {
         const res = await admin.get(`${M}/subjects/students?${q(2, 'ENG')}${extra}`);
         expect(res.status, extra).toBeGreaterThanOrEqual(200);
         expect(res.status, extra).toBeLessThan(500);

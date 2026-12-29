@@ -9,7 +9,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { StudentSyncPreview } from '@ssrs/shared';
-import type { SheetsReader } from '@ssrs/sheets';
+import { SheetsAccessError, type SheetsReader } from '@ssrs/sheets';
 import { failJob, previewStudentSync, replacedSource, type StudentSyncRefusal } from '@ssrs/sync';
 import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -50,6 +50,19 @@ function refusalError(refusal: StudentSyncRefusal): HttpException {
     return new UnprocessableEntityException(body);
   }
   return new ConflictException(body);
+}
+
+/**
+ * A sheet that cannot be read, for a caller without `sheets.read`: the same code, but not whom to
+ * share the sheet with. A temporary Google failure keeps its fixed "try again" text.
+ */
+function readError(err: unknown, actor: AuthUser): unknown {
+  if (!(err instanceof SheetsAccessError) || err.retryable) return err;
+  if (actor.permissions.has('sheets.read')) return err;
+  return new SheetsAccessError(
+    err.code,
+    "This term's sheet cannot be read. Ask a Manager or Coordinator to check it.",
+  );
 }
 
 const SYNC_IN_PROGRESS = {
@@ -152,7 +165,7 @@ export class StudentSyncService {
         requestedById: actor.userId,
       });
     } catch (err) {
-      throw toHttpError(err);
+      throw toHttpError(readError(err, actor));
     }
     if (!result.ok) throw refusalError(result.refusal);
     return result.preview;

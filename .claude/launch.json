@@ -10,6 +10,12 @@
       "port": 3000
     },
     {
+      "name": "integration-playground",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/integration-playground/server.mjs"],
+      "port": 4100
+    },
+    {
       "name": "krosa-web",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@ssrs/web", "dev"],

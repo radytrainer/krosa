@@ -57,7 +57,7 @@ describe('Authentication & authorization (integration)', () => {
 
       expect(res.body.user).toMatchObject({
         username: 'admin',
-        role: 'ADMIN',
+        role: { code: 'MANAGER', name: 'Manager' },
         mustChangePassword: false,
       });
       expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|argon2|Admin-Initial/);
@@ -79,7 +79,7 @@ describe('Authentication & authorization (integration)', () => {
 
     it('accepts student IDs case-insensitively with surrounding whitespace', async () => {
       const { body } = await login(ctx, '  gen26-0001 ', STUDENT.password);
-      expect(body.user.role).toBe('STUDENT');
+      expect(body.user.role).toEqual({ code: 'STUDENT', name: 'Student' });
     });
 
     it('gives identical responses for a wrong password and an unknown account', async () => {
@@ -227,7 +227,11 @@ describe('Authentication & authorization (integration)', () => {
       await http().get('/api/v1/auth/me').expect(401);
       const s = await login(ctx, STUDENT.username, STUDENT.password);
       const me = await s.agent.get('/api/v1/auth/me').expect(200);
-      expect(me.body).toMatchObject({ role: 'STUDENT', student: { studentCode: 'GEN26-0001' } });
+      expect(me.body).toMatchObject({
+        role: { code: 'STUDENT', name: 'Student' },
+        permissions: ['results.own.read'],
+        student: { studentCode: 'GEN26-0001' },
+      });
 
       await http().get('/api/v1/auth/me').set('Cookie', 'ssrs_at=not-a-jwt').expect(401);
     });

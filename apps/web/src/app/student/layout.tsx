@@ -11,7 +11,7 @@ const NAV: NavItem[] = [
 
 export default function StudentLayout({ children }: LayoutProps<'/student'>) {
   return (
-    <AppShell role="STUDENT" subtitle="Student portal" nav={NAV}>
+    <AppShell portal="student" subtitle="Student portal" nav={NAV}>
       {children}
     </AppShell>
   );

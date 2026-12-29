@@ -6,6 +6,7 @@ import { Suspense } from 'react';
 import { GenerationTranscriptExport } from '@/components/admin/generation-transcript-export';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { Field, NativeSelect } from '@/components/app/form';
+import { Can, useCan } from '@/components/app/can';
 import { PageHeader } from '@/components/app/page-header';
 import { PageSkeleton, TableSkeleton, useLoading } from '@/components/app/loading';
 import { EmptyState, ErrorState } from '@/components/app/states';
@@ -37,6 +38,7 @@ function defaultTerm(gen: MonitoringGenerationOption | undefined): number | null
 }
 
 function Monitoring() {
+  const canManage = useCan('generations.manage');
   const { values, set } = useUrlState(['generation', 'term', 'includeArchived', 'sort'] as const);
   const gens = useMonitoringGenerations();
   const list = gens.data?.data ?? [];
@@ -69,7 +71,7 @@ function Monitoring() {
   const header = (
     <PageHeader
       title="Subject monitoring"
-      description="Read-only results per subject: levels, pass rate and students needing attention. Admins see every term, released or not."
+      description="Read-only results per subject: levels, pass rate and students needing attention. Every term is shown, released or not."
     />
   );
 
@@ -96,7 +98,11 @@ function Monitoring() {
         <EmptyState
           icon={<CalendarRange className="size-8" />}
           title="No generations yet"
-          description="Create a generation and sync its term workbook to monitor subjects."
+          description={
+            canManage
+              ? 'Create a generation and sync its term workbook to monitor subjects.'
+              : 'Subjects appear here once a generation is created and synced.'
+          }
         />
       </>
     );
@@ -138,7 +144,11 @@ function Monitoring() {
             />
             Include archived subjects
           </label>
-          {generation ? <GenerationTranscriptExport generation={generation} /> : null}
+          {generation ? (
+            <Can permission="transcripts.read">
+              <GenerationTranscriptExport generation={generation} />
+            </Can>
+          ) : null}
         </div>
       </div>
 

@@ -299,6 +299,21 @@ function lastSyncOf(term: TermRow): LastSyncInfo | null {
   };
 }
 
+/** What a caller without `sheets.read` sees (decisions.md RO12): time, status and counts only. */
+export function withoutSheet(lastSync: LastSyncInfo | null): LastSyncInfo | null {
+  if (!lastSync) return null;
+  return {
+    sourceId: null,
+    label: null,
+    spreadsheetTitle: null,
+    lastSyncedAt: lastSync.lastSyncedAt,
+    jobId: null,
+    jobStatus: lastSync.jobStatus,
+    errorCount: lastSync.errorCount,
+    warningCount: lastSync.warningCount,
+  };
+}
+
 @Injectable()
 export class SubjectStudentsService {
   private readonly logger = new Logger(SubjectStudentsService.name);

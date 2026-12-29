@@ -1,27 +1,16 @@
 'use client';
 
-import { KeyRound, Search, Users } from 'lucide-react';
+import { Search, Users } from 'lucide-react';
 import Link from 'next/link';
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { Suspense, useEffect, useState } from 'react';
 import { useUrlState } from '@/components/admin/use-url-state';
-import { Spinner, TableSkeleton, TaskStatus, useLoading } from '@/components/app/loading';
-import { Field, NativeSelect, onSubmit } from '@/components/app/form';
+import { Can } from '@/components/app/can';
+import { TableSkeleton, useLoading } from '@/components/app/loading';
+import { NativeSelect } from '@/components/app/form';
 import { PageHeader } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
 import { AccountStatusPill, generationStatusLabel } from '@/components/app/status';
-import { EmptyState, ErrorState, PageLoading, errorMessage } from '@/components/app/states';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { EmptyState, ErrorState, PageLoading } from '@/components/app/states';
 import { Input } from '@/components/ui/input';
 import {
   Table,
@@ -31,182 +20,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { apiDownload, errorCode, saveBlob } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
-import { json, qs, useApi } from '@/lib/query';
-import { useQueryClient } from '@tanstack/react-query';
+import { qs, useApi } from '@/lib/query';
 import type { Generation, Paginated, Program, Student, Term } from '@/lib/types';
-
-const ISSUE_ERRORS: Record<string, string> = {
-  TOO_MANY_STUDENTS: 'At most 500 students per file. Narrow the selection (for example by class).',
-  SELECTION_REQUIRED: 'Choose students, or a generation.',
-};
-
-function IssueCredentialsDialog({
-  selected,
-  generations,
-  defaults,
-  onIssued,
-}: {
-  selected: Student[];
-  generations: Generation[];
-  defaults: { generationId: string; className: string };
-  onIssued(): void;
-}) {
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'selected' | 'filter'>('filter');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** False when sending the same request again cannot help (nothing matched). */
-  const [retryable, setRetryable] = useState(true);
-  const [onlyPending, setOnlyPending] = useState(true);
-  const form = useRef<HTMLFormElement>(null);
-
-  const submit = onSubmit(async (d) => {
-    setBusy(true);
-    setError(null);
-    const body =
-      mode === 'selected'
-        ? { studentIds: selected.map((s) => s.id), onlyPending }
-        : {
-            generationId: String(d.get('generationId')),
-            ...(String(d.get('className') ?? '').trim()
-              ? { className: String(d.get('className')).trim() }
-              : {}),
-            onlyPending,
-          };
-    try {
-      const { blob, filename, headers } = await apiDownload(
-        '/admin/students/issue-credentials',
-        json(body),
-      );
-      const count = Number(headers.get('X-Issued-Count') ?? 0);
-      if (count === 0) {
-        setRetryable(false);
-        setError('No matching students needed credentials. Nothing was issued.');
-        return;
-      }
-      saveBlob(blob, filename);
-      toast.success(
-        `Issued ${count} temporary passwords. Distribute the file securely, then delete it.`,
-      );
-      await queryClient.invalidateQueries({ queryKey: ['/admin'] });
-      onIssued();
-      setOpen(false);
-    } catch (err) {
-      const code = errorCode(err);
-      setRetryable(true);
-      setError((code && ISSUE_ERRORS[code]) ?? errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  });
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (o) {
-          setMode(selected.length ? 'selected' : 'filter');
-          setOnlyPending(true);
-          setError(null);
-        }
-      }}
-    >
-      <DialogTrigger render={<Button />}>
-        <KeyRound aria-hidden />
-        Issue credentials
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
-        <form ref={form} onSubmit={submit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>Issue temporary passwords</DialogTitle>
-            <DialogDescription>
-              Downloads a CSV with one temporary password per student. Passwords are shown only in
-              this file, expire in 14 days, and must be changed at first sign-in.
-            </DialogDescription>
-          </DialogHeader>
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Students</legend>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name="mode"
-                checked={mode === 'selected'}
-                disabled={!selected.length}
-                onChange={() => setMode('selected')}
-              />
-              Selected on this page ({selected.length})
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name="mode"
-                checked={mode === 'filter'}
-                onChange={() => setMode('filter')}
-              />
-              By generation and class
-            </label>
-          </fieldset>
-          {mode === 'filter' ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Generation" required>
-                {(p) => (
-                  <NativeSelect
-                    {...p}
-                    name="generationId"
-                    defaultValue={defaults.generationId || generations[0]?.id}
-                  >
-                    {generations.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.code}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                )}
-              </Field>
-              <Field label="Class" hint="Optional. Exact class name.">
-                {(p) => (
-                  <Input {...p} name="className" defaultValue={defaults.className} maxLength={60} />
-                )}
-              </Field>
-            </div>
-          ) : null}
-          <label className="flex items-start gap-2 text-sm">
-            <Checkbox
-              checked={onlyPending}
-              onCheckedChange={(v) => setOnlyPending(v === true)}
-              className="mt-0.5"
-            />
-            <span>
-              Only accounts still awaiting credentials
-              <span className="block text-xs text-muted-foreground">
-                Unticked, active students also get a new password and are signed out everywhere.
-              </span>
-            </span>
-          </label>
-          {/* No client time limit: giving up after the server issued the passwords would lose
-              the only copy of the file. */}
-          <TaskStatus
-            running={busy}
-            label="Generating passwords…"
-            error={error}
-            errorTitle="No file was issued"
-            onRetry={retryable ? () => form.current?.requestSubmit() : undefined}
-          />
-          <DialogFooter>
-            <Button type="submit" disabled={busy} aria-busy={busy || undefined}>
-              {busy ? <Spinner /> : null}
-              {busy ? 'Generating passwords…' : 'Issue and download CSV'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function StudentsList() {
   const { values, page, set } = useUrlState([
@@ -219,7 +35,6 @@ function StudentsList() {
   ] as const);
   const [q, setQ] = useState(values.q);
   const [className, setClassName] = useState(values.className);
-  const [selected, setSelected] = useState<Map<string, Student>>(new Map());
   const generations = useApi<Paginated<Generation>>('/admin/generations?pageSize=100');
   const terms = useApi<Term[]>(
     values.generationId ? `/admin/generations/${values.generationId}/terms` : null,
@@ -247,27 +62,21 @@ function StudentsList() {
 
   const rows = list.data?.data ?? [];
   const listLoading = useLoading(!list.data);
-  const allOnPage = rows.length > 0 && rows.every((s) => selected.has(s.id));
-  const toggle = (s: Student, on: boolean) =>
-    setSelected((m) => {
-      const next = new Map(m);
-      if (on) next.set(s.id, s);
-      else next.delete(s.id);
-      return next;
-    });
-
   return (
     <>
       <PageHeader
         title="Students"
-        description="Students are created by sync. Activate accounts by issuing temporary passwords."
-        actions={
-          <IssueCredentialsDialog
-            selected={[...selected.values()]}
-            generations={generations.data?.data ?? []}
-            defaults={{ generationId: values.generationId, className: values.className }}
-            onIssued={() => setSelected(new Map())}
-          />
+        description={
+          <Can
+            permission="users.credentials.issue"
+            fallback="Students are created by sync. To activate an account or reset a password, ask the Admin."
+          >
+            Students are created by sync. Activate accounts on{' '}
+            <Link href="/admin/student-accounts" className="underline">
+              Student accounts
+            </Link>
+            .
+          </Can>
         }
       />
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,16rem)_10rem_8rem_8rem_8rem_10rem]">
@@ -344,7 +153,7 @@ function StudentsList() {
       {list.error ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : listLoading || !list.data ? (
-        <TableSkeleton rows={8} columns={5} label="Loading students" />
+        <TableSkeleton rows={8} columns={4} label="Loading students" />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<Users className="size-8" />}
@@ -357,25 +166,10 @@ function StudentsList() {
         />
       ) : (
         <>
-          {selected.size ? (
-            <p className="mb-2 text-sm text-muted-foreground" aria-live="polite">
-              {selected.size} selected ·{' '}
-              <button type="button" className="underline" onClick={() => setSelected(new Map())}>
-                Clear selection
-              </button>
-            </p>
-          ) : null}
           <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10">
-                    <Checkbox
-                      checked={allOnPage}
-                      onCheckedChange={(on) => rows.forEach((s) => toggle(s, on === true))}
-                      aria-label="Select all students on this page"
-                    />
-                  </TableHead>
                   <TableHead>Student</TableHead>
                   <TableHead className="hidden sm:table-cell">Generation · program class</TableHead>
                   <TableHead>Account</TableHead>
@@ -384,14 +178,7 @@ function StudentsList() {
               </TableHeader>
               <TableBody>
                 {rows.map((s) => (
-                  <TableRow key={s.id} data-state={selected.has(s.id) ? 'selected' : undefined}>
-                    <TableCell>
-                      <Checkbox
-                        checked={selected.has(s.id)}
-                        onCheckedChange={(on) => toggle(s, on === true)}
-                        aria-label={`Select ${s.fullName}`}
-                      />
-                    </TableCell>
+                  <TableRow key={s.id}>
                     <TableCell className="whitespace-normal">
                       <Link
                         href={`/admin/students/${s.id}`}

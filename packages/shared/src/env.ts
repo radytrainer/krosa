@@ -34,6 +34,11 @@ export const envFields = {
       .enum(['true', 'false', '1', '0'])
       .default(fallback ? 'true' : 'false')
       .transform((v) => v === 'true' || v === '1'),
+  /** An opt-in switch: unset or blank is off, a value other than true/false/1/0 is an error. */
+  optInFlag: z.preprocess(
+    (v) => (v === undefined || (typeof v === 'string' && v.trim() === '') ? 'false' : v),
+    z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1'),
+  ),
   postgresUrl: z
     .string()
     .url()

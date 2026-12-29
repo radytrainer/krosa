@@ -6,6 +6,7 @@ import { loadApiEnv } from '../../src/config/env.js';
 import { RedisService } from '../../src/infra/redis.service.js';
 import { JWT_AUDIENCE, JWT_ISSUER } from '../../src/auth/token.service.js';
 import {
+  accountAdmin,
   api,
   clearRateLimits,
   insertSession,
@@ -69,7 +70,9 @@ describe('QA A: authentication and sessions', () => {
     const user = await seedStudent();
     const session = api(await login(ctx, STUDENT.username, STUDENT.password));
     const student = await ctx.prisma.student.findUniqueOrThrow({ where: { userId: user.id } });
-    await h.admin
+    await (
+      await accountAdmin(ctx)
+    )
       .patch(`${V1}/admin/students/${student.id}/status`, { status: 'DISABLED' })
       .expect(200);
 
@@ -137,7 +140,11 @@ describe('QA A: authentication and sessions', () => {
     const user = await seedStudent();
     for (let i = 0; i < 5; i++) await loginRaw(ctx, STUDENT.username, 'wrong');
     const student = await ctx.prisma.student.findUniqueOrThrow({ where: { userId: user.id } });
-    await h.admin.post(`${V1}/admin/students/${student.id}/reset-password`).expect(200);
+    await (
+      await accountAdmin(ctx)
+    )
+      .post(`${V1}/admin/students/${student.id}/reset-password`)
+      .expect(200);
     await clearRateLimits(ctx);
     expect((await loginRaw(ctx, STUDENT.username, 'wrong')).status).toBe(401);
   });
@@ -303,7 +310,9 @@ describe('QA A: authentication and sessions', () => {
   describe('admin reset', () => {
     const resetFor = async (userId: string) => {
       const s = await ctx.prisma.student.findUniqueOrThrow({ where: { userId } });
-      return h.admin.post(`${V1}/admin/students/${s.id}/reset-password`).expect(200);
+      return (await accountAdmin(ctx))
+        .post(`${V1}/admin/students/${s.id}/reset-password`)
+        .expect(200);
     };
 
     it('A-20 ends the session at once: access token, refresh token, old password', async () => {
@@ -339,7 +348,9 @@ describe('QA A: authentication and sessions', () => {
       const spy = vi.spyOn(redis, 'pipeline').mockImplementation(() => {
         throw new Error('Connection is closed.');
       });
-      await h.admin
+      await (
+        await accountAdmin(ctx)
+      )
         .patch(`${V1}/admin/students/${student.id}/status`, { status: 'DISABLED' })
         .expect(200);
       spy.mockRestore();
@@ -520,8 +531,8 @@ describe('QA A: authentication and sessions', () => {
     const s = api(await login(ctx, STUDENT.username, STUDENT.password));
     const student = await ctx.prisma.student.findUniqueOrThrow({ where: { userId: user.id } });
     const url = `${V1}/admin/students/${student.id}/status`;
-    await h.admin.patch(url, { status: 'DISABLED' }).expect(200);
-    await h.admin.patch(url, { status: 'ACTIVE' }).expect(200);
+    await (await accountAdmin(ctx)).patch(url, { status: 'DISABLED' }).expect(200);
+    await (await accountAdmin(ctx)).patch(url, { status: 'ACTIVE' }).expect(200);
     await s.get(`${V1}/auth/me`).expect(401);
     await s.post(`${V1}/auth/refresh`).expect(401);
     expect((await loginRaw(ctx, STUDENT.username, STUDENT.password)).status).toBe(200);

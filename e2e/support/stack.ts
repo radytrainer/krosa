@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { testAdminPassword, testSecret } from './credentials.js';
+import { testAdminPassword, testPassword, testSecret } from './credentials.js';
 import { TELEGRAM } from './telegram.js';
 
 /** Repository root (this file is e2e/support/stack.ts). */
@@ -11,12 +11,19 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const E2E = {
   webPort: Number(process.env['E2E_WEB_PORT'] ?? 3200),
   apiPort: Number(process.env['E2E_API_PORT'] ?? 4200),
+  /** The Manager: all academic work (what the specs call "admin"). */
+  managerUser: 'manager',
+  managerPassword: testPassword('manager'),
+  /** The Admin: accounts and passwords only, no academic page. */
   adminUser: 'admin',
   adminPassword: testAdminPassword(),
 };
 
 export const WEB_URL = `http://localhost:${E2E.webPort}`;
 export const API_URL = `http://localhost:${E2E.apiPort}`;
+
+/** Follow-up photos and files under test: a folder, never S3. The virus scan is simulated. */
+export const FOLLOWUP_FILES_DIR = path.join(ROOT, 'e2e', 'test-results', 'followup-files');
 
 /** Environment shared by the API and worker under test: test database, fixture Sheets. */
 export function serviceEnv(): NodeJS.ProcessEnv {
@@ -49,11 +56,39 @@ export function serviceEnv(): NodeJS.ProcessEnv {
     ACCESS_TOKEN_TTL_SECONDS: process.env['E2E_ACCESS_TOKEN_TTL_SECONDS'] ?? '900',
     // Serve the fixture workbook; takes precedence over any Google credentials in .env.
     SHEETS_TEST_MODE: 'fixtures',
+    // Never the storage set in .env.
+    FOLLOWUP_FILES_STORAGE: 'local',
+    FOLLOWUP_FILES_DIR,
+    FOLLOWUP_FILES_BUCKET: '',
+    FOLLOWUP_FILES_REGION: '',
     // Telegram group notices: the bot username only. The token and the fake server's address go
     // to the worker alone (global-setup.ts), as in production.
     TELEGRAM_BOT_USERNAME: TELEGRAM.botUsername,
     TELEGRAM_BOT_TOKEN: '', // never one from .env
   };
+}
+
+/** Creates the Manager and the Admin through the real CLI. */
+export function createStaff(env: NodeJS.ProcessEnv): void {
+  for (const [username, name, role, password] of [
+    [E2E.managerUser, 'Registrar', 'manager', E2E.managerPassword],
+    [E2E.adminUser, 'Account admin', 'admin', E2E.adminPassword],
+  ] as const) {
+    const run = spawnSync(
+      process.execPath,
+      [
+        'apps/api/dist/cli/create-admin.js',
+        '--username',
+        username,
+        '--display-name',
+        name,
+        '--role',
+        role,
+      ],
+      { cwd: ROOT, env, input: password, encoding: 'utf8' },
+    );
+    if (run.status !== 0) throw new Error(`create-admin failed: ${run.stderr || run.stdout}`);
+  }
 }
 
 const LOG_DIR = path.join(ROOT, 'e2e', 'test-results', 'logs');

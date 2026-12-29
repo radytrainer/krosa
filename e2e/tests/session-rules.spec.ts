@@ -221,7 +221,7 @@ test.beforeAll(async () => {
     update: {},
     create: { code: 'QAS2030', name: 'QA sessions 2030', startDate: new Date('2030-01-01') },
   });
-  adminJar = await apiLogin(E2E.adminUser, E2E.adminPassword);
+  adminJar = await apiLogin(E2E.adminUser, E2E.adminPassword); // passwords are the Admin's
   for (const [i, s] of STUDENTS.entries()) {
     const user = await prisma.user.upsert({
       where: { username: s.id },
@@ -309,13 +309,13 @@ test('A2 admin: browser A is signed out with the message, no click, when browser
 }) => {
   const a = await browser.newContext();
   const aPage = await a.newPage();
-  await signIn(aPage, E2E.adminUser, E2E.adminPassword);
+  await signIn(aPage, E2E.managerUser, E2E.managerPassword);
   await expect(aPage).toHaveURL(/\/admin$/);
   const saved = await jarOf(a);
   const b = await browser.newContext();
   const bPage = await b.newPage();
   const t0 = Date.now();
-  await signIn(bPage, E2E.adminUser, E2E.adminPassword);
+  await signIn(bPage, E2E.managerUser, E2E.managerPassword);
   await expect(bPage).toHaveURL(/\/admin$/);
   await expect(aPage.getByText(ELSEWHERE)).toBeVisible({ timeout: 10_000 });
   console.log(`[A2] admin A on login after ${Date.now() - t0} ms`);

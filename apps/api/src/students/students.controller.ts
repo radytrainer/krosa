@@ -16,7 +16,7 @@ import {
 import { ApiCookieAuth, ApiOkResponse, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
-import { CurrentUser, Roles } from '../auth/decorators.js';
+import { CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { requestMeta } from '../common/request-meta.js';
 import { ResultsService } from '../results/results.service.js';
 import {
@@ -30,14 +30,11 @@ import {
 import { StudentDeletionService } from './student-deletion.service.js';
 import { StudentSyncService } from './student-sync.service.js';
 import { StudentsService } from './students.service.js';
-import { Throttle } from '../common/throttle.js';
-
-/** Bulk issuance and single resets share one budget per admin (docs/security.md §7). */
-const CREDENTIALS_LIMIT = { bucket: 'credentials', perUser: { limit: 20, windowSeconds: 60 } };
+import { CREDENTIALS_LIMIT, Throttle } from '../common/throttle.js';
 
 @ApiTags('admin: students')
 @ApiCookieAuth()
-@Roles('ADMIN')
+@RequirePermission('students.read')
 @Controller('admin/students')
 export class StudentsController {
   constructor(
@@ -57,6 +54,7 @@ export class StudentsController {
    * passwords exist in plain text; the response is never cached (Cache-Control: no-store).
    */
   @Post('issue-credentials')
+  @RequirePermission('users.credentials.issue')
   @Throttle(CREDENTIALS_LIMIT)
   @HttpCode(HttpStatus.OK)
   @ApiProduces('text/csv')
@@ -83,12 +81,14 @@ export class StudentsController {
 
   /** Whether the account may be deleted (created by mistake, never used), with counts. */
   @Get(':id/deletion-check')
+  @RequirePermission('students.delete')
   deletionCheck(@Param('id', ParseUUIDPipe) id: string) {
     return this.deletion.check(id);
   }
 
   /** Deletes an unused student account for good. Body: { confirmStudentId }. */
   @Delete(':id')
+  @RequirePermission('students.delete')
   @HttpCode(HttpStatus.OK)
   delete(
     @Param('id', ParseUUIDPipe) id: string,
@@ -104,6 +104,7 @@ export class StudentsController {
    * sheet would change for this student. Writes nothing. 10 per admin per minute.
    */
   @Post(':id/terms/:termId/sync-preview')
+  @RequirePermission('students.sync_one')
   @HttpCode(HttpStatus.OK)
   syncPreview(
     @Param('id', ParseUUIDPipe) id: string,
@@ -115,6 +116,7 @@ export class StudentsController {
 
   /** Queues the confirmed student sync. Body: { changeHash } from the preview. */
   @Post(':id/terms/:termId/sync')
+  @RequirePermission('students.sync_one')
   @HttpCode(HttpStatus.ACCEPTED)
   sync(
     @Param('id', ParseUUIDPipe) id: string,
@@ -134,6 +136,7 @@ export class StudentsController {
 
   /** Corrects a stored name (decisions.md RP8). Audited with the old and the new name. */
   @Patch(':id/name')
+  @RequirePermission('students.manage')
   setName(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateStudentNameDto,
@@ -143,7 +146,9 @@ export class StudentsController {
     return this.students.setName(id, dto, user, requestMeta(req));
   }
 
+  /** Answers with the account only (decisions.md RO9): the Admin sees no academic profile. */
   @Patch(':id/status')
+  @RequirePermission('users.manage')
   setStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateStudentStatusDto,
@@ -155,6 +160,7 @@ export class StudentsController {
 
   /** Returns the temporary password once. Responses are `Cache-Control: no-store`. */
   @Post(':id/reset-password')
+  @RequirePermission('users.credentials.issue')
   @Throttle(CREDENTIALS_LIMIT)
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ description: '{ studentCode, temporaryPassword, expiresAt }; shown only once' })

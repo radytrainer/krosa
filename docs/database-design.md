@@ -48,7 +48,7 @@ audit_logs ·· users (actor_user_id, no FK: the account may be deleted)
 | ---------------------- | ----------------------------------------------- | ------------------------------------------------------- |
 | id                     | uuid PK                                         |                                                         |
 | username               | citext UNIQUE NOT NULL                          | admins: chosen login; students: normalized student ID   |
-| role                   | enum `"UserRole"` (ADMIN, STUDENT)              |                                                         |
+| role                   | enum `"UserRole"` (ADMIN, STUDENT, STAFF)       |                                                         |
 | status                 | enum `"UserStatus"` (PENDING, ACTIVE, DISABLED) | PENDING = provisioned, no credentials issued            |
 | password_hash          | text NOT NULL                                   | Argon2id PHC string; random unusable hash while PENDING |
 | must_change_password   | boolean NOT NULL default false                  |                                                         |
@@ -59,6 +59,27 @@ audit_logs ·· users (actor_user_id, no FK: the account may be deleted)
 | last_login_at          | timestamptz NULL                                |                                                         |
 | display_name           | text NULL                                       | admins                                                  |
 | created_at, updated_at | timestamptz                                     |                                                         |
+
+`role` says what kind of account it is, not what it may do: a staff account (`ADMIN` before the
+roles, `STAFF` since) gets its rights from `user_roles` only.
+
+### permission_sets, permission_set_items, roles, user_roles (migration `20261224090100_roles_permissions`)
+
+- `permission_sets`: `code` PK, `description`. `ADMIN`, `ACADEMIC`, `TRAINER`, `STUDENT`.
+- `permission_set_items`: PK (`set_code` FK, `permission`). The names are `PERMISSIONS` in
+  `packages/shared/src/permissions.ts`; a test compares the two.
+- `roles`: `code` PK, `name`, `set_code` FK. `ADMIN`, `MANAGER`, `COORDINATOR` (these two share
+  `ACADEMIC`), `TRAINER`, `STUDENT`.
+- `user_roles`: `user_id` PK, FK users ON DELETE RESTRICT (one role per account; an account with a
+  role cannot be deleted), `role_code` FK, `assigned_by` (uuid, no FK; null = the migration or the
+  command line), `assigned_at`. The `user_roles_staff_only` trigger refuses a student account and
+  the role `STUDENT` (`SSRS:STAFF_ONLY`): students have no row, their role follows from
+  `users.role = 'STUDENT'`.
+
+The application role has SELECT only on the first three, and no DELETE on `user_roles`: what a role
+may do changes only by migration. `ssrs_grant_app_role()` keeps every earlier statement and adds these
+two revokes. The migration gave every `ADMIN` account the role `MANAGER` and wrote one
+`user.role.assigned` audit entry for each.
 
 ### auth_sessions
 
@@ -483,7 +504,7 @@ SUCCEEDED, FAILED, EXPIRED).
   confirmed). Credits stay in `credits`.
 - `generations.batch_number` smallint NULL (CHECK > 0).
 - `students`: `study_status` (default ACTIVE), `study_status_date` date, `study_status_reason`
-  (≤ 200). CHECK: date and reason are set exactly when the status is not ACTIVE. Admin only; sync
+  (≤ 200). CHECK: date and reason are set exactly when the status is not ACTIVE. Staff only (RO12); sync
   never reads or writes them.
 - `transcript_settings`: one row (`id` smallint PK, CHECK = 1): `signer_name`, `signer_title`,
   `place` (default `Phnom Penh`), `signature` bytea (PNG, re-encoded), `signature_sha256`
@@ -500,6 +521,86 @@ SUCCEEDED, FAILED, EXPIRED).
 The new tables get the app role's access through the default privileges. The migration also
 redefines `ssrs_grant_app_role()` with one more line, `REVOKE DELETE ON transcript_settings`, so
 the revoke survives a re-grant after a restore.
+
+### Follow-up cards (migration `20261225090000_followup`)
+
+Decisions FC1–FC10. Enums `FollowupCardStatus` (OPEN, MOVED_OUT), `FollowupEventType` (ADDED,
+REASON_CHANGED, MOVED_OUT, MOVED_BACK, TUTOR_CHANGED). Every foreign key is RESTRICT.
+
+- `followup_cards`: `student_id` (unique: one card per student), `status`, `reason` (CHECK 1–1,000),
+  `tutor_id` NULL, `created_by`, `created_at`, `updated_at`.
+- `followup_comments`: `card_id`, `author_id`, `body` (Markdown, CHECK 1–10,000), `created_at`,
+  `edited_at` NULL.
+- `followup_comment_versions`: `comment_id`, `body` (the text before an edit), `replaced_at`.
+- `followup_card_events`: `card_id`, `type`, `actor_id`, `old_reason`, `old_tutor_id`,
+  `new_tutor_id`, `created_at`; a CHECK ties the optional columns to their type.
+
+The app role cannot delete cards or comments, nor update or delete versions and events. The migration
+also redefines `ssrs_grant_app_role()`, `ssrs_student_deletion_block` (`HAS_FOLLOWUP_CARD`) and
+`ssrs_delete_generation` (deletes and counts cards and comments), and fills the permission sets.
+Way back: `prisma/reverts/20261225090000_followup.sql` deletes every card and refuses to run while
+there are any, unless confirmed; to undo a deployment, redeploy the previous version instead.
+
+Migration `20261228090000_trainer_view_access` (RO12) adds `generations.read`, `students.read` and
+`monitoring.read` to the `TRAINER` set. Going back, run its script
+(`prisma/reverts/20261228090000_trainer_view_access.sql`) before the one above.
+
+### Follow-up files (migrations `20261229090000_followup_file_events`, `20261229090100_followup_files`)
+
+Decisions FL1–FL9. The files are not in the database: they are in storage under `followup/<row id>`.
+
+- `followup_attachments`: `card_id`, `kind` (PHOTO, FILE), `status` (UPLOADING, SCANNING, CLEAN,
+  BLOCKED, FAILED), `file_name` (CHECK 1–200), `content_type` (CHECK: five types), `size_bytes` (CHECK
+  up to 10 MB), `uploaded_by`, `created_at`, `scanned_at`, `deleted_at` / `deleted_by` (both or
+  neither), `purged_at` (gone from storage; only for a deleted, blocked or failed file; the worker sets
+  it on its next run after the deletion). A deleted row stays as history. A partial
+  unique index allows one current photo per card. The 20-file limit is in the API, under the card lock.
+- `followup_file_deletions`: `attachment_id`, `queued_at`: stored files without a row. From `queued_at` on
+  the worker removes the file, then the entry. A replacement photo is queued for an hour later while it
+  is being stored, and taken off the queue when it becomes the photo.
+- `followup_card_events.attachment_id`, set exactly for FILE_ADDED, FILE_DELETED and FILE_RESTORED
+  (files could be restored until 2026-12-29; no new one is written).
+
+The app role cannot delete attachment rows. `ssrs_delete_generation` counts `followupFiles`, queues
+the stored files and deletes the rows. Way back: `prisma/reverts/20261229090100_followup_files.sql`
+undoes both migrations, before the older scripts above; it refuses while there are files, unless
+confirmed, and leaves the stored files behind.
+
+### Follow-up labels and formatted comments (migrations `20261229100000_followup_label_events`, `20261229100100_followup_labels`)
+
+Decisions LB1–LB7.
+
+- `followup_labels`: `name` (CHECK 1–40, trimmed; unique on `lower(name)` among labels not deleted),
+  `color` (CHECK: ten names), `created_by`, `created_at`, `deleted_at` / `deleted_by` (both or neither).
+- `followup_card_labels`: primary key `card_id` + `label_id`, `added_by`, `added_at`. Goes with its card
+  (ON DELETE CASCADE), so with an archived generation.
+- `followup_card_events.label_id`, set exactly for LABEL_ADDED and LABEL_REMOVED.
+- `rich_body` JSONB NULL on `followup_comments` and `followup_comment_versions`: the checked document (at
+  most 200,000 bytes); `body` is its plain text. NULL: a comment from before, whose `body` is Markdown.
+- `followup_cards.rich_reason` and `followup_card_events.old_rich_reason` JSONB NULL (migration
+  `20261229110000_followup_rich_reason`): the same for the reason and, only for REASON_CHANGED, the
+  reason before. NULL: a reason from before, whose text is plain, never Markdown. Way back:
+  `prisma/reverts/20261229110000_followup_rich_reason.sql`, before the labels one.
+
+The app role cannot delete label rows. Permission `followup.labels` for `ACADEMIC` and `TRAINER`. Way back:
+`prisma/reverts/20261229100100_followup_labels.sql` undoes both migrations, before the older scripts
+above; it refuses while there are labels or formatted comments, unless confirmed. The plain text stays.
+
+### Follow-up after a release (migration `20261229120000_followup_release_runs`)
+
+Decisions SF10, SF11. "System" is no account: an empty author means System.
+
+- `followup_release_runs`: `term_id` (goes with its term, CASCADE), `status` (PENDING, DONE, FAILED),
+  `attempts`, `created_at`, `finished_at` (set exactly when not PENDING). One row per release of a term,
+  also of a visible one, written in the release's transaction (`setTermVisibility`); the worker does the
+  rest.
+- `followup_cards.created_by`, `followup_comments.author_id` and `followup_card_events.actor_id` may be
+  NULL. A CHECK allows an event without a person for ADDED and MOVED_BACK only.
+- `followup_comments.release_run_id`: set exactly for a comment without an author, which is never edited
+  (CHECK). Unique with `card_id`: at most one System comment per release and card.
+
+Way back: `prisma/reverts/20261229120000_followup_release_runs.sql`, before the older scripts above; it
+refuses once System added a card, a comment or a move.
 
 ## Generation lifecycle (migration `20261204120000_generation_lifecycle`)
 

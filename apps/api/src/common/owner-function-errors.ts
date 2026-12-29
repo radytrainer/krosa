@@ -16,6 +16,7 @@ const PROTECTED_MESSAGES: Record<string, string> = {
   NAME_EDITED: 'An admin corrected this student’s name, so the account is kept.',
   SIGNED_IN: 'This student has signed in, so the account is kept.',
   PASSWORD_CHANGED: 'This student has changed their password, so the account is kept.',
+  HAS_FOLLOWUP_CARD: 'This student has a follow-up card.',
 };
 
 export const STUDENT_PROTECTED_REASONS = new Set([

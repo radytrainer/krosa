@@ -1,5 +1,6 @@
 /* eslint-disable -- QA suite: uses expect messages, console evidence and supertest .expect() */
 import { termMetaTab, termWorkbookFixture, type FakeSpreadsheet } from '@ssrs/sheets/testing';
+import { accountAdmin } from '../support/test-app.js';
 import { vi } from 'vitest';
 import type { TestContext } from '../support/test-app.js';
 import {
@@ -533,7 +534,9 @@ describe('QA D: Google Sheets sync', () => {
     expect(
       (await ctx.prisma.student.findUniqueOrThrow({ where: { studentCode: CODE_1 } })).fullName,
     ).not.toContain(script);
-    const bulk = await h.admin
+    const bulk = await (
+      await accountAdmin(ctx)
+    )
       .post(`${ADMIN_V1}/students/issue-credentials`, { generationId: h.generationId })
       .expect(200);
     const text = String(bulk.text);

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { useUrlState } from '@/components/admin/use-url-state';
 import { Field, NativeSelect, fieldErrors, onSubmit } from '@/components/app/form';
+import { Can, useCan } from '@/components/app/can';
 import { PageHeader } from '@/components/app/page-header';
 import { Pagination } from '@/components/app/pagination';
 import { GenerationStatusPill } from '@/components/app/status';
@@ -116,6 +117,7 @@ function CreateGenerationDialog() {
 }
 
 function GenerationsList() {
+  const canManage = useCan('generations.manage');
   // Filters live in the URL (links and the back button keep them); the search box is debounced.
   const { values, page, set } = useUrlState(['q', 'status'] as const);
   const status = values.status;
@@ -144,7 +146,11 @@ function GenerationsList() {
       <PageHeader
         title="Generations"
         description="Each generation is a cohort with five terms, its own students, courses and sheet sources."
-        actions={<CreateGenerationDialog />}
+        actions={
+          <Can permission="generations.manage">
+            <CreateGenerationDialog />
+          </Can>
+        }
       />
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative sm:max-w-xs sm:flex-1">
@@ -185,7 +191,9 @@ function GenerationsList() {
           description={
             values.q || status
               ? 'Try a different search or status.'
-              : 'Create the first generation, then connect its Google Sheet.'
+              : canManage
+                ? 'Create the first generation, then connect its Google Sheet.'
+                : 'A generation appears here once it is created.'
           }
         />
       ) : (

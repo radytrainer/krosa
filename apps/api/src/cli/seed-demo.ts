@@ -250,7 +250,7 @@ async function main(): Promise<void> {
       [
         `Loaded demo data: ${GENERATION.code}, ${COURSES.length} course offerings, ${STUDENTS.length} students.`,
         `Student sign-in: ${active.join(', ')} with password "${studentPassword}".`,
-        `GEN26-0003 (Malis Keo) is PENDING: issue a password from the admin portal to test that flow.`,
+        `GEN26-0003 (Malis Keo) is PENDING: issue a password as an Admin (Student accounts) to test that flow.`,
         '',
       ].join('\n'),
     );

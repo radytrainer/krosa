@@ -28,6 +28,18 @@ export function resolveRequestId(req: IncomingMessage, res: ServerResponse): str
   return id;
 }
 
+/**
+ * The URL as logged. Search text (`q`) can be part of a student's name, so its value is never
+ * logged. Follow-up integration paths lose the whole query string: cursors are not useful in logs.
+ */
+export function loggedUrl(url: string | undefined): string | undefined {
+  if (url?.toLowerCase().startsWith('/api/v1/integration')) {
+    const q = url.indexOf('?');
+    return q === -1 ? url : url.slice(0, q);
+  }
+  return url?.replace(/([?&](?:q|%71)(?:%5b[^=&]*|\[[^=&]*)?=)[^&#]*/gi, '$1[REDACTED]');
+}
+
 export function buildLoggerParams(env: ApiEnv): Params {
   return {
     pinoHttp: {
@@ -42,7 +54,7 @@ export function buildLoggerParams(env: ApiEnv): Params {
         req: (req: { id: string; method: string; url: string }) => ({
           id: req.id,
           method: req.method,
-          url: req.url,
+          url: loggedUrl(req.url),
         }),
       },
       ...(env.NODE_ENV === 'development'
