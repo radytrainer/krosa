@@ -22,13 +22,14 @@ function useEditorChunk(enabled: boolean) {
   });
 }
 
-/** `closedLabel`: a plain box until someone clicks it, or an unsent text is waiting in it. */
+/** Without a `path` it opens at once. `closedLabel`: a plain box until someone clicks it, or an unsent text is waiting in it. */
 export function LazyCommentEditor({
   closedLabel,
   ...props
 }: CommentEditorProps & { closedLabel?: string }) {
   const queryClient = useQueryClient();
-  const { open } = useDraftState(props.path);
+  const { path } = props;
+  const open = useDraftState(path).open || !path;
   const [near, setNear] = useState(false);
   const chunk = useEditorChunk(open || near);
   const Editor = chunk.data?.CommentEditor;
@@ -56,7 +57,9 @@ export function LazyCommentEditor({
       aria-busy={open || undefined}
       className="flex min-h-11 w-full cursor-text items-center gap-2 rounded-lg border border-input bg-card px-2.5 text-left text-sm text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       onFocus={() => setNear(true)}
-      onClick={() => setDraft(queryClient, props.path, { doc: null, focus: true })}
+      onClick={() => {
+        if (path) setDraft(queryClient, path, { doc: null, focus: true });
+      }}
     >
       {open ? <Spinner /> : null}
       {open ? 'Opening the editor…' : closedLabel}

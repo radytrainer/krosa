@@ -43,7 +43,7 @@ const REFUSALS: Record<string, string> = {
     'This person can no longer be a tutor: the account is disabled or is not a Trainer. Choose another one.',
   NOT_COMMENT_AUTHOR: 'Only the person who wrote a comment can edit it.',
   COMMENT_FORMAT_NOT_ALLOWED:
-    'This comment has formatting that is not allowed. Select it, choose “Clear formatting” and try again.',
+    'The text has formatting that is not allowed, or too much of it. Select it, choose “Clear formatting” and try again.',
   LABEL_EXISTS: 'A label with this name already exists. Choose it from the list.',
   LABEL_CHANGED:
     'The number of cards with this label has changed. Check the new number and try again.',
@@ -60,9 +60,10 @@ export function followupError(error: unknown): string {
   return REFUSALS[error.code] ?? error.message;
 }
 
+/** For a comment or a reason. */
 export function commentError(error: Error): string {
   if (error instanceof ApiError && error.status === 413) {
-    return 'This comment is too long. Shorten it, or write two comments.';
+    return 'The text is too long. Shorten it.';
   }
   return followupError(error);
 }

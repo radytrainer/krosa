@@ -1,12 +1,13 @@
 'use client';
 
-import type { FollowupCardSummary, FollowupTutor } from '@ssrs/shared';
+import type { FollowupCardSummary, FollowupDoc, FollowupTutor } from '@ssrs/shared';
 import { MessageSquare, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { StatusPill } from '@/components/app/status';
 import { BoardPhoto } from '@/components/followup/card-photo';
 import { BoardLabels } from '@/components/followup/label-chips';
+import { ReasonText } from '@/components/followup/reason-text';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { formatDateTime, plural } from '@/lib/format';
 
@@ -43,7 +44,7 @@ export function BoardCard({
         </div>
       </div>
       {card.labels.length > 0 ? <BoardLabels labels={card.labels} /> : <div className="h-6" />}
-      <BoardReason reason={card.reason} studentName={student.fullName} />
+      <BoardReason reason={card.reason} doc={card.reasonDoc} studentName={student.fullName} />
       <BoardTutor tutor={card.tutor} />
       <div className="text-xs text-muted-foreground">
         <p className="flex items-center gap-1">
@@ -56,8 +57,16 @@ export function BoardCard({
   );
 }
 
-/** Three lines of the reason; "See more" opens all of it over the board, so the card never grows. */
-function BoardReason({ reason, studentName }: { reason: string; studentName: string }) {
+/** Three lines of the reason as plain text; "See more" opens all of it, formatted, over the board, so the card never grows. */
+function BoardReason({
+  reason,
+  doc,
+  studentName,
+}: {
+  reason: string;
+  doc: FollowupDoc | null;
+  studentName: string;
+}) {
   const text = useRef<HTMLParagraphElement>(null);
   const [cut, setCut] = useState(false);
   // An empty line would take one of the three.
@@ -90,7 +99,7 @@ function BoardReason({ reason, studentName }: { reason: string; studentName: str
           </PopoverTrigger>
           <PopoverContent className="w-96 space-y-1">
             <PopoverTitle>Reason</PopoverTitle>
-            <p className="leading-6 wrap-anywhere whitespace-pre-wrap">{reason}</p>
+            <ReasonText doc={doc} text={reason} />
           </PopoverContent>
         </Popover>
       ) : null}

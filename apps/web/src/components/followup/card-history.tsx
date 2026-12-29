@@ -2,6 +2,7 @@
 
 import type { FollowupCardEvent } from '@ssrs/shared';
 import { useState } from 'react';
+import { ReasonText } from '@/components/followup/reason-text';
 import { Pagination } from '@/components/app/pagination';
 import { EmptyState, ErrorState, LoadingRows } from '@/components/app/states';
 import { formatDateTime } from '@/lib/format';
@@ -55,9 +56,10 @@ export function CardHistory({ cardId }: { cardId: string }) {
               {e.actor.name} · {formatDateTime(e.createdAt)}
             </p>
             {e.oldReason ? (
-              <p className="break-words whitespace-pre-wrap text-muted-foreground">
-                Earlier reason: {e.oldReason}
-              </p>
+              <div className="text-muted-foreground">
+                <p>Earlier reason:</p>
+                <ReasonText doc={e.oldReasonDoc} text={e.oldReason} />
+              </div>
             ) : null}
           </li>
         ))}

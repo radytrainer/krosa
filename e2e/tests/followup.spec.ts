@@ -184,7 +184,7 @@ test('2. a trainer adds a student from the board, once', async () => {
   await dialog.getByLabel('Search students').fill(code(1));
   await dialog.getByRole('button', { name: `Choose ${name(1)}` }).click();
   await expect(dialog.getByRole('button', { name: 'Add to follow-up' })).toBeDisabled();
-  await dialog.getByLabel(/^Reason/).fill(REASON);
+  await dialog.getByRole('textbox', { name: 'Reason' }).pressSequentially(REASON);
   await dialog.getByRole('button', { name: 'Add to follow-up' }).click();
   await expect(trainer).toHaveURL(/\/admin\/followup\/cards\/[0-9a-f-]{36}$/);
   cardUrl = trainer.url();
@@ -203,6 +203,46 @@ test('2. a trainer adds a student from the board, once', async () => {
   await dialog.getByLabel('Search students').fill(code(1));
   await expect(dialog.getByRole('link', { name: `Open card of ${name(1)}` })).toBeVisible();
   await expect(dialog.getByRole('button', { name: `Choose ${name(1)}` })).toHaveCount(0);
+});
+
+test('2b. a formatted reason: on the card, in the history and behind "See more"', async () => {
+  await trainer.goto(cardUrl);
+  await trainer.getByRole('button', { name: 'Edit reason' }).click();
+  const dialog = trainer.getByRole('dialog', { name: 'Edit the reason' });
+  const box = dialog.getByRole('textbox', { name: 'Reason' });
+  await expect(box).toBeFocused();
+  await expect(box.locator('p')).toHaveText(REASON.split('\n'));
+  const save = dialog.getByRole('button', { name: 'Save reason' });
+  await expect(save).toBeDisabled();
+  await box.press('Control+End');
+  await box.press('Enter');
+  const tools = dialog.getByRole('group', { name: 'Text format' });
+  await tools.getByRole('button', { name: 'Bold' }).click();
+  await box.pressSequentially('Urgent');
+  await tools.getByRole('button', { name: 'Bold' }).click();
+  await box.press('Enter');
+  await box.pressSequentially('- call home');
+  // Escape closes the inner thing first, then the dialog.
+  await tools.getByRole('button', { name: 'Link', exact: true }).click();
+  await dialog.getByLabel('Link address').press('Escape');
+  await expect(dialog.getByLabel('Link address')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trainer.locator('strong:visible', { hasText: 'Urgent' })).toHaveCount(1);
+  const history = trainer.getByRole('list', { name: 'History' });
+  await expect(history).toContainText('Earlier reason:');
+  await expect(history).not.toContainText('Urgent');
+
+  await trainer.goto(`/admin/followup/${generationId}`);
+  const card = trainer.getByRole('region', { name: 'Class A' }).getByRole('listitem').first();
+  await expect(card).toContainText('Urgent');
+  await expect(card.locator('strong')).toHaveCount(0); // the preview is plain
+  await card.getByRole('button', { name: /^See more/ }).click();
+  const all = trainer.getByRole('dialog', { name: 'Reason' });
+  await expect(all.locator('strong')).toHaveText('Urgent');
+  await expect(all.getByRole('listitem')).toHaveText('call home');
+  await trainer.keyboard.press('Escape');
 });
 
 /** Opens the box to write in: its editor is downloaded only then. */
@@ -370,7 +410,7 @@ test('3c. labels: created, put on, filtered on the board, deleted everywhere', a
   await trainer.goto(`/admin/followup/${generationId}`);
   const card = trainer.getByRole('region', { name: 'Class A' }).getByRole('listitem').first();
   await expect(card.getByRole('list', { name: 'Labels' })).toContainText('FUP Late');
-  await expect(card.getByRole('button')).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /label/i })).toHaveCount(0);
   await trainer.getByLabel('Label', { exact: true }).selectOption({ label: 'FUP Late' });
   await expect(trainer).toHaveURL(/label=/);
   await expect(trainer.getByText('1 student with these filters')).toBeVisible();

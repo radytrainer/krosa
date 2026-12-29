@@ -2,6 +2,8 @@ import {
   FOLLOWUP_COMMENT_MAX,
   FOLLOWUP_DOC_LIMITS,
   FOLLOWUP_LINK_PROTOCOLS,
+  FOLLOWUP_REASON_DOC_LIMITS,
+  FOLLOWUP_REASON_MAX,
   FOLLOWUP_TEXT_COLORS,
   type FollowupBlock,
   type FollowupDoc,
@@ -10,6 +12,13 @@ import {
   type FollowupMark,
   type FollowupTextColor,
 } from '@ssrs/shared';
+
+/** The two texts written in the editor, and how large each may be. */
+export const TEXT_LIMITS = {
+  comment: { max: FOLLOWUP_COMMENT_MAX, doc: FOLLOWUP_DOC_LIMITS },
+  reason: { max: FOLLOWUP_REASON_MAX, doc: FOLLOWUP_REASON_DOC_LIMITS },
+} as const;
+export type TextKind = keyof typeof TEXT_LIMITS;
 
 /** A node as the editor gives it: more attributes than the contract, and nothing certain. */
 export interface LooseNode {
@@ -159,6 +168,15 @@ export function docText(doc: FollowupDoc): string {
   return hasText(doc.content) ? textLines(doc.content).join('\n').trim() : '';
 }
 
+/** Plain text as a document: a paragraph for each line, and no character with a meaning. */
+export function plainDoc(text: string): FollowupDoc {
+  return cleanDoc({
+    content: text
+      .split(/\r\n?|\n/)
+      .map((line) => ({ type: 'paragraph', content: [{ type: 'text', text: line }] })),
+  });
+}
+
 /** Nodes and marks together, and how deep lists lie inside lists. */
 function measure(blocks: FollowupBlock[], depth = 0): { nodes: number; depth: number } {
   let nodes = 0;
@@ -181,18 +199,19 @@ function measure(blocks: FollowupBlock[], depth = 0): { nodes: number; depth: nu
 }
 
 /** Why the server would refuse this document, in words, or null. */
-export function docProblem(doc: FollowupDoc): string | null {
+export function docProblem(doc: FollowupDoc, kind: TextKind = 'comment'): string | null {
+  const { max, doc: limits } = TEXT_LIMITS[kind];
   const length = [...docText(doc)].length;
-  if (length > FOLLOWUP_COMMENT_MAX) {
-    return `Too long: ${length} of at most ${FOLLOWUP_COMMENT_MAX} characters.`;
+  if (length > max) {
+    return `Too long: ${length} of at most ${max} characters.`;
   }
   const { nodes, depth } = measure(doc.content);
-  if (depth > FOLLOWUP_DOC_LIMITS.listDepth) {
-    return `Lists can lie at most ${FOLLOWUP_DOC_LIMITS.listDepth} deep. Move the deepest items up.`;
+  if (depth > limits.listDepth) {
+    return `Lists can lie at most ${limits.listDepth} deep. Move the deepest items up.`;
   }
   const bytes = new TextEncoder().encode(JSON.stringify(doc)).length;
-  if (nodes + 1 > FOLLOWUP_DOC_LIMITS.nodes || bytes > FOLLOWUP_DOC_LIMITS.bytes) {
-    return 'Too much formatting for one comment. Clear some of it, or write two comments.';
+  if (nodes + 1 > limits.nodes || bytes > limits.bytes) {
+    return `Too much formatting for one ${kind}. Clear some of it.`;
   }
   return null;
 }

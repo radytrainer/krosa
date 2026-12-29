@@ -221,7 +221,10 @@ test.beforeAll(async ({ browser }) => {
   for (const studentId of studentIds) {
     const res = await api(trainer, 'POST', '/admin/followup/cards', {
       studentId,
-      reason: 'Made-up reason',
+      doc: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Made-up reason' }] }],
+      },
     });
     expect(res.status()).toBe(201);
     cards.push(((await res.json()) as { id: string }).id);

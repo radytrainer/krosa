@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import {
   FOLLOWUP_COMMENT_MAX,
   FOLLOWUP_DOC_LIMITS,
+  FOLLOWUP_REASON_DOC_LIMITS,
+  FOLLOWUP_REASON_MAX,
   type FollowupBlock,
   type FollowupComment,
   type FollowupDoc,
@@ -14,6 +16,7 @@ import {
   docProblem,
   docText,
   isAllowedHref,
+  plainDoc,
   typedHref,
 } from '@/components/followup/comment-doc';
 import { CommentDoc } from '@/components/followup/comment-doc-view';
@@ -251,6 +254,32 @@ test('a list that starts at 0 stays so', () => {
   assert.deepEqual(markdownToDoc('0. a'), zero);
   assert.deepEqual(cleanDoc(getSchema(COMMENT_EXTENSIONS).nodeFromJSON(zero).toJSON()), zero);
   assert.match(html(zero), /<ol start="0">/);
+});
+
+test('an old reason opens as plain lines, whatever characters it has', () => {
+  const old = '# not a *heading*\r\n\n- no list <b>x</b>\n  **indented**';
+  const opened = plainDoc(old);
+  assert.deepEqual(
+    opened,
+    doc(p(text('# not a *heading*')), { type: 'paragraph' }, p(text('- no list <b>x</b>')), {
+      type: 'paragraph',
+      content: [text('  **indented**')],
+    }),
+  );
+  assert.equal(docText(opened), old.replace('\r\n', '\n'));
+  // Through the editor unchanged, so nothing can be saved before something was changed.
+  const schema = getSchema(COMMENT_EXTENSIONS);
+  assert.deepEqual(cleanDoc(schema.nodeFromJSON(opened).toJSON()), opened);
+});
+
+test('a reason has smaller limits than a comment', () => {
+  const words = (n: number) => doc(p(text('x'.repeat(n))));
+  assert.equal(docProblem(words(FOLLOWUP_REASON_MAX), 'reason'), null);
+  assert.match(docProblem(words(FOLLOWUP_REASON_MAX + 1), 'reason')!, /1001 of at most 1000/);
+  assert.equal(docProblem(words(FOLLOWUP_REASON_MAX + 1)), null);
+  const many = doc(...Array.from({ length: FOLLOWUP_REASON_DOC_LIMITS.nodes }, () => p()));
+  assert.match(docProblem(many, 'reason')!, /Too much formatting for one reason/);
+  assert.equal(docProblem(many), null);
 });
 
 test('the thread: reading order, days, groups, and no comment twice', () => {

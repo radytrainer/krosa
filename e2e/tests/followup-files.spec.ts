@@ -133,7 +133,10 @@ test.beforeAll(async ({ browser }) => {
   await expect(manager).toHaveURL(/\/admin$/);
   const card = await api(trainer, 'POST', '/admin/followup/cards', {
     studentId,
-    reason: 'Made-up reason',
+    doc: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Made-up reason' }] }],
+    },
   });
   expect(card.status()).toBe(201);
   cardId = ((await card.json()) as { id: string }).id;

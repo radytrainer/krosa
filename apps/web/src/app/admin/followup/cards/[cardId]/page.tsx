@@ -14,6 +14,7 @@ import { CardPhoto } from '@/components/followup/card-photo';
 import { CardHistory } from '@/components/followup/card-history';
 import { Comments } from '@/components/followup/comments';
 import { CardStatusPill, ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
+import { ReasonText } from '@/components/followup/reason-text';
 import { ReleasedResults } from '@/components/followup/released-results';
 import { studentLine } from '@/components/followup/text';
 import { useCardFiles, useFileUpload } from '@/components/followup/use-card-files';
@@ -92,7 +93,7 @@ export default function FollowupCardPage() {
                   <CardTitle>Reason</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <p className="break-words whitespace-pre-wrap">{card.reason}</p>
+                  <ReasonText doc={card.reasonDoc} text={card.reason} />
                   {readOnly ? null : (
                     <Can permission="followup.edit">
                       <EditReasonButton card={card} />

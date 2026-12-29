@@ -6,7 +6,7 @@ import { Archive, Pencil, Undo2, UserRoundCog } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ReasonForm } from '@/components/followup/reason-form';
-import { followupError } from '@/components/followup/text';
+import { commentError, followupError } from '@/components/followup/text';
 import { Confirm } from '@/components/app/confirm';
 import { Field, NativeSelect, onSubmit } from '@/components/app/form';
 import { Spinner } from '@/components/app/loading';
@@ -101,12 +101,12 @@ export function EditReasonButton({ card }: { card: FollowupCard }) {
             <DialogDescription>The earlier reason stays in the card’s history.</DialogDescription>
           </DialogHeader>
           <ReasonForm
-            initial={card.reason}
+            initial={{ doc: card.reasonDoc, body: card.reason }}
             submitLabel="Save reason"
             pending={save.isPending}
-            error={save.error ? followupError(save.error) : null}
-            onSave={(reason) =>
-              save.mutate({ init: json({ reason }, 'PATCH') }, { onSuccess: () => setOpen(false) })
+            error={save.error ? commentError(save.error) : null}
+            onSave={(doc) =>
+              save.mutate({ init: json({ doc }, 'PATCH') }, { onSuccess: () => setOpen(false) })
             }
             onCancel={() => change(false)}
           />

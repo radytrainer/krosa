@@ -27,6 +27,14 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
+/** Escape closes what is inside a dialog, and not the dialog as well. */
+export function keepEscape(e: KeyboardEvent) {
+  e.preventDefault();
+  e.stopPropagation();
+  // The dialog listens on the document too, as React does.
+  e.nativeEvent.stopImmediatePropagation();
+}
+
 const MARKS = [
   { mark: 'bold', label: 'Bold', icon: Bold },
   { mark: 'italic', label: 'Italic', icon: Italic },
@@ -252,9 +260,13 @@ export function LinkField({ editor, onClose }: { editor: Editor; onClose(): void
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
-    e.preventDefault(); // not the comment's own form
-    if (e.key === 'Enter') apply();
-    else close();
+    if (e.key === 'Enter') {
+      e.preventDefault(); // not the comment's own form
+      apply();
+    } else {
+      keepEscape(e);
+      close();
+    }
   };
   return (
     <div className="space-y-1">

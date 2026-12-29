@@ -14,7 +14,7 @@ export interface CommentDraft {
  * page (Next.js hides or drops one that was left), can be cleared while no page is there, and are
  * gone with everything else at logout.
  */
-const draftKey = (path: string) => ['comment-draft', path];
+const draftKey = (path: string | undefined) => ['comment-draft', path];
 
 export const getDraft = (client: QueryClient, path: string) =>
   client.getQueryData<CommentDraft | null>(draftKey(path)) ?? null;
@@ -22,8 +22,8 @@ export const getDraft = (client: QueryClient, path: string) =>
 export const setDraft = (client: QueryClient, path: string, draft: CommentDraft | null) =>
   client.setQueryData<CommentDraft | null>(draftKey(path), draft);
 
-/** Whether a box is open and has something typed in it; does not render again at every key. */
-export function useDraftState(path: string): { open: boolean; typed: boolean } {
+/** Whether a box is open and has something typed in it (without a path: no draft is kept); does not render again at every key. */
+export function useDraftState(path: string | undefined): { open: boolean; typed: boolean } {
   const { data } = useQuery({
     queryKey: draftKey(path),
     queryFn: skipToken as typeof skipToken | (() => CommentDraft | null),

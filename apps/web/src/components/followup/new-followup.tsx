@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { ReasonForm } from '@/components/followup/reason-form';
 import { StudentSearch } from '@/components/followup/student-search';
-import { existingCardId, followupError, studentLine } from '@/components/followup/text';
+import { commentError, existingCardId, studentLine } from '@/components/followup/text';
 import { useVisitState } from '@/components/app/use-visit-state';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -104,7 +104,7 @@ export function NewFollowupButton({
                 error={
                   add.error ? (
                     <>
-                      {followupError(add.error)}{' '}
+                      {commentError(add.error)}{' '}
                       {cardId ? (
                         <Link href={`/admin/followup/cards/${cardId}`} className="underline">
                           Open the card
@@ -113,7 +113,7 @@ export function NewFollowupButton({
                     </>
                   ) : null
                 }
-                onSave={(reason) => add.mutate({ studentId: chosen.id, reason })}
+                onSave={(doc) => add.mutate({ studentId: chosen.id, doc })}
                 onCancel={() => change(false)}
               />
             </>
