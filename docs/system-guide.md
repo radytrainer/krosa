@@ -25,8 +25,8 @@ term. Staff also follow up students who need help, export transcripts, and monit
 | Part                                                     | State                                                                    |
 | -------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Sheets, sync, results, monitoring, transcripts, Telegram | Built. A beta server runs an earlier version (deployed 2026-12-08)       |
-| Five roles, Follow-up, automatic add, SITS sync          | Built and tested on `feature/followup-phase4`. **Not deployed**          |
-| Go-live                                                  | Planned for 1 January 2027. Nothing from Follow-up is deployed before it |
+| Five roles, Follow-up, automatic add, SITS sync          | Live on the beta since 2026-12-29. Files and the SITS sync are off there |
+| Go-live                                                  | Planned for 1 January 2027 or later                                      |
 | Open work                                                | [backlog.md](backlog.md), most urgent first                              |
 
 This table goes out of date first. [progress.md](progress.md) has the latest dated entry at the top.
@@ -77,7 +77,8 @@ flowchart LR
 5. A Manager releases the term. Students now see it.
 6. Students with a failed subject are added to Follow-up by "System".
 
-More detail: [architecture.md](architecture.md).
+More detail: [architecture.md](architecture.md). Full pictures: [today](diagrams/ssrs-architecture.png) and the
+[proposed production hosting](diagrams/target-architecture.png); edit the `.drawio` files next to them.
 
 ## 4. Features and where the code is
 
