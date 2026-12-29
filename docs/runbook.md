@@ -509,7 +509,20 @@ permission for photos (FL9). In the AWS console, region `ap-southeast-2`:
    harmless EICAR test text inside an accepted file: it must become Blocked.
 
 Turn off: remove `FOLLOWUP_FILES_STORAGE` and restart both; the section is hidden and nothing is
-deleted. Database backups do not contain the files. After restoring an older database, files removed
+deleted; deletions already made are finished when files are on again.
+
+A deleted file is gone for good: the worker removes it from storage within seconds (it looks every 15
+seconds, and tries again after a storage error; the worker log shows `removal of <id> failed`).
+
+**Before the first start of this version on a database that already has files:** the worker's first
+run also removes every file deleted earlier, when a deletion could still be undone for 30 days. Count
+them and tell the owner first:
+
+```sql
+SELECT count(*) FROM followup_attachments WHERE deleted_at IS NOT NULL AND purged_at IS NULL;
+```
+
+Database backups do not contain the files. After restoring an older database, files removed
 since then cannot come back, and files added since then stay in the bucket without a row.
 
 ## Server lost

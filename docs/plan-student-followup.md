@@ -164,7 +164,9 @@ Built 2026-12-28 (decisions.md FL1–FL9); AWS setup: [runbook.md](runbook.md) "
 - Uploads go through the API to a private bucket. A file cannot be opened until its scan is clean.
 - Downloads use a link valid for 60 seconds. Office files are download-only
   (`Content-Disposition: attachment`). The photo is served through the API.
-- Trainers upload. Only Managers and Coordinators delete. Every upload, download and deletion is
+- Trainers upload. Only Managers and Coordinators delete. Deleting, or replacing a photo, is for good:
+  nobody can open the file from then on, and the worker removes it from storage on its next run. The
+  row stays as history. Every upload, download and deletion is
   audited.
 
 **GuardDuty Malware Protection for S3, Sydney (`ap-southeast-2`)**

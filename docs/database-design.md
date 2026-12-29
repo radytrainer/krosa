@@ -552,11 +552,14 @@ Decisions FL1–FL9. The files are not in the database: they are in storage unde
 - `followup_attachments`: `card_id`, `kind` (PHOTO, FILE), `status` (UPLOADING, SCANNING, CLEAN,
   BLOCKED, FAILED), `file_name` (CHECK 1–200), `content_type` (CHECK: five types), `size_bytes` (CHECK
   up to 10 MB), `uploaded_by`, `created_at`, `scanned_at`, `deleted_at` / `deleted_by` (both or
-  neither), `purged_at` (gone from storage; only for a deleted, blocked or failed file). A partial
+  neither), `purged_at` (gone from storage; only for a deleted, blocked or failed file; the worker sets
+  it on its next run after the deletion). A deleted row stays as history. A partial
   unique index allows one current photo per card. The 20-file limit is in the API, under the card lock.
-- `followup_file_deletions`: `attachment_id`, `queued_at`: stored files whose row is gone. The worker
-  removes the file, then the row.
-- `followup_card_events.attachment_id`, set exactly for FILE_ADDED, FILE_DELETED and FILE_RESTORED.
+- `followup_file_deletions`: `attachment_id`, `queued_at`: stored files without a row. From `queued_at` on
+  the worker removes the file, then the entry. A replacement photo is queued for an hour later while it
+  is being stored, and taken off the queue when it becomes the photo.
+- `followup_card_events.attachment_id`, set exactly for FILE_ADDED, FILE_DELETED and FILE_RESTORED
+  (files could be restored until 2026-12-29; no new one is written).
 
 The app role cannot delete attachment rows. `ssrs_delete_generation` counts `followupFiles`, queues
 the stored files and deletes the rows. Way back: `prisma/reverts/20261229090100_followup_files.sql`

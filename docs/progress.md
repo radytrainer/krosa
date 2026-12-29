@@ -7,6 +7,17 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-12-29_
 
+## Permanent file deletion, action menus, moves in the thread (2026-12-29, built, not deployed)
+
+The owner's choice (decisions.md FL5, LB10). A deleted file or photo cannot be restored: the worker
+removes the stored file on its next run. Files and the photo have a "…" menu (Download, Delete;
+Replace, Delete), with the confirmation after it. Moving a student out or back shows as a centred line
+between the comments. No migration. Team mode without the QA agent: security and code review PASS;
+their findings are fixed (a replacement whose storing fails keeps the old photo). Tests on `ssrs_test`
+only: the affected API, worker, web and end-to-end tests. Not verified: real S3 and GuardDuty, a real
+touch device, the full suites. Before this version starts on a database with files, see the runbook:
+files deleted earlier under the 30-day promise go on the first run.
+
 ## Formatted reason and same-size board cards (2026-12-29, built, not deployed)
 
 Decisions LB8 and LB9. Branch `feature/followup-phase1`. Migration `20261229110000_followup_rich_reason`
