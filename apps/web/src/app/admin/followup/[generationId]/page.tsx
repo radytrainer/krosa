@@ -1,13 +1,11 @@
 'use client';
 
 import type { FollowupBoard, FollowupCardSummary } from '@ssrs/shared';
-import { ClipboardList, MessageSquare } from 'lucide-react';
-import Link from 'next/link';
+import { ClipboardList } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useUrlState } from '@/components/admin/use-url-state';
-import { BoardPhoto } from '@/components/followup/card-photo';
-import { BoardLabels } from '@/components/followup/label-chips';
-import { ReadOnlyNotice, TutorLabel } from '@/components/followup/labels';
+import { BoardCard } from '@/components/followup/board-card';
+import { ReadOnlyNotice } from '@/components/followup/labels';
 import { NewFollowupButton } from '@/components/followup/new-followup';
 import { Can } from '@/components/app/can';
 import { NativeSelect } from '@/components/app/form';
@@ -16,7 +14,7 @@ import { PageHeader } from '@/components/app/page-header';
 import { EmptyState, ErrorState } from '@/components/app/states';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
-import { formatDateTime, plural } from '@/lib/format';
+import { plural } from '@/lib/format';
 import { useApi } from '@/lib/query';
 import { cn } from '@/lib/utils';
 
@@ -232,7 +230,13 @@ export default function FollowupBoardPage() {
                 ) : (
                   <ul className="space-y-2">
                     {c.cards.map((card) => (
-                      <BoardCard key={card.id} card={card} movedOut={c.key === MOVED_OUT.key} />
+                      <BoardCard
+                        key={card.id}
+                        card={card}
+                        className={
+                          c.key === MOVED_OUT.key ? classColumn(card.student.className).label : null
+                        }
+                      />
                     ))}
                   </ul>
                 )}
@@ -242,42 +246,5 @@ export default function FollowupBoardPage() {
         </>
       )}
     </>
-  );
-}
-
-function BoardCard({ card, movedOut }: { card: FollowupCardSummary; movedOut: boolean }) {
-  const { student } = card;
-  return (
-    <li className="space-y-2 rounded-lg bg-card p-3 text-sm ring-1 ring-foreground/10">
-      <div className="flex items-start gap-3">
-        <BoardPhoto photoId={card.photoId} name={student.fullName} />
-        <div className="min-w-0">
-          <Link
-            href={`/admin/followup/cards/${card.id}`}
-            className="font-medium break-words hover:underline"
-          >
-            {student.fullName}
-          </Link>
-          <p className="text-xs text-muted-foreground">
-            <span className="font-mono">{student.studentCode}</span>
-            {student.program ? ` · ${student.program}` : ''}
-            {movedOut ? ` · ${classColumn(student.className).label}` : ''}
-          </p>
-        </div>
-      </div>
-      <BoardLabels labels={card.labels} />
-      <p className="break-words whitespace-pre-wrap">{card.reason}</p>
-      <div className="text-xs">
-        <span className="text-muted-foreground">Tutor: </span>
-        <TutorLabel tutor={card.tutor} />
-      </div>
-      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <MessageSquare className="size-3.5" aria-hidden />
-          {plural(card.comments, 'comment')}
-        </span>
-        <span>Last activity {formatDateTime(card.lastActivityAt)}</span>
-      </p>
-    </li>
   );
 }
