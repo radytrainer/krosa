@@ -240,7 +240,8 @@ Notes about behaviour and personal problems: the most sensitive text in the syst
 - Reads and changes are audited with IDs only (FC7). Opening a board is not recorded.
 - Reasons and comments never reach logs, audit rows, URLs or the browser cache. Search text is in the
   API request (`?q=`), redacted in the API log and dropped by Caddy; page addresses never hold it.
-- Adding and editing comments share 30 a minute per person; label changes share 60. Only the two
+- Adding and editing comments share 30 a minute per person, and so do adding a card and changing a
+  reason (their own 30); label changes share 60. Only the two
   comment routes accept a JSON body of up to about 150 kB; the others keep 100 kB.
 - A comment is a small document checked against an allowlist on the server (never HTML) and built from
   known parts in the browser; links are checked on both sides. Older Markdown comments are sanitized.

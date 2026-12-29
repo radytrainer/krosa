@@ -7,6 +7,22 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-12-29_
 
+## Formatted reason and same-size board cards (2026-12-29, built, not deployed)
+
+Decisions LB8 and LB9. Branch `feature/followup-phase1`. Migration `20261229110000_followup_rich_reason`
+applied to `ssrs_test` only; the local `ssrs` and `krosa_beta` wait for approval. Team mode without the
+QA agent (the owner tests by hand): task-reviewer and security-reviewer PASS; their findings were fixed
+or accepted, and the fixes not reviewed again.
+
+| Check                  | Result                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                    |
+| unit                   | pass                                                                                                                    |
+| integration            | the affected files only: 216 pass in the API, 20 pass in the database package                                           |
+| e2e                    | `followup`, `followup-files` and `roles` specs, 27 pass, before the last small API fixes                                |
+| Way back               | `reverts/20261229110000_followup_rich_reason.sql` run on `ssrs_test` through db-guard, then the migration applied again |
+| Not verified           | the full integration and e2e suites, a real phone, a screen reader, a board with many very large reasons                |
+
 ## Labels and chat-style comments on follow-up cards (2026-12-29, built, not deployed)
 
 Decisions LB1–LB7 and FC5. Branch `feature/followup-phase1`. Migrations

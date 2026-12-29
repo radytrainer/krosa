@@ -574,6 +574,10 @@ Decisions LB1–LB7.
 - `followup_card_events.label_id`, set exactly for LABEL_ADDED and LABEL_REMOVED.
 - `rich_body` JSONB NULL on `followup_comments` and `followup_comment_versions`: the checked document (at
   most 200,000 bytes); `body` is its plain text. NULL: a comment from before, whose `body` is Markdown.
+- `followup_cards.rich_reason` and `followup_card_events.old_rich_reason` JSONB NULL (migration
+  `20261229110000_followup_rich_reason`): the same for the reason and, only for REASON_CHANGED, the
+  reason before. NULL: a reason from before, whose text is plain, never Markdown. Way back:
+  `prisma/reverts/20261229110000_followup_rich_reason.sql`, before the labels one.
 
 The app role cannot delete label rows. Permission `followup.labels` for `ACADEMIC` and `TRAINER`. Way back:
 `prisma/reverts/20261229100100_followup_labels.sql` undoes both migrations, before the older scripts
