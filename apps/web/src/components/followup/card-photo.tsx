@@ -1,14 +1,22 @@
 'use client';
 
-import { FOLLOWUP_FILE_RESTORE_DAYS, type FollowupCard, type FollowupFile } from '@ssrs/shared';
+import type { FollowupCard, FollowupFile } from '@ssrs/shared';
 import { useQuery } from '@tanstack/react-query';
-import { UserRound } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { DeleteFileButton, PickFileButton } from '@/components/followup/file-buttons';
-import type { FileUpload } from '@/components/followup/use-card-files';
+import { Trash2, Upload, UserRound } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActionMenu,
+  DeleteFileDialog,
+  FileInput,
+  PickFileButton,
+} from '@/components/followup/file-buttons';
+import { useFocusAfterDelete, type FileUpload } from '@/components/followup/use-card-files';
 import { BlobImage } from '@/components/app/blob-image';
 import { useCan } from '@/components/app/can';
+import { Confirm } from '@/components/app/confirm';
+import { useVisitState } from '@/components/app/use-visit-state';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiDownload } from '@/lib/api';
 
@@ -25,59 +33,112 @@ export function CardPhoto({
   const canView = useCan('followup.files.download');
   const canUpload = useCan('followup.files.upload') && !card.readOnly;
   const canDelete = useCan('followup.files.delete') && !card.readOnly;
+  const add = useRef<HTMLButtonElement>(null);
+  const shown = useMemo(() => [photo], [photo]);
+  const onDeleted = useFocusAfterDelete(shown, add);
   return (
     <div className="w-40 shrink-0 space-y-2 sm:w-56 lg:w-40 xl:w-56">
-      <div className="flex size-40 items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10 sm:size-56 lg:size-40 xl:size-56">
-        {photo?.status === 'CLEAN' && canView ? (
-          <PhotoImage key={photo.id} photo={photo} alt={`Photo of ${card.student.fullName}`} />
-        ) : (
-          <div
-            role="status"
-            className="flex flex-col items-center gap-1 p-2 text-center text-xs text-muted-foreground"
-          >
-            <UserRound className="size-14" aria-hidden />
-            {!photo
-              ? 'No photo'
-              : photo.status === 'UPLOADING'
-                ? 'Photo uploading'
-                : photo.status === 'SCANNING'
-                  ? 'Checking the photo for viruses'
-                  : 'Photo not shown to your role'}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-wrap gap-1">
-        {canUpload && !photo ? (
-          <PickFileButton
-            kind="PHOTO"
-            label="Add photo"
-            size="xs"
-            pending={upload.pending}
-            onPick={(file) => upload.start(file)}
+      <div className="relative">
+        <div className="flex size-40 items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10 sm:size-56 lg:size-40 xl:size-56">
+          {photo?.status === 'CLEAN' && canView ? (
+            <PhotoImage key={photo.id} photo={photo} alt={`Photo of ${card.student.fullName}`} />
+          ) : (
+            <div
+              role="status"
+              className="flex flex-col items-center gap-1 p-2 text-center text-xs text-muted-foreground"
+            >
+              <UserRound className="size-14" aria-hidden />
+              {!photo
+                ? 'No photo'
+                : photo.status === 'UPLOADING'
+                  ? 'Photo uploading'
+                  : photo.status === 'SCANNING'
+                    ? 'Checking the photo for viruses'
+                    : 'Photo not shown to your role'}
+            </div>
+          )}
+        </div>
+        {canDelete && photo && photo.status !== 'UPLOADING' ? (
+          <PhotoMenu
+            cardId={card.id}
+            photo={photo}
+            upload={canUpload ? upload : null}
+            onDeleted={onDeleted}
           />
         ) : null}
-        {canUpload && canDelete && photo ? (
-          <PickFileButton
-            kind="PHOTO"
-            label={
-              <span>
-                Replace<span className="sr-only"> photo</span>
-              </span>
-            }
-            size="xs"
-            pending={upload.pending}
-            disabled={photo.status === 'UPLOADING'}
-            confirm={{
-              title: 'Replace the photo?',
-              description: `Choose a JPEG or PNG image, up to 10 MB. When you send it, the current photo moves to “Deleted files”. If the new one is refused, the current photo can be restored for ${FOLLOWUP_FILE_RESTORE_DAYS} days.`,
-              confirmLabel: 'Choose a new photo',
-            }}
-            onPick={(file) => upload.start(file, true)}
-          />
-        ) : null}
-        {canDelete && photo ? <DeleteFileButton cardId={card.id} file={photo} size="xs" /> : null}
       </div>
+      {canUpload && !photo ? (
+        <PickFileButton
+          ref={add}
+          kind="PHOTO"
+          label="Add photo"
+          size="xs"
+          pending={upload.pending}
+          onPick={(file) => upload.start(file)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** On the photo's corner. `upload` null: may not replace it. */
+function PhotoMenu({
+  cardId,
+  photo,
+  upload,
+  onDeleted,
+}: {
+  cardId: string;
+  photo: FollowupFile;
+  upload: FileUpload | null;
+  onDeleted(id: string): void;
+}) {
+  const [asking, setAsking] = useVisitState<'replace' | 'delete' | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const busy = upload?.pending ?? false;
+  const onOpenChange = (open: boolean) => {
+    if (!open) setAsking(null);
+  };
+  return (
+    <>
+      <ActionMenu
+        ref={button}
+        label="Photo actions"
+        busy={busy}
+        className="absolute top-2 right-2 rounded-full bg-card shadow-md"
+      >
+        {upload ? (
+          <DropdownMenuItem disabled={busy} onClick={() => setAsking('replace')}>
+            <Upload aria-hidden />
+            Replace photo
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => setAsking('delete')}>
+          <Trash2 aria-hidden />
+          Delete photo
+        </DropdownMenuItem>
+      </ActionMenu>
+      {/* Not in the menu or the dialog: both are gone while the file is chosen. */}
+      <FileInput ref={input} kind="PHOTO" onPick={(file) => upload?.start(file, true)} />
+      <Confirm
+        open={asking === 'replace'}
+        onOpenChange={onOpenChange}
+        finalFocus={button}
+        title="Replace the photo?"
+        description="Choose a JPEG or PNG image, up to 10 MB. The current photo is then deleted for good and cannot be restored. If the virus check refuses the new photo, the card has no photo."
+        confirmLabel="Choose a new photo"
+        onConfirm={() => input.current?.click()}
+      />
+      <DeleteFileDialog
+        cardId={cardId}
+        file={photo}
+        open={asking === 'delete'}
+        onOpenChange={onOpenChange}
+        finalFocus={button}
+        onDeleted={onDeleted}
+      />
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import type { FollowupComment } from '@ssrs/shared';
+import type { FollowupCardEvent, FollowupComment } from '@ssrs/shared';
 import { formatDay } from '@/lib/format';
 
 /** One colour per person: the name on white, and the initials on a light tint (4.5:1 or more). */
@@ -19,33 +19,67 @@ export function personTone(id: string): (typeof TONES)[number] {
   return TONES[hash % TONES.length] ?? TONES[0];
 }
 
-export interface ThreadItem {
+export interface CommentItem {
   comment: FollowupComment;
-  /** The day, above its first comment. */
+  /** The day, above what comes first on it. */
   day: string | null;
   /** First and last of one person's comments in a row on one day. */
   first: boolean;
   last: boolean;
   tone: (typeof TONES)[number];
 }
+/** The student moved out of follow-up or back, between the comments. */
+export interface MoveItem {
+  move: FollowupCardEvent;
+  day: string | null;
+}
+export type ThreadItem = CommentItem | MoveItem;
+
+export const itemId = (item: ThreadItem) => ('move' in item ? item.move.id : item.comment.id);
 
 /**
- * Comments as the API gives them (newest first, page after page) in reading order. A comment
- * written between two page loads moves the rest down, so one may come twice; it is shown once.
+ * Comments as the API gives them (newest first, page after page) in reading order, with the moves
+ * between them by time. A comment written between two page loads moves the rest down, so one may
+ * come twice; it is shown once. `complete`: no earlier comments are left to load. Until then a move
+ * from before the oldest loaded one waits, or it would seem to come first.
  */
-export function thread(newestFirst: FollowupComment[], now = new Date()): ThreadItem[] {
+export function thread(
+  newestFirst: FollowupComment[],
+  moves: FollowupCardEvent[] = [],
+  complete = true,
+  now = new Date(),
+): ThreadItem[] {
   const comments = [...new Map(newestFirst.map((c) => [c.id, c])).values()].reverse();
-  const dayOf = (c: FollowupComment) => new Date(c.createdAt).toDateString();
-  const together = (a: FollowupComment | undefined, b: FollowupComment | undefined) =>
-    !!a && !!b && a.author.id === b.author.id && dayOf(a) === dayOf(b);
-  return comments.map((comment, i) => {
-    const before = comments[i - 1];
+  const at = (entry: { createdAt: string }) => Date.parse(entry.createdAt);
+  const from = complete ? -Infinity : comments[0] ? at(comments[0]) : Infinity;
+  const entries = [
+    ...comments.map((comment) => ({ comment, createdAt: comment.createdAt })),
+    ...moves
+      .filter((move) => at(move) >= from)
+      .reverse()
+      .map((move) => ({ move, createdAt: move.createdAt })),
+  ].sort((a, b) => at(a) - at(b));
+
+  type Entry = (typeof entries)[number] | undefined;
+  const sameDay = (a: Entry, b: Entry) =>
+    !!a && !!b && new Date(a.createdAt).toDateString() === new Date(b.createdAt).toDateString();
+  const together = (a: Entry, b: Entry) =>
+    !!a &&
+    !!b &&
+    'comment' in a &&
+    'comment' in b &&
+    a.comment.author.id === b.comment.author.id &&
+    sameDay(a, b);
+  return entries.map((entry, i) => {
+    const before = entries[i - 1];
+    const day = sameDay(before, entry) ? null : formatDay(entry.createdAt, now);
+    if ('move' in entry) return { move: entry.move, day };
     return {
-      comment,
-      day: before && dayOf(before) === dayOf(comment) ? null : formatDay(comment.createdAt, now),
-      first: !together(before, comment),
-      last: !together(comment, comments[i + 1]),
-      tone: personTone(comment.author.id),
+      comment: entry.comment,
+      day,
+      first: !together(before, entry),
+      last: !together(entry, entries[i + 1]),
+      tone: personTone(entry.comment.author.id),
     };
   });
 }

@@ -411,6 +411,36 @@ describe('Follow-up boards (integration)', () => {
       expect(JSON.stringify(rows)).not.toMatch(/Zq-|Second text|b-trainer/);
     });
 
+    it('lists only the moves when asked, paged, with their own total', async () => {
+      const { id } = await add();
+      const url = `${URL}/cards/${id}/events`;
+      const page = async (query: string, as = manager) =>
+        (await as.get(`${url}?${query}`).expect(200)).body as {
+          data: { type: string }[];
+          meta: { total: number };
+        };
+      expect(await page('moves=true')).toMatchObject({ data: [], meta: { total: 0 } });
+      await manager.post(`${URL}/cards/${id}/move`, { to: 'MOVED_OUT' }).expect(200);
+      await manager.put(`${URL}/cards/${id}/tutor`, { tutorId: trainerId }).expect(200);
+      await manager.post(`${URL}/cards/${id}/move`, { to: 'OPEN' }).expect(200);
+      await manager.patch(`${URL}/cards/${id}`, { doc: textDoc('Changed reason') }).expect(200);
+
+      const moves = await page('moves=true', trainer);
+      expect(moves).toMatchObject({ data: [{ type: 'MOVED_BACK' }, { type: 'MOVED_OUT' }] });
+      expect(moves.meta.total).toBe(2);
+      expect(await page('moves=true&page=2&pageSize=1')).toMatchObject({
+        data: [{ type: 'MOVED_OUT' }],
+        meta: { total: 2 },
+      });
+      expect((await page('moves=false')).meta.total).toBe(5);
+      expect((await page('')).meta.total).toBe(5);
+      for (const wrong of ['1', 'yes', '']) {
+        expect((await manager.get(`${url}?moves=${wrong}`)).status).toBe(400);
+      }
+      const admin = await staff('the-admin', 'ADMIN');
+      expect((await admin.as.get(`${url}?moves=true`)).status).toBe(403);
+    });
+
     it('assigns active Trainers only, and marks a tutor who is no longer one', async () => {
       const { id } = await add();
       const off = await staff('a-disabled', 'TRAINER');

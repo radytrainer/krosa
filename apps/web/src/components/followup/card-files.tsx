@@ -3,7 +3,6 @@
 import {
   FOLLOWUP_FILES_MAX,
   type FollowupCard,
-  type FollowupDeletedFile,
   type FollowupFile,
   type FollowupFileStatus,
   type FollowupFileType,
@@ -16,26 +15,26 @@ import {
   FileText,
   Loader2,
   ShieldAlert,
-  Undo2,
+  Trash2,
   XCircle,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { DeleteFileButton, PickFileButton } from '@/components/followup/file-buttons';
+import { useRef, type ReactNode } from 'react';
+import { ActionMenu, DeleteFileDialog, PickFileButton } from '@/components/followup/file-buttons';
 import { FILE_RULES } from '@/components/followup/text';
 import {
   useDownloadFile,
   useFileUpload,
-  useRestoreFile,
+  useFocusAfterDelete,
   type CardFilesQuery,
   type FileUpload,
 } from '@/components/followup/use-card-files';
 import { useCan } from '@/components/app/can';
-import { Spinner } from '@/components/app/loading';
 import { Section } from '@/components/app/page-header';
 import { EmptyState, ErrorState, LoadingRows } from '@/components/app/states';
 import { StatusPill } from '@/components/app/status';
+import { useVisitState } from '@/components/app/use-visit-state';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -104,6 +103,8 @@ export function CardFiles({ card, files }: { card: FollowupCard; files: CardFile
   const canUpload = useCan('followup.files.upload') && !card.readOnly;
   const upload = useFileUpload(card.id, 'FILE');
   const { data, error, refetch } = files;
+  const heading = useRef<HTMLSpanElement>(null);
+  const onDeleted = useFocusAfterDelete(data?.files, heading);
 
   if (!data) {
     return error ? (
@@ -122,7 +123,15 @@ export function CardFiles({ card, files }: { card: FollowupCard; files: CardFile
   const full = used >= FOLLOWUP_FILES_MAX;
   return (
     <Section
-      title="Files"
+      title={
+        <span
+          ref={heading}
+          tabIndex={-1}
+          className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          Files
+        </span>
+      }
       description={
         canUpload ? (
           <>
@@ -148,49 +157,28 @@ export function CardFiles({ card, files }: { card: FollowupCard; files: CardFile
       {data.files.length === 0 ? (
         <EmptyState icon={<FileText className="size-8" />} title="No files yet" />
       ) : (
-        <FileList label="Files">
+        <ul className="divide-y rounded-xl ring-1 ring-foreground/10" aria-label="Files">
           {data.files.map((f) => (
-            <FileRow key={f.id} card={card} file={f} />
+            <FileRow key={f.id} card={card} file={f} onDeleted={onDeleted} />
           ))}
-        </FileList>
+        </ul>
       )}
-      {data.deleted.length > 0 ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer rounded text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-            Deleted files ({data.deleted.length})
-          </summary>
-          <div className="mt-3">
-            <FileList label="Deleted files">
-              {data.deleted.map((f) => (
-                <DeletedRow key={f.id} card={card} file={f} />
-              ))}
-            </FileList>
-          </div>
-        </details>
-      ) : null}
     </Section>
   );
 }
 
-function FileList({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <ul className="divide-y rounded-xl ring-1 ring-foreground/10" aria-label={label}>
-      {children}
-    </ul>
-  );
-}
-
-function Row({
+function FileRow({
+  card,
   file,
-  children,
-  actions,
+  onDeleted,
 }: {
+  card: FollowupCard;
   file: FollowupFile;
-  children: ReactNode;
-  actions: ReactNode;
+  onDeleted(id: string): void;
 }) {
+  const status = STATUSES[file.status];
   return (
-    <li className="flex flex-col gap-2 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <li className="flex items-start justify-between gap-2 px-3 py-2.5 text-sm">
       <div className="min-w-0 space-y-1">
         <p className="font-medium break-words">{file.name}</p>
         <p className="text-xs break-words text-muted-foreground">
@@ -198,79 +186,59 @@ function Row({
           {TYPES[file.contentType]} · {formatSize(file.sizeBytes)} · {file.uploadedBy.name} ·{' '}
           {formatDateTime(file.createdAt)}
         </p>
-        {children}
+        {/* Read out when a check finishes. */}
+        <div aria-live="polite">
+          <StatusPill tone={status.tone} icon={status.icon}>
+            {status.label}
+          </StatusPill>
+        </div>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>
+      <FileMenu card={card} file={file} onDeleted={onDeleted} />
     </li>
   );
 }
 
-function FileRow({ card, file }: { card: FollowupCard; file: FollowupFile }) {
-  const canDownload = useCan('followup.files.download');
-  const canDelete = useCan('followup.files.delete') && !card.readOnly;
+/** What the user may do with the file as it is now; nothing at all when that is nothing. */
+function FileMenu({
+  card,
+  file,
+  onDeleted,
+}: {
+  card: FollowupCard;
+  file: FollowupFile;
+  onDeleted(id: string): void;
+}) {
+  const canDownload = useCan('followup.files.download') && file.status === 'CLEAN';
+  const canDelete =
+    useCan('followup.files.delete') && !card.readOnly && file.status !== 'UPLOADING';
   const download = useDownloadFile(card.id, file);
-  const status = STATUSES[file.status];
-  const refused = file.status === 'BLOCKED' || file.status === 'FAILED';
+  const [deleting, setDeleting] = useVisitState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  if (!canDownload && !canDelete) return null;
   return (
-    <Row
-      file={file}
-      actions={
-        <>
-          {canDownload && !refused ? (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={file.status !== 'CLEAN' || download.isPending}
-              aria-busy={download.isPending || undefined}
-              onClick={() => download.mutate()}
-            >
-              {download.isPending ? <Spinner /> : <Download aria-hidden />}
-              <span>
-                Download<span className="sr-only"> {file.name}</span>
-              </span>
-            </Button>
-          ) : null}
-          {canDelete ? <DeleteFileButton cardId={card.id} file={file} size="sm" /> : null}
-        </>
-      }
-    >
-      {/* Read out when a check finishes. */}
-      <div aria-live="polite">
-        <StatusPill tone={status.tone} icon={status.icon}>
-          {status.label}
-        </StatusPill>
-      </div>
-    </Row>
-  );
-}
-
-function DeletedRow({ card, file }: { card: FollowupCard; file: FollowupDeletedFile }) {
-  const canRestore = useCan('followup.files.delete') && !card.readOnly;
-  const restore = useRestoreFile(card.id, file);
-  return (
-    <Row
-      file={file}
-      actions={
-        canRestore ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={restore.isPending}
-            aria-busy={restore.isPending || undefined}
-            onClick={() => restore.mutate()}
-          >
-            {restore.isPending ? <Spinner /> : <Undo2 aria-hidden />}
-            <span>
-              Restore<span className="sr-only"> {file.name}</span>
-            </span>
-          </Button>
-        ) : null
-      }
-    >
-      <p className="text-xs break-words text-muted-foreground">
-        Deleted by {file.deletedBy.name} · {formatDateTime(file.deletedAt)} · Can be restored until{' '}
-        {formatDateTime(file.restorableUntil)}
-      </p>
-    </Row>
+    <>
+      <ActionMenu ref={button} label={`Actions for ${file.name}`} busy={download.isPending}>
+        {canDownload ? (
+          <DropdownMenuItem disabled={download.isPending} onClick={() => download.mutate()}>
+            <Download aria-hidden />
+            Download
+          </DropdownMenuItem>
+        ) : null}
+        {canDelete ? (
+          <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+            <Trash2 aria-hidden />
+            Delete
+          </DropdownMenuItem>
+        ) : null}
+      </ActionMenu>
+      <DeleteFileDialog
+        cardId={card.id}
+        file={file}
+        open={deleting}
+        onOpenChange={setDeleting}
+        finalFocus={button}
+        onDeleted={onDeleted}
+      />
+    </>
   );
 }

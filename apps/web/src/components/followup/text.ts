@@ -1,7 +1,6 @@
 import {
   FOLLOWUP_CARD_LABELS_MAX,
   FOLLOWUP_FILES_MAX,
-  FOLLOWUP_FILE_RESTORE_DAYS,
   FOLLOWUP_LABELS_MAX,
   type FollowupFileErrorCode,
   type FollowupStudent,
@@ -24,7 +23,6 @@ const FILE_REFUSALS: Record<FollowupFileErrorCode, string> = {
   PHOTO_EXISTS: 'This card already has a photo.',
   FILE_NOT_READY:
     'This file is not ready: it is still being stored or checked, or the check refused it.',
-  FILE_NOT_RESTORABLE: `This file can no longer be restored. That is possible for ${FOLLOWUP_FILE_RESTORE_DAYS} days.`,
   FILES_OFF: 'Photos and files are switched off on this server.',
   STORAGE_UNAVAILABLE:
     'The file storage does not answer, so nothing could be stored or opened. Try again in a few minutes.',

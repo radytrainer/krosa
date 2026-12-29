@@ -21,6 +21,7 @@ import { requestMeta } from '../common/request-meta.js';
 import { Throttle, type ThrottleOptions } from '../common/throttle.js';
 import {
   AssignFollowupTutorDto,
+  FollowupEventsQueryDto,
   FollowupSearchQueryDto,
   MoveFollowupCardDto,
 } from './followup-cards.dto.js';
@@ -136,7 +137,7 @@ export class FollowupCardsController {
   @Get('cards/:id/events')
   events(
     @Param('id', ParseUUIDPipe) id: string,
-    @Query() query: PaginationQueryDto,
+    @Query() query: FollowupEventsQueryDto,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ) {

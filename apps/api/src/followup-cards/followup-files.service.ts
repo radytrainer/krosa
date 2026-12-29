@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { addAbortSignal, type Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import {
@@ -10,7 +11,6 @@ import {
 } from '@nestjs/common';
 import type { FollowupAttachment, Prisma } from '@ssrs/database';
 import {
-  FOLLOWUP_FILE_RESTORE_DAYS,
   FOLLOWUP_FILES_MAX,
   type FollowupFile,
   type FollowupFileKind,
@@ -34,7 +34,6 @@ import { followupNotFound, PERSON_SELECT, toPerson } from './followup-view.js';
 export const FOLLOWUP_STORAGE = Symbol('FOLLOWUP_STORAGE');
 
 const LINK_SECONDS = 60;
-const RESTORE_MS = FOLLOWUP_FILE_RESTORE_DAYS * 24 * 60 * 60_000;
 /** One file at a time: decoding an image takes much of the server's memory. */
 const MAX_CHECKS = 1;
 /** A board asks for many at once. */
@@ -42,13 +41,12 @@ const MAX_THUMBNAILS = 2;
 /** A storage that stops in the middle of a photo must not keep a slot. */
 const THUMBNAIL_READ_MS = 15_000;
 
-/** Not stored or not safe: never opened, never restored, and does not count towards the limits. */
+/** Not stored or not safe: never opened, and does not count towards the limits. */
 const DEAD = ['BLOCKED', 'FAILED'] as const;
 const isDead = (f: { status: string }) => (DEAD as readonly string[]).includes(f.status);
 
 const FILE_INCLUDE = {
   uploader: { select: PERSON_SELECT },
-  deleter: { select: PERSON_SELECT },
 } satisfies Prisma.FollowupAttachmentInclude;
 type FileRow = Prisma.FollowupAttachmentGetPayload<{ include: typeof FILE_INCLUDE }>;
 
@@ -74,8 +72,8 @@ const storageUnavailable = () =>
     message: 'The file storage is not available. Try again later.',
   });
 const conflict = (code: string, message: string) => new ConflictException({ code, message });
+const photoExists = () => conflict('PHOTO_EXISTS', 'This card already has a photo.');
 const notReady = () => conflict('FILE_NOT_READY', 'This file cannot be used yet.');
-const notRestorable = () => conflict('FILE_NOT_RESTORABLE', 'This file can no longer be restored.');
 
 /**
  * The photo and files of a card (docs/plan-student-followup.md §7). The rows are in the database,
@@ -98,33 +96,17 @@ export class FollowupFilesService {
 
   async list(cardId: string, viewer: AuthUser, meta: RequestMeta): Promise<FollowupFiles> {
     await this.views.record(cardId, viewer, meta);
-    if (!this.storage) return { enabled: false, photo: null, files: [], deleted: [] };
+    if (!this.storage) return { enabled: false, photo: null, files: [] };
     const rows = await this.prisma.client.followupAttachment.findMany({
-      where: { cardId, OR: [{ deletedAt: null }, this.restorable()] },
+      where: { cardId, deletedAt: null },
       include: FILE_INCLUDE,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-    const current = rows.filter((f) => !f.deletedAt);
-    const photo = current.find((f) => f.kind === 'PHOTO' && !isDead(f));
-    const deleted = viewer.permissions.has('followup.files.delete') ? rows : [];
+    const photo = rows.find((f) => f.kind === 'PHOTO' && !isDead(f));
     return {
       enabled: true,
       photo: photo ? toFile(photo) : null,
-      files: current.filter((f) => f !== photo).map(toFile),
-      deleted: deleted
-        .flatMap((f) =>
-          f.deletedAt && f.deleter
-            ? [
-                {
-                  ...toFile(f),
-                  deletedBy: toPerson(f.deleter),
-                  deletedAt: f.deletedAt.toISOString(),
-                  restorableUntil: new Date(f.deletedAt.getTime() + RESTORE_MS).toISOString(),
-                },
-              ]
-            : [],
-        )
-        .toSorted((a, b) => b.deletedAt.localeCompare(a.deletedAt)),
+      files: rows.filter((f) => f !== photo).map(toFile),
     };
   }
 
@@ -141,22 +123,23 @@ export class FollowupFilesService {
     }
     const checked = await this.checks.run(() => checkFile(file.buffer, file.originalname, kind));
 
+    const data = {
+      cardId,
+      kind,
+      fileName: checked.name,
+      contentType: checked.contentType,
+      sizeBytes: checked.bytes.length,
+      uploadedBy: actor.userId,
+    };
+    if (kind === 'PHOTO' && replace) {
+      const photo = await this.replacePhoto(storage, data, checked.bytes, actor, meta);
+      if (photo) return photo;
+    }
+
     const row = await this.prisma.client.$transaction(async (tx) => {
       const locked = await this.cards.lockCard(tx, cardId);
-      const current = kind === 'PHOTO' && replace ? await this.currentPhoto(tx, cardId) : null;
-      if (current) await this.softDelete(tx, locked, current, actor, meta);
       await this.assertRoom(tx, cardId, kind);
-      const created = await tx.followupAttachment.create({
-        data: {
-          cardId,
-          kind,
-          fileName: checked.name,
-          contentType: checked.contentType,
-          sizeBytes: checked.bytes.length,
-          uploadedBy: actor.userId,
-        },
-        include: FILE_INCLUDE,
-      });
+      const created = await tx.followupAttachment.create({ data, include: FILE_INCLUDE });
       await this.record(tx, locked, created, 'uploaded', actor, meta);
       return created;
     }, FOLLOWUP_TX);
@@ -177,30 +160,81 @@ export class FollowupFilesService {
     throw left > 0 ? storageUnavailable() : followupNotFound('Card');
   }
 
-  async delete(id: string, actor: AuthUser, meta: RequestMeta): Promise<void> {
-    this.on();
-    await this.change(id, async (tx, locked, file) => {
-      if (file.deletedAt) throw followupNotFound('File');
-      await this.softDelete(tx, locked, file, actor, meta);
-    });
+  /**
+   * The old photo goes only once the new one is stored: a deletion is for good. Null when there is
+   * no photo to replace. Until the last step the new bytes are queued for removal an hour from now,
+   * so they do not stay behind when this process stops in between.
+   */
+  private async replacePhoto(
+    storage: FileStorage,
+    data: Prisma.FollowupAttachmentUncheckedCreateInput,
+    bytes: Buffer,
+    actor: AuthUser,
+    meta: RequestMeta,
+  ): Promise<FollowupFile | null> {
+    const id = randomUUID();
+    const oldId = await this.prisma.client.$transaction(async (tx) => {
+      await this.cards.lockCard(tx, data.cardId);
+      const current = await this.currentPhoto(tx, data.cardId);
+      if (!current) return null;
+      if (current.status === 'UPLOADING') throw notReady();
+      await tx.$executeRaw`
+        INSERT INTO followup_file_deletions (attachment_id, queued_at)
+        VALUES (${id}::uuid, now() + interval '1 hour')`;
+      return current.id;
+    }, FOLLOWUP_TX);
+    if (!oldId) return null;
+
+    try {
+      // Without a transaction: a slow storage must not hold the card.
+      try {
+        await storage.put(id, bytes, data.contentType);
+      } catch (err) {
+        this.storageFailed('store', id, err);
+        throw storageUnavailable();
+      }
+      return await this.prisma.client.$transaction(async (tx) => {
+        const locked = await this.cards.lockCard(tx, data.cardId);
+        const current = await this.currentPhoto(tx, data.cardId);
+        // Someone else's new photo is not the one this replaces.
+        if (current && current.id !== oldId) throw photoExists();
+        // Gone from the queue only when the worker has removed the bytes.
+        const { count } = await tx.followupFileDeletion.deleteMany({ where: { attachmentId: id } });
+        if (count === 0) throw storageUnavailable();
+        if (current) await this.markDeleted(tx, locked, current, actor, meta);
+        const created = await tx.followupAttachment.create({
+          data: { ...data, id, status: 'SCANNING' },
+          include: FILE_INCLUDE,
+        });
+        await this.record(tx, locked, created, 'uploaded', actor, meta);
+        return toFile(created);
+      }, FOLLOWUP_TX);
+    } catch (err) {
+      // Remove the bytes now. Only an update: after a commit whose answer was lost there is no entry,
+      // and the photo stays. If this fails too, the hour applies.
+      await this.prisma.client.$executeRaw`
+        UPDATE followup_file_deletions SET queued_at = now() WHERE attachment_id = ${id}::uuid`.catch(
+        (e: unknown) => this.storageFailed('queue', id, e),
+      );
+      throw err;
+    }
   }
 
-  async restore(id: string, actor: AuthUser, meta: RequestMeta): Promise<FollowupFile> {
+  /** For good: nobody can open the file from here on, and the worker removes its bytes. */
+  async delete(id: string, actor: AuthUser, meta: RequestMeta): Promise<void> {
     this.on();
-    return this.change(id, async (tx, locked, file) => {
-      if (!file.deletedAt || file.purgedAt || isDead(file)) throw notRestorable();
-      await this.assertRoom(tx, file.cardId, file.kind);
-      // The worker may be removing the bytes now: this waits for its row lock and then finds nothing.
-      const { count } = await tx.followupAttachment.updateMany({
-        where: { id, ...this.restorable() },
-        data: { deletedAt: null, deletedBy: null },
+    await this.prisma.client.$transaction(async (tx) => {
+      const found = await tx.followupAttachment.findUnique({
+        where: { id },
+        select: { cardId: true },
       });
-      if (count === 0) throw notRestorable();
-      await this.record(tx, locked, file, 'restored', actor, meta);
-      return toFile(
-        await tx.followupAttachment.findUniqueOrThrow({ where: { id }, include: FILE_INCLUDE }),
-      );
-    });
+      if (!found) throw followupNotFound('File');
+      const locked = await this.cards.lockCard(tx, found.cardId);
+      // Again under the lock: another deletion may have come first.
+      const file = await tx.followupAttachment.findUniqueOrThrow({ where: { id } });
+      if (file.deletedAt) throw followupNotFound('File');
+      await this.markDeleted(tx, locked, file, actor, meta);
+    }, FOLLOWUP_TX);
   }
 
   /** The audit entry is written first; when that fails there is no link. */
@@ -308,34 +342,6 @@ export class FollowupFilesService {
     }
   }
 
-  private restorable() {
-    return {
-      deletedAt: { gt: new Date(Date.now() - RESTORE_MS) },
-      purgedAt: null,
-      status: { notIn: [...DEAD] },
-    } satisfies Prisma.FollowupAttachmentWhereInput;
-  }
-
-  /** One change of a file under the lock of its card, with the file as it is then. */
-  private change<T>(
-    id: string,
-    apply: (
-      tx: Prisma.TransactionClient,
-      locked: LockedCard,
-      file: FollowupAttachment,
-    ) => Promise<T>,
-  ): Promise<T> {
-    return this.prisma.client.$transaction(async (tx) => {
-      const found = await tx.followupAttachment.findUnique({
-        where: { id },
-        select: { cardId: true },
-      });
-      if (!found) throw followupNotFound('File');
-      const locked = await this.cards.lockCard(tx, found.cardId);
-      return apply(tx, locked, await tx.followupAttachment.findUniqueOrThrow({ where: { id } }));
-    }, FOLLOWUP_TX);
-  }
-
   private currentPhoto(tx: Prisma.TransactionClient, cardId: string) {
     return tx.followupAttachment.findFirst({
       where: { cardId, kind: 'PHOTO', deletedAt: null, status: { notIn: [...DEAD] } },
@@ -349,9 +355,7 @@ export class FollowupFilesService {
     kind: FollowupFileKind,
   ): Promise<void> {
     if (kind === 'PHOTO') {
-      if (await this.currentPhoto(tx, cardId)) {
-        throw conflict('PHOTO_EXISTS', 'This card already has a photo.');
-      }
+      if (await this.currentPhoto(tx, cardId)) throw photoExists();
       return;
     }
     const files = await tx.followupAttachment.count({
@@ -362,7 +366,8 @@ export class FollowupFilesService {
     }
   }
 
-  private async softDelete(
+  /** The row stays as history; the worker removes the bytes on its next run. */
+  private async markDeleted(
     tx: Prisma.TransactionClient,
     locked: LockedCard,
     file: FollowupAttachment,
@@ -381,13 +386,11 @@ export class FollowupFilesService {
     tx: Prisma.TransactionClient,
     locked: LockedCard,
     file: { id: string; kind: FollowupFileKind },
-    what: 'uploaded' | 'deleted' | 'restored',
+    what: 'uploaded' | 'deleted',
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<void> {
-    const type = (
-      { uploaded: 'FILE_ADDED', deleted: 'FILE_DELETED', restored: 'FILE_RESTORED' } as const
-    )[what];
+    const type = what === 'uploaded' ? 'FILE_ADDED' : 'FILE_DELETED';
     return this.cards.recordChange(tx, locked, actor, meta, {
       action: `followup.file.${what}`,
       event: { type, attachmentId: file.id },

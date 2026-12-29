@@ -14,11 +14,17 @@ export const FOLLOWUP_EVENT_TYPES = [
   'TUTOR_CHANGED',
   'FILE_ADDED',
   'FILE_DELETED',
+  /** Only of the time when a deleted file could be restored. */
   'FILE_RESTORED',
   'LABEL_ADDED',
   'LABEL_REMOVED',
 ] as const;
 export type FollowupEventType = (typeof FOLLOWUP_EVENT_TYPES)[number];
+/** The events the comment thread shows between the comments (decisions.md LB10). */
+export const FOLLOWUP_MOVE_EVENTS = [
+  'MOVED_OUT',
+  'MOVED_BACK',
+] as const satisfies readonly FollowupEventType[];
 
 export const FOLLOWUP_REASON_MAX = 1000;
 export const FOLLOWUP_COMMENT_MAX = 10_000;
@@ -245,7 +251,10 @@ export interface FollowupCommentVersion {
   replacedAt: string;
 }
 
-/** `GET /admin/followup/cards/:id/events?page=&pageSize=` (followup.read), newest first. */
+/**
+ * `GET /admin/followup/cards/:id/events?page=&pageSize=&moves=true` (followup.read), newest first.
+ * `moves=true`: only FOLLOWUP_MOVE_EVENTS.
+ */
 export interface FollowupCardEvent {
   id: string;
   type: FollowupEventType;
@@ -337,7 +346,6 @@ export const FOLLOWUP_FILE_MAX_BYTES = 10 * 1024 * 1024;
 /** Per card, the photo, deleted, blocked and failed files not counted. */
 export const FOLLOWUP_FILES_MAX = 20;
 export const FOLLOWUP_FILE_NAME_MAX = 200;
-export const FOLLOWUP_FILE_RESTORE_DAYS = 30;
 
 /** Type to extension. The server decides the type from the content, never from the name. */
 export const FOLLOWUP_FILE_TYPES = {
@@ -360,13 +368,6 @@ export interface FollowupFile {
   createdAt: string;
 }
 
-export interface FollowupDeletedFile extends FollowupFile {
-  deletedBy: FollowupPerson;
-  deletedAt: string;
-  /** Can be restored until then. */
-  restorableUntil: string;
-}
-
 /** `GET /admin/followup/cards/:id/files` (followup.read; audited like the card's comments). */
 export interface FollowupFiles {
   /** False: no storage is set up on this server; the lists are empty and the page hides the section. */
@@ -375,23 +376,20 @@ export interface FollowupFiles {
   photo: FollowupFile | null;
   /** Newest first. BLOCKED and FAILED uploads (a photo too) are listed here until someone deletes them. */
   files: FollowupFile[];
-  /** Restorable files, latest deletion first. Always empty without followup.files.delete. */
-  deleted: FollowupDeletedFile[];
 }
 
 /**
  * `POST /admin/followup/cards/:id/files?kind=PHOTO|FILE&replace=true` (followup.files.upload),
  * multipart field `file` → 201 FollowupFile, status SCANNING. `replace` (PHOTO only) also needs
- * followup.files.delete and deletes the current photo, which can be restored.
+ * followup.files.delete and deletes the current photo for good.
  * 413 FILE_TOO_LARGE; 422 FILE_TYPE_NOT_ALLOWED, FILE_HAS_MACROS, FILE_INVALID;
  * 409 FILE_LIMIT, PHOTO_EXISTS; 503 FILES_OFF, STORAGE_UNAVAILABLE.
  *
  * `GET /admin/followup/files/:id/photo` (followup.files.download): the image itself, CLEAN only.
  * `GET /admin/followup/files/:id/thumbnail` (followup.files.download): the photo as a small square
  * JPEG for the board, CLEAN only. Not audited, like the board itself; `photo` is a view of the card.
- * `DELETE /admin/followup/files/:id` (followup.files.delete) → 204.
- * `POST /admin/followup/files/:id/restore` (followup.files.delete) → 200 FollowupFile.
- * 409 FILE_LIMIT, PHOTO_EXISTS, FILE_NOT_RESTORABLE.
+ * `DELETE /admin/followup/files/:id` (followup.files.delete) → 204. For good: the worker removes the
+ * stored file on its next run; the row stays as history.
  */
 export const FOLLOWUP_FILE_ERROR_CODES = [
   'FILE_TOO_LARGE',
@@ -401,7 +399,6 @@ export const FOLLOWUP_FILE_ERROR_CODES = [
   'FILE_LIMIT',
   'PHOTO_EXISTS',
   'FILE_NOT_READY',
-  'FILE_NOT_RESTORABLE',
   'FILES_OFF',
   'STORAGE_UNAVAILABLE',
 ] as const;

@@ -111,9 +111,9 @@ describe('Follow-up files (integration)', () => {
   /** A file row (and its bytes) without the upload route, which has a limit per minute. */
   const seed = async (
     status: FollowupAttachmentStatus = 'CLEAN',
-    data: { kind?: 'PHOTO' | 'FILE'; deletedDaysAgo?: number; purgedAt?: Date } = {},
+    data: { kind?: 'PHOTO' | 'FILE'; deletedDaysAgo?: number } = {},
   ) => {
-    const { kind = 'FILE', deletedDaysAgo, purgedAt } = data;
+    const { kind = 'FILE', deletedDaysAgo } = data;
     const bytes = kind === 'PHOTO' ? await photoBytes() : pdf();
     const { id } = await h.ctx.prisma.followupAttachment.create({
       data: {
@@ -124,7 +124,6 @@ describe('Follow-up files (integration)', () => {
         contentType: kind === 'PHOTO' ? 'image/jpeg' : 'application/pdf',
         sizeBytes: bytes.length,
         uploadedBy: trainer.id,
-        purgedAt: purgedAt ?? null,
         ...(deletedDaysAgo === undefined
           ? {}
           : { deletedAt: new Date(Date.now() - deletedDaysAgo * DAY), deletedBy: manager.id }),
@@ -135,6 +134,21 @@ describe('Follow-up files (integration)', () => {
   };
   const row = (id: string) => h.ctx.prisma.followupAttachment.findUniqueOrThrow({ where: { id } });
   const stored = (id: string) => join(dir, 'followup', id);
+  const replace = async () => upload(manager, 'kind=PHOTO&replace=true', await photoBytes());
+  const queue = () =>
+    h.ctx.prisma.$queryRaw<{ id: string; due: boolean }[]>`
+      SELECT attachment_id AS id, queued_at <= now() AS due FROM followup_file_deletions`;
+  /** Runs `after` once the new bytes are stored. */
+  const afterPut = (after: (id: string) => Promise<unknown>) => {
+    const put = storage.put.bind(storage);
+    const seen = { id: '' };
+    vi.spyOn(storage, 'put').mockImplementationOnce(async (id, bytes, type) => {
+      seen.id = id;
+      await put(id, bytes, type);
+      await after(id);
+    });
+    return seen;
+  };
   const audits = (action = 'followup.file.') =>
     h.ctx.prisma.auditLog.findMany({
       where: { action: { startsWith: action } },
@@ -203,7 +217,7 @@ describe('Follow-up files (integration)', () => {
       expect(photo).toMatchObject({ kind: 'PHOTO', name: 'me.jpg', contentType: 'image/jpeg' });
       expect((await readFile(stored(photo.id))).length).toBe(photo.sizeBytes);
 
-      expect(await list(trainer)).toEqual({ enabled: true, photo, files: [file], deleted: [] });
+      expect(await list(trainer)).toEqual({ enabled: true, photo, files: [file] });
       expect(await history()).toMatchObject([
         { type: 'FILE_ADDED', file: { id: file.id, kind: 'FILE', name: NAME } },
         { type: 'FILE_ADDED', file: { id: photo.id, kind: 'PHOTO', name: 'me.jpg' } },
@@ -304,7 +318,9 @@ describe('Follow-up files (integration)', () => {
       const { id } = (await upload(manager, 'kind=PHOTO&replace=true', bytes).expect(201))
         .body as FollowupFile;
       const after = await list();
-      expect([after.photo?.id, after.deleted.map((f) => f.id)]).toEqual([id, [old]]);
+      expect(after).toMatchObject({ photo: { id }, files: [] });
+      expect(await row(old)).toMatchObject({ deletedAt: expect.any(Date), deletedBy: manager.id });
+      expect((await manager.as.get(`${URL}/files/${old}/photo`)).status).toBe(404);
       expect((await history()).map((e) => [e.type, (e.file as { id: string }).id])).toEqual([
         ['FILE_DELETED', old],
         ['FILE_ADDED', id],
@@ -342,7 +358,7 @@ describe('Follow-up files (integration)', () => {
       const { files } = await list();
       expect(files.map((f) => f.status)).toEqual(['FAILED']);
       expect((await manager.as.delete(`${URL}/files/${files[0]!.id}`)).status).toBe(204);
-      expect(await list()).toMatchObject({ files: [], deleted: [] });
+      expect(await list()).toMatchObject({ files: [] });
     });
 
     it('takes 2 uploads per user and 4 in all at once, and counts one that is cut off no longer', async () => {
@@ -405,19 +421,100 @@ describe('Follow-up files (integration)', () => {
       expect(await h.ctx.prisma.followupAttachment.count()).toBe(3);
     });
 
-    it('lets the old photo come back when the new one could not be stored', async () => {
-      const old = await seed('CLEAN', { kind: 'PHOTO' });
-      vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('storage down'));
-      const res = await upload(manager, 'kind=PHOTO&replace=true', await photoBytes());
-      expect(codeOf(res)).toEqual([503, 'STORAGE_UNAVAILABLE']);
-      expect(await list()).toMatchObject({
-        photo: null,
-        files: [{ kind: 'PHOTO', status: 'FAILED' }],
-        deleted: [{ id: old }],
+    describe('a replacement that does not happen', () => {
+      let old: string;
+      const nothingHappened = async () => {
+        expect(await row(old)).toMatchObject({ status: 'CLEAN', deletedAt: null });
+        expect(await h.ctx.prisma.followupAttachment.count()).toBe(1);
+        expect(await history()).toEqual([]);
+        expect(await audits()).toEqual([]);
+      };
+      beforeEach(async () => {
+        old = await seed('CLEAN', { kind: 'PHOTO' });
       });
-      await manager.as.post(`${URL}/files/${old}/restore`).expect(200);
-      expect((await list()).photo?.id).toBe(old);
-      await trainer.as.get(`${URL}/files/${old}/photo`).expect(200);
+
+      it('refused by the check: the old photo stays', async () => {
+        const res = await upload(manager, 'kind=PHOTO&replace=true', Buffer.from('MZ'));
+        expect(codeOf(res)).toEqual([422, 'FILE_TYPE_NOT_ALLOWED']);
+        await nothingHappened();
+        expect(await queue()).toEqual([]);
+      });
+
+      it('storage fails: the old photo stays and opens, the new bytes are queued', async () => {
+        vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('storage down'));
+        expect(codeOf(await replace())).toEqual([503, 'STORAGE_UNAVAILABLE']);
+        await nothingHappened();
+        expect(await queue()).toMatchObject([{ due: true }]);
+        await trainer.as.get(`${URL}/files/${old}/photo`).expect(200);
+      });
+
+      it('the board becomes read-only meanwhile', async () => {
+        let waiting: unknown;
+        const seen = afterPut(async () => {
+          waiting = await queue();
+          await h.ctx.prisma.generation.update({
+            where: { id: h.generationId },
+            data: { status: 'ARCHIVED' },
+          });
+        });
+        expect(codeOf(await replace())).toEqual([409, 'GENERATION_ARCHIVED']);
+        await nothingHappened();
+        // For later while the upload runs, now that it failed.
+        expect(waiting).toEqual([{ id: seen.id, due: false }]);
+        expect(await queue()).toEqual([{ id: seen.id, due: true }]);
+      });
+
+      it('the last transaction fails: all of it is undone', async () => {
+        const audit = h.ctx.app.get(AuditService);
+        const record = audit.record.bind(audit);
+        vi.spyOn(audit, 'record').mockImplementation((entry, client) =>
+          entry.action === 'followup.file.uploaded'
+            ? Promise.reject(new Error('audit down'))
+            : record(entry, client),
+        );
+        const seen = afterPut(() => Promise.resolve());
+        expect((await replace()).status).toBe(500);
+        await nothingHappened();
+        expect(await queue()).toEqual([{ id: seen.id, due: true }]);
+      });
+
+      it('the worker removed the new bytes first', async () => {
+        afterPut(() => h.ctx.prisma.followupFileDeletion.deleteMany());
+        expect(codeOf(await replace())).toEqual([503, 'STORAGE_UNAVAILABLE']);
+        await nothingHappened();
+      });
+
+      it('someone else replaced the photo meanwhile: theirs stays', async () => {
+        let theirs = '';
+        const seen = afterPut(async () => {
+          theirs = ((await replace()).body as FollowupFile).id;
+        });
+        expect(codeOf(await replace())).toEqual([409, 'PHOTO_EXISTS']);
+        expect((await list()).photo?.id).toBe(theirs);
+        expect(await queue()).toEqual([{ id: seen.id, due: true }]);
+      });
+    });
+
+    it('replaces nothing when there is no photo, or it was deleted meanwhile', async () => {
+      const bytes = await photoBytes();
+      const { id } = (await upload(manager, 'kind=PHOTO&replace=true', bytes).expect(201))
+        .body as FollowupFile;
+      const put = storage.put.bind(storage);
+      vi.spyOn(storage, 'put').mockImplementationOnce(async (...args) => {
+        await manager.as.delete(`${URL}/files/${id}`).expect(204);
+        await put(...args);
+      });
+      const next = (await upload(manager, 'kind=PHOTO&replace=true', bytes).expect(201))
+        .body as FollowupFile;
+      expect(next.status).toBe('SCANNING');
+      expect((await list()).photo?.id).toBe(next.id);
+      expect(await readFile(stored(next.id))).toHaveLength(next.sizeBytes);
+      expect(await h.ctx.prisma.followupFileDeletion.count()).toBe(0);
+      expect((await history()).map((e) => e.type)).toEqual([
+        'FILE_ADDED',
+        'FILE_DELETED',
+        'FILE_ADDED',
+      ]);
     });
 
     it('queues the bytes when the generation is deleted during the upload', async () => {
@@ -472,95 +569,52 @@ describe('Follow-up files (integration)', () => {
     });
   });
 
-  describe('delete and restore', () => {
-    it('hides a file for 30 days; only who may delete sees and restores it', async () => {
-      const id = await seed();
+  describe('delete', () => {
+    it('is for good: gone from the list, not openable before the removal, no way back', async () => {
+      const id = await seed('CLEAN', { kind: 'PHOTO' });
       expect((await trainer.as.delete(`${URL}/files/${id}`)).status).toBe(403);
       await manager.as.delete(`${URL}/files/${id}`).expect(204);
       expect(codeOf(await manager.as.delete(`${URL}/files/${id}`))).toEqual([404, 'NOT_FOUND']);
 
-      const { files, deleted } = await list();
-      expect(files).toEqual([]);
-      expect(deleted).toMatchObject([{ id, deletedBy: { id: manager.id, name: 'b-manager' } }]);
-      expect(Date.parse(deleted[0]!.restorableUntil) - Date.parse(deleted[0]!.deletedAt)).toBe(
-        30 * DAY,
-      );
-      expect((await list(trainer)).deleted).toEqual([]);
-
-      expect((await trainer.as.post(`${URL}/files/${id}/restore`)).status).toBe(403);
-      const restored = await manager.as.post(`${URL}/files/${id}/restore`).expect(200);
-      expect(restored.body).toMatchObject({ id, status: 'CLEAN' });
-      expect(await list()).toMatchObject({ files: [restored.body], deleted: [] });
-      expect(codeOf(await manager.as.post(`${URL}/files/${id}/restore`))).toEqual([
-        409,
-        'FILE_NOT_RESTORABLE',
-      ]);
-      expect((await history()).map((e) => e.type)).toEqual(['FILE_DELETED', 'FILE_RESTORED']);
-      expect((await audits()).map((a) => a.action)).toEqual([
-        'followup.file.deleted',
-        'followup.file.restored',
-      ]);
+      expect(await list()).toEqual({ enabled: true, photo: null, files: [] });
+      // The worker has not run yet.
+      expect(existsSync(stored(id))).toBe(true);
+      expect(await row(id)).toMatchObject({
+        status: 'CLEAN',
+        deletedAt: expect.any(Date),
+        deletedBy: manager.id,
+        purgedAt: null,
+      });
+      for (const [method, path] of [
+        ['post', 'download'],
+        ['get', 'content'],
+        ['get', 'photo'],
+        ['get', 'thumbnail'],
+        ['post', 'restore'],
+      ] as const) {
+        expect([path, (await manager.as[method](`${URL}/files/${id}/${path}`)).status]).toEqual([
+          path,
+          404,
+        ]);
+      }
+      expect((await history()).map((e) => e.type)).toEqual(['FILE_DELETED']);
+      expect((await audits()).map((a) => a.action)).toEqual(['followup.file.deleted']);
     });
 
-    it('does not delete during the upload, nor restore what is gone or unsafe', async () => {
+    it('is recorded once when two people delete at the same moment', async () => {
+      const id = await seed();
+      const both = await Promise.all([1, 2].map(() => manager.as.delete(`${URL}/files/${id}`)));
+      expect(both.map((r) => r.status).toSorted()).toEqual([204, 404]);
+      expect(await audits()).toHaveLength(1);
+    });
+
+    it('waits for the end of an upload, and knows no other file', async () => {
       const uploading = await seed('UPLOADING');
       expect(codeOf(await manager.as.delete(`${URL}/files/${uploading}`))).toEqual([
         409,
         'FILE_NOT_READY',
       ]);
-      const gone = [
-        await seed('CLEAN', { deletedDaysAgo: 31 }),
-        await seed('CLEAN', { deletedDaysAgo: 1, purgedAt: new Date() }),
-        await seed('BLOCKED', { deletedDaysAgo: 1 }),
-        await seed('FAILED', { deletedDaysAgo: 1 }),
-      ];
-      expect((await list()).deleted).toEqual([]);
-      for (const id of gone) {
-        expect(codeOf(await manager.as.post(`${URL}/files/${id}/restore`))).toEqual([
-          409,
-          'FILE_NOT_RESTORABLE',
-        ]);
-      }
-      for (const [method, path] of [
-        ['delete', ''],
-        ['post', '/restore'],
-      ] as const) {
-        expect((await manager.as[method](`${URL}/files/${ZERO}${path}`)).status).toBe(404);
-      }
-      expect(await audits()).toEqual([]);
-    });
-
-    it('applies the limits again', async () => {
-      const file = await seed('CLEAN', { deletedDaysAgo: 1 });
-      const photo = await seed('CLEAN', { deletedDaysAgo: 1, kind: 'PHOTO' });
-      await seed('SCANNING', { kind: 'PHOTO' });
-      for (let i = 0; i < 20; i++) await seed();
-      expect(codeOf(await manager.as.post(`${URL}/files/${file}/restore`))).toEqual([
-        409,
-        'FILE_LIMIT',
-      ]);
-      expect(codeOf(await manager.as.post(`${URL}/files/${photo}/restore`))).toEqual([
-        409,
-        'PHOTO_EXISTS',
-      ]);
-    });
-
-    it('loses against a removal that holds the file', async () => {
-      const id = await seed('CLEAN', { deletedDaysAgo: 1 });
-      const owner = createOwnerTestClient();
-      try {
-        let response: Promise<Response> | undefined;
-        await owner.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT id FROM followup_attachments WHERE id = ${id}::uuid FOR UPDATE`;
-          response = manager.as.post(`${URL}/files/${id}/restore`).then((r) => r);
-          await waitForBlocked(tx);
-          await tx.followupAttachment.update({ where: { id }, data: { purgedAt: new Date() } });
-        });
-        expect(codeOf(await response!)).toEqual([409, 'FILE_NOT_RESTORABLE']);
-      } finally {
-        await owner.$disconnect();
-      }
-      expect(await row(id)).toMatchObject({ deletedAt: expect.any(Date), deletedBy: manager.id });
+      expect((await manager.as.delete(`${URL}/files/${ZERO}`)).status).toBe(404);
       expect(await audits()).toEqual([]);
     });
   });
@@ -726,7 +780,6 @@ describe('Follow-up files (integration)', () => {
   it('a graduated board can be read, not changed', async () => {
     const file = await seed();
     const photo = await seed('CLEAN', { kind: 'PHOTO' });
-    const deleted = await seed('CLEAN', { deletedDaysAgo: 1 });
     await h.ctx.prisma.generation.update({
       where: { id: h.generationId },
       data: { endDate: new Date('2026-11-03') },
@@ -735,7 +788,6 @@ describe('Follow-up files (integration)', () => {
       await upload(manager, 'kind=FILE', pdf()),
       await upload(manager, 'kind=PHOTO&replace=true', await photoBytes()),
       await manager.as.delete(`${URL}/files/${file}`),
-      await manager.as.post(`${URL}/files/${deleted}/restore`),
     ];
     const [first, ...others] = refused.map(codeOf);
     expect(first![0]).toBe(409);
@@ -787,7 +839,6 @@ describe('Follow-up files (integration)', () => {
         ['get', `files/${id}/thumbnail`],
         ['get', `files/${id}/content`],
         ['post', `files/${id}/download`],
-        ['post', `files/${id}/restore`],
         ['delete', `files/${id}`],
       ] as const;
       for (const [method, path] of calls) {
@@ -824,7 +875,6 @@ describe('Follow-up files (integration)', () => {
         enabled: false,
         photo: null,
         files: [],
-        deleted: [],
       });
       const off503 = [503, 'FILES_OFF'];
       expect(codeOf(await upload({ id: '', session, as }, 'kind=FILE', pdf()))).toEqual(off503);
@@ -832,7 +882,6 @@ describe('Follow-up files (integration)', () => {
       expect(codeOf(await as.get(`${URL}/files/${id}/photo`))).toEqual(off503);
       expect(codeOf(await as.get(`${URL}/files/${id}/thumbnail`))).toEqual(off503);
       expect(codeOf(await as.delete(`${URL}/files/${id}`))).toEqual(off503);
-      expect(codeOf(await as.post(`${URL}/files/${id}/restore`))).toEqual(off503);
       expect((await as.get(`${URL}/files/${id}/content`)).status).toBe(404);
       await as.get(`${URL}/cards/${cardId}`).expect(200);
       await as.get(`${URL}/cards/${cardId}/events`).expect(200);

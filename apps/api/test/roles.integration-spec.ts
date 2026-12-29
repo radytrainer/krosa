@@ -172,7 +172,6 @@ const ROUTES: Record<string, Policy> = {
   'POST /admin/followup/files/:id/download': 'followup.files.download',
   'GET /admin/followup/files/:id/content': 'followup.files.download',
   'DELETE /admin/followup/files/:id': 'followup.files.delete',
-  'POST /admin/followup/files/:id/restore': 'followup.files.delete',
   'GET /admin/followup/labels': 'followup.read',
   'POST /admin/followup/labels': 'followup.labels',
   'DELETE /admin/followup/labels/:id': 'followup.labels',

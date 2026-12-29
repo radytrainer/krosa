@@ -1,10 +1,16 @@
 'use client';
 
-import type { FollowupComment, FollowupCommentVersion, FollowupDoc } from '@ssrs/shared';
+import type {
+  FollowupCardEvent,
+  FollowupComment,
+  FollowupCommentVersion,
+  FollowupDoc,
+} from '@ssrs/shared';
 import {
   useInfiniteQuery,
   useMutation,
   useMutationState,
+  useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 import { MessageSquare, Pencil } from 'lucide-react';
@@ -15,7 +21,7 @@ import { setDraft, useDraftState } from '@/components/followup/comment-draft';
 import { CommentMarkdown } from '@/components/followup/comment-markdown';
 import { LazyCommentEditor } from '@/components/followup/lazy-comment-editor';
 import { commentError } from '@/components/followup/text';
-import { thread, type ThreadItem } from '@/components/followup/thread';
+import { itemId, thread, type CommentItem, type MoveItem } from '@/components/followup/thread';
 import { Spinner } from '@/components/app/loading';
 import { EmptyState, ErrorState, LoadingRows } from '@/components/app/states';
 import { useVisitState } from '@/components/app/use-visit-state';
@@ -36,6 +42,8 @@ import { cn } from '@/lib/utils';
 const PAGE_SIZE = 20;
 
 const commentsPath = (cardId: string) => `/admin/followup/cards/${cardId}/comments`;
+const eventsPath = (cardId: string) => `/admin/followup/cards/${cardId}/events`;
+const movesKey = (cardId: string) => [...apiKey(eventsPath(cardId)), 'moves'];
 
 /**
  * Saves a comment, clears its draft and loads the thread (and the board's counts) again. All of it
@@ -52,6 +60,8 @@ function useSaveComment(cardId: string, path: string, method: 'POST' | 'PATCH') 
       toast.success('Comment saved.');
       void queryClient.invalidateQueries({ queryKey: apiKey('/admin/followup/boards') });
       if (method === 'POST') setDraft(queryClient, path, { doc: null, focus: false });
+      // Someone may have moved the student meanwhile.
+      void queryClient.invalidateQueries({ queryKey: movesKey(cardId) });
       await queryClient.invalidateQueries({ queryKey: apiKey(commentsPath(cardId)) });
       // An edit closes once the thread has the new text.
       if (method === 'PATCH') setDraft(queryClient, path, null);
@@ -72,6 +82,27 @@ function useSaveComment(cardId: string, path: string, method: 'POST' | 'PATCH') 
       setDraft(queryClient, path, null);
     },
   };
+}
+
+/** Every move out and back, newest first. */
+function useMoves(cardId: string) {
+  const path = eventsPath(cardId);
+  return useQuery({
+    queryKey: movesKey(cardId),
+    queryFn: async () => {
+      const moves: FollowupCardEvent[] = [];
+      // One page, but for a student moved more than a hundred times.
+      for (let page = 1; ; page++) {
+        const { data, meta } = await apiFetch<Paginated<FollowupCardEvent>>(
+          `${path}${qs({ page, pageSize: 100, moves: true })}`,
+        );
+        moves.push(...data);
+        if (data.length === 0 || meta.page * meta.pageSize >= meta.total) return moves;
+      }
+    },
+    staleTime: 0,
+    refetchOnReconnect: false,
+  });
 }
 
 function CommentText({ comment }: { comment: { doc: FollowupDoc | null; body: string } }) {
@@ -99,13 +130,21 @@ export function Comments({ cardId, canWrite }: { cardId: string; canWrite: boole
       refetchOnReconnect: false,
     },
   );
-  const items = data ? thread(data.pages.flatMap((p) => p.data)) : [];
+  const moves = useMoves(cardId);
+  const items = data
+    ? thread(
+        data.pages.flatMap((p) => p.data),
+        moves.data,
+        !hasNextPage,
+      )
+    : [];
 
   const box = useRef<HTMLDivElement>(null);
   /** Measured from the bottom, which stays in place when earlier comments come in on top. */
   const fromBottom = useRef(0);
   const lastNewest = useRef<string | undefined>(undefined);
-  const newest = items.at(-1)?.comment.id;
+  const latest = items.at(-1);
+  const newest = latest && itemId(latest);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -134,6 +173,15 @@ export function Comments({ cardId, canWrite }: { cardId: string; canWrite: boole
       <h2 id="comments-title" className="border-b px-3 py-2.5 text-base font-semibold">
         Comments
       </h2>
+      {/* Not in the thread, which opens at its end. */}
+      {data && moves.error ? (
+        <p role="alert" className="border-b px-3 py-1.5 text-xs text-muted-foreground">
+          Moves out and back could not be loaded.{' '}
+          <Button variant="link" size="xs" onClick={() => moves.refetch()}>
+            Try again
+          </Button>
+        </p>
+      ) : null}
       <div
         ref={box}
         role="region"
@@ -173,9 +221,13 @@ export function Comments({ cardId, canWrite }: { cardId: string; canWrite: boole
           <EmptyState icon={<MessageSquare className="size-8" />} title="No comments yet" />
         ) : (
           <ul aria-label="Comments">
-            {items.map((item) => (
-              <Comment key={item.comment.id} cardId={cardId} item={item} canWrite={canWrite} />
-            ))}
+            {items.map((item) =>
+              'move' in item ? (
+                <Move key={itemId(item)} item={item} />
+              ) : (
+                <Comment key={itemId(item)} cardId={cardId} item={item} canWrite={canWrite} />
+              ),
+            )}
           </ul>
         )}
       </div>
@@ -196,13 +248,45 @@ export function Comments({ cardId, canWrite }: { cardId: string; canWrite: boole
   );
 }
 
+function Day({ day }: { day: string | null }) {
+  return day ? (
+    <p className="my-3 text-center text-xs">
+      <span className="inline-block rounded-full bg-card px-2.5 py-1 font-medium text-muted-foreground ring-1 ring-foreground/10">
+        {day}
+      </span>
+    </p>
+  ) : null;
+}
+
+/** Not a comment: a dark line in the middle, where a day is a light one. */
+function Move({ item: { move, day } }: { item: MoveItem }) {
+  return (
+    <li className="mt-3 first:mt-0">
+      <Day day={day} />
+      <p className="text-center text-xs">
+        <span className="inline-block max-w-full rounded-2xl bg-muted-foreground px-3 py-1 wrap-anywhere text-card">
+          <span className="font-semibold">{move.actor.name}</span>{' '}
+          {move.type === 'MOVED_OUT' ? 'moved the student out' : 'moved the student back in'}{' '}
+          <time
+            dateTime={move.createdAt}
+            title={formatDateTime(move.createdAt)}
+            className="ml-1 whitespace-nowrap"
+          >
+            {formatTime(move.createdAt)}
+          </time>
+        </span>
+      </p>
+    </li>
+  );
+}
+
 function Comment({
   cardId,
   item: { comment, day, first, last, tone },
   canWrite,
 }: {
   cardId: string;
-  item: ThreadItem;
+  item: CommentItem;
   canWrite: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -214,13 +298,7 @@ function Comment({
   const own = comment.isOwn;
   return (
     <li className={first ? 'mt-3 first:mt-0' : 'mt-1'}>
-      {day ? (
-        <p className="my-3 text-center text-xs">
-          <span className="inline-block rounded-full bg-card px-2.5 py-1 font-medium text-muted-foreground ring-1 ring-foreground/10">
-            {day}
-          </span>
-        </p>
-      ) : null}
+      <Day day={day} />
       {editing ? (
         <div className="space-y-2 rounded-xl bg-card p-2.5 ring-1 ring-foreground/10">
           <p className="text-sm font-medium">Edit your comment</p>

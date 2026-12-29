@@ -6,7 +6,7 @@ import {
   type FollowupFiles,
 } from '@ssrs/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { followupError } from '@/components/followup/text';
 import { ApiError, apiFetch, apiUpload, openDownload } from '@/lib/api';
@@ -67,14 +67,10 @@ function fileProblem(file: File, kind: FollowupFileKind): string | null {
 }
 
 /** Why the server refused an upload, in words that fit what was sent. */
-function uploadError(error: Error, kind: FollowupFileKind, replace: boolean): string {
+function uploadError(error: Error, kind: FollowupFileKind): string {
   if (error instanceof ApiError) {
     if (error.status === 429) return 'Too many uploads at the moment. Try again in a moment.';
     if (kind === 'PHOTO' && error.code === 'FILE_TYPE_NOT_ALLOWED') return PHOTO_ONLY;
-    // The old photo is deleted before the new one is stored.
-    if (replace && error.code === 'STORAGE_UNAVAILABLE') {
-      return `${followupError(error)} The previous photo is under Deleted files and can be restored.`;
-    }
   }
   return followupError(error);
 }
@@ -97,9 +93,7 @@ export function useFileUpload(cardId: string, kind: FollowupFileKind) {
     // After a refusal too: the list may hold a failed upload, or a photo someone else added.
     onSettled: refresh,
   });
-  const refused = send.error
-    ? uploadError(send.error, kind, send.variables?.replace ?? false)
-    : null;
+  const refused = send.error ? uploadError(send.error, kind) : null;
   return {
     start(file: File, replace = false) {
       const found = fileProblem(file, kind);
@@ -140,12 +134,23 @@ export function useDeleteFile(cardId: string, file: FollowupFile) {
   );
 }
 
-export function useRestoreFile(cardId: string, file: FollowupFile) {
-  return useFileAction(
-    cardId,
-    () => apiFetch(`/admin/followup/files/${file.id}/restore`, { method: 'POST' }),
-    file.kind === 'PHOTO' ? 'Photo restored.' : 'File restored.',
-  );
+/**
+ * A deleted file takes its "…" button with it, and the focus on that: `target` gets it, unless the
+ * user has gone on to something else. Call the result with the file's id once it is deleted.
+ */
+export function useFocusAfterDelete(
+  files: (FollowupFile | null)[] | undefined,
+  target: RefObject<HTMLElement | null>,
+) {
+  const deleted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deleted.current || !files || files.some((f) => f?.id === deleted.current)) return;
+    deleted.current = null;
+    if (document.activeElement === document.body) target.current?.focus();
+  }, [files, target]);
+  return (id: string) => {
+    deleted.current = id;
+  };
 }
 
 export function useDownloadFile(cardId: string, file: FollowupFile) {

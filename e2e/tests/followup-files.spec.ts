@@ -109,10 +109,14 @@ async function api(page: Page, method: string, path: string, data?: unknown) {
 }
 
 const files = (page: Page) => page.getByRole('list', { name: 'Files', exact: true });
-const deletedFiles = (page: Page) => page.getByRole('list', { name: 'Deleted files' });
 const row = (list: Locator, name: string) => list.getByRole('listitem').filter({ hasText: name });
 const photo = (page: Page) => page.getByRole('img', { name: `Photo of ${STUDENT.name}` });
 const uploadButton = (page: Page) => page.getByRole('button', { name: 'Upload file' });
+/** Opens the "…" menu of a file (or of the photo) and gives its items. */
+async function menu(from: Page | Locator, page: Page, name: string | RegExp = /^Actions for/) {
+  await from.getByRole('button', { name }).click();
+  return page.getByRole('menu').getByRole('menuitem');
+}
 const refusal = (page: Page) => page.getByRole('alert').filter({ hasText: 'Not uploaded' });
 
 /** Clicks a button that opens the file dialog, and chooses a file. */
@@ -166,7 +170,9 @@ test('1. a trainer adds a photo and files, and downloads one once it is checked'
   await expect(planRow).toContainText(TRAINER.name);
   await expect(planRow).toContainText('Ready', SCANNED);
   const download = trainer.waitForEvent('download');
-  await planRow.getByRole('button', { name: /^Download/ }).click();
+  const own = await menu(planRow, trainer);
+  await expect(own).toHaveText(['Download']); // deleting is not the Trainer's
+  await own.click();
   const saved = await download;
   expect(saved.suggestedFilename()).toBe(PLAN);
   expect(readFileSync(await saved.path()).equals(plan)).toBe(true);
@@ -177,7 +183,7 @@ test('1. a trainer adds a photo and files, and downloads one once it is checked'
   await expect(row(files(trainer), BIG)).toContainText('10.0 MB');
 
   // Deleting and replacing are the Manager's and the Coordinator's.
-  await expect(trainer.getByRole('button', { name: /^(Delete|Replace|Restore)/ })).toHaveCount(0);
+  await expect(trainer.getByRole('button', { name: 'Photo actions' })).toHaveCount(0);
   const list = (await (
     await api(trainer, 'GET', `/admin/followup/cards/${cardId}/files`)
   ).json()) as {
@@ -207,43 +213,50 @@ test('2. a wrong type, a macro and a too large file are refused; a virus is bloc
   await expect(refusal(trainer)).toHaveCount(0);
   const infected = row(files(trainer), INFECTED);
   await expect(infected).toContainText('Blocked: a virus was found', SCANNED);
-  await expect(infected.getByRole('button', { name: /^Download/ })).toHaveCount(0);
+  await expect(infected.getByRole('button')).toHaveCount(0); // nothing a Trainer may do with it
 });
 
-test('3. a manager replaces the photo, deletes a file and restores it', async () => {
+test('3. a manager replaces the photo and deletes files, both for good', async () => {
   test.setTimeout(180_000);
   await manager.goto(`/admin/followup/cards/${cardId}`);
   await expect(photo(manager)).toBeVisible();
   await expect(manager.getByRole('alertdialog')).toHaveCount(0); // nothing opens by itself
-  await manager.getByRole('button', { name: 'Replace photo' }).click();
+  await expect(manager.getByRole('menu')).toHaveCount(0);
+  const photoItems = await menu(manager, manager, 'Photo actions');
+  await expect(photoItems).toHaveText(['Replace photo', 'Delete photo']);
+  await photoItems.first().click();
   const confirm = manager.getByRole('alertdialog');
-  await expect(confirm).toContainText('the current photo moves to “Deleted files”');
-  await expect(confirm).toContainText('restored for 30 days');
+  await expect(confirm).toContainText('deleted for good and cannot be restored');
+  await expect(confirm).toContainText('the card has no photo');
   const choose = confirm.getByRole('button', { name: 'Choose a new photo' });
   await pick(manager, choose, 'newer.png', png(200, [160, 60, 20]), 'image/png');
   await expect(confirm).toHaveCount(0);
   await expect(photo(manager)).toHaveJSProperty('naturalWidth', 200, SCANNED);
 
-  const planRow = row(files(manager), PLAN);
-  await planRow.getByRole('button', { name: /^Delete/ }).click();
-  await expect(confirm).toContainText(PLAN);
-  await expect(confirm).toContainText('restored for 30 days');
+  const bigRow = row(files(manager), BIG);
+  await expect(bigRow).toContainText('Ready', SCANNED);
+  const items = await menu(bigRow, manager);
+  await expect(items).toHaveText(['Download', 'Delete']);
+  await items.last().click();
+  await expect(confirm).toContainText(BIG);
+  await expect(confirm).toContainText('deleted for good and cannot be restored');
+  // Cancelling keeps the file and gives the focus back.
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(bigRow.getByRole('button', { name: /^Actions for/ })).toBeFocused();
+  await (await menu(bigRow, manager)).last().click();
   await confirm.getByRole('button', { name: 'Delete file' }).click();
-  await expect(planRow).toHaveCount(0);
-  await manager.getByText(/^Deleted files \(2\)$/).click(); // the first photo and the plan
-  await row(deletedFiles(manager), PLAN)
-    .getByRole('button', { name: /^Restore/ })
-    .click();
-  await expect(planRow).toContainText('Ready');
-  await expect(row(deletedFiles(manager), PLAN)).toHaveCount(0);
+  await expect(bigRow).toHaveCount(0);
+  // Its button is gone: the focus goes to the section's heading.
+  await expect(manager.getByRole('heading', { name: 'Files' }).locator('span')).toBeFocused();
 
-  // A blocked file is gone for good.
   const infected = row(files(manager), INFECTED);
-  await infected.getByRole('button', { name: /^Delete/ }).click();
-  await expect(confirm).toContainText('cannot be restored');
+  const only = await menu(infected, manager);
+  await expect(only).toHaveText(['Delete']); // a blocked file cannot be opened
+  await only.click();
   await confirm.getByRole('button', { name: 'Delete file' }).click();
   await expect(infected).toHaveCount(0);
-  await expect(row(deletedFiles(manager), INFECTED)).toHaveCount(0);
+  await expect(manager.getByText(/Deleted files|Restore/)).toHaveCount(0);
 });
 
 test('4. the board shows the photo, and board and card fit a phone', async ({}, info) => {
@@ -322,11 +335,11 @@ test('6. a graduated generation: files can be opened, not changed', async () => 
   await expect(manager.getByText('Read-only', { exact: true })).toBeVisible();
   await expect(photo(manager)).toBeVisible();
   await expect(
-    manager.getByRole('button', { name: /^(Add photo|Upload|Replace|Delete|Restore)/ }),
+    manager.getByRole('button', { name: /^(Add photo|Upload|Photo actions)/ }),
   ).toHaveCount(0);
   const download = manager.waitForEvent('download');
-  await row(files(manager), PLAN)
-    .getByRole('button', { name: /^Download/ })
-    .click();
+  const items = await menu(row(files(manager), PLAN), manager);
+  await expect(items).toHaveText(['Download']);
+  await items.click();
   expect((await download).suggestedFilename()).toBe(PLAN);
 });

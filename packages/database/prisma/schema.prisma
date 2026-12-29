@@ -1465,7 +1465,7 @@ model FollowupAttachment {
   uploadedBy  String                   @map("uploaded_by") @db.Uuid
   createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   scannedAt   DateTime?                @map("scanned_at") @db.Timestamptz(3)
-  /// Hidden from then on; can be restored for 30 days.
+  /// Nobody can open it from then on; the worker removes the stored file.
   deletedAt   DateTime?                @map("deleted_at") @db.Timestamptz(3)
   deletedBy   String?                  @map("deleted_by") @db.Uuid
   /// The bytes are gone from storage.

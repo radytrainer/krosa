@@ -184,15 +184,4 @@ export class FollowupFilesController {
   ) {
     return this.files.delete(id, user, requestMeta(req));
   }
-
-  @Post('files/:id/restore')
-  @RequirePermission('followup.files.delete')
-  @HttpCode(HttpStatus.OK)
-  restore(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: AuthUser,
-    @Req() req: Request,
-  ) {
-    return this.files.restore(id, user, requestMeta(req));
-  }
 }

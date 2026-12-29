@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { FollowupCard as CardRow, Prisma } from '@ssrs/database';
 import {
+  FOLLOWUP_MOVE_EVENTS,
   FOLLOWUP_REASON_DOC_LIMITS,
   FOLLOWUP_REASON_MAX,
   generationStatus,
@@ -22,15 +23,11 @@ import { isUUID } from 'class-validator';
 import { AcademicGuardService } from '../academic/academic-guard.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import {
-  paginated,
-  skipTake,
-  type Paginated,
-  type PaginationQueryDto,
-} from '../common/pagination.js';
+import { paginated, skipTake, type Paginated } from '../common/pagination.js';
 import { isLockTimeout, isUniqueViolation } from '../common/prisma-errors.js';
 import type { RequestMeta } from '../common/request-meta.js';
 import { PrismaService } from '../infra/prisma.service.js';
+import type { FollowupEventsQueryDto } from './followup-cards.dto.js';
 import { storedDoc, toRichText } from './followup-rich-text.js';
 import { FollowupViewAudit } from './followup-view-audit.js';
 import {
@@ -250,12 +247,15 @@ export class FollowupCardsService {
 
   async events(
     id: string,
-    query: PaginationQueryDto,
+    query: FollowupEventsQueryDto,
     actor: AuthUser,
     meta: RequestMeta,
   ): Promise<Paginated<FollowupCardEvent>> {
     await this.views.record(id, actor, meta);
-    const where = { cardId: id };
+    const where: Prisma.FollowupCardEventWhereInput = {
+      cardId: id,
+      ...(query.moves === 'true' && { type: { in: [...FOLLOWUP_MOVE_EVENTS] } }),
+    };
     const [rows, total] = await Promise.all([
       this.prisma.client.followupCardEvent.findMany({
         where,

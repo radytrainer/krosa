@@ -454,6 +454,18 @@ test('4. a manager assigns the tutor and moves the card; each opening asks once'
   await confirm.getByRole('button', { name: 'Move out' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(manager.getByRole('button', { name: 'Move back' })).toBeVisible();
+  // The move stands at the end of the thread, and is nobody's comment.
+  const lastItem = comments(manager).getByRole('listitem').last();
+  await expect(lastItem).toContainText('moved the student out');
+  await expect(lastItem).toBeInViewport();
+  await expect(lastItem.getByRole('button')).toHaveCount(0);
+  await manager.getByRole('button', { name: 'Move back' }).click();
+  await confirm.getByRole('button', { name: 'Move back' }).click();
+  await expect(lastItem).toContainText('moved the student back in');
+  await manager.getByRole('button', { name: 'Move out' }).click();
+  await confirm.getByRole('button', { name: 'Move out' }).click();
+  await expect(lastItem).toContainText('moved the student out');
+  await expect(comments(manager)).not.toContainText(/Assigned|Label|Tutor changed/);
 
   // One opening is one audit entry: the changes above never ask for the card again.
   const cardId = cardUrl.split('/').at(-1);

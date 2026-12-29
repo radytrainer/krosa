@@ -33,8 +33,12 @@ function useCardChange(cardId: string, success: string) {
   const path = `/admin/followup/cards/${cardId}`;
   return useMutation<FollowupCard, Error, { route?: string; init: RequestInit }>({
     mutationFn: ({ route = '', init }) => apiFetch<FollowupCard>(`${path}${route}`, init),
-    onSuccess: (card) => {
+    onSuccess: (card, { route }) => {
       queryClient.setQueryData(apiKey(path), card);
+      // The comment thread shows the moves.
+      if (route === '/move') {
+        void queryClient.invalidateQueries({ queryKey: apiKey(`${path}/events`) });
+      }
       void queryClient.invalidateQueries({ queryKey: apiKey('/admin/followup/boards') });
       toast.success(success);
     },

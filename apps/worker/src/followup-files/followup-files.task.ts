@@ -6,7 +6,6 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import type { Prisma } from '@ssrs/database';
-import { FOLLOWUP_FILE_RESTORE_DAYS } from '@ssrs/shared';
 import type { FileStorage, ScanResult } from '@ssrs/storage';
 import { PrismaService } from '../infra/prisma.service.js';
 
@@ -18,7 +17,6 @@ const INTERVAL_MS = 15_000;
 const GIVE_UP_MS = 60 * 60_000;
 /** A storage that cannot be asked says nothing about the file: it gets longer. */
 const GIVE_UP_ERRORS_MS = 24 * 60 * 60_000;
-const RESTORE_MS = FOLLOWUP_FILE_RESTORE_DAYS * 24 * 60 * 60_000;
 /** Files per step and run; the rest waits for the next run. */
 const BATCH = 200;
 /** One removal: the storage is called while the row is locked. */
@@ -78,7 +76,8 @@ export class FollowupFilesTask implements OnApplicationBootstrap, OnApplicationS
 
   private async takeScanResults(storage: FileStorage): Promise<void> {
     const files = await this.prisma.client.followupAttachment.findMany({
-      where: { status: 'SCANNING' },
+      // A deleted file needs no result, and its bytes may be gone.
+      where: { status: 'SCANNING', deletedAt: null },
       select: { id: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
       take: BATCH,
@@ -118,14 +117,11 @@ export class FollowupFilesTask implements OnApplicationBootstrap, OnApplicationS
     if (count > 0) this.logger.warn(`${count} unfinished follow-up uploads marked as failed`);
   }
 
-  /** Blocked and failed files at once; deleted files when they can no longer be restored. */
+  /** Deleted, blocked and failed files. One whose removal fails is tried again on the next run. */
   private async purge(storage: FileStorage): Promise<void> {
     const removable: Prisma.FollowupAttachmentWhereInput = {
       purgedAt: null,
-      OR: [
-        { status: { in: ['BLOCKED', 'FAILED'] } },
-        { deletedAt: { lte: new Date(Date.now() - RESTORE_MS) } },
-      ],
+      OR: [{ status: { in: ['BLOCKED', 'FAILED'] } }, { deletedAt: { not: null } }],
     };
     const files = await this.prisma.client.followupAttachment.findMany({
       where: removable,
@@ -135,7 +131,7 @@ export class FollowupFilesTask implements OnApplicationBootstrap, OnApplicationS
     });
     await this.each(files, 'removal', ({ id }) =>
       this.prisma.client.$transaction(async (tx) => {
-        // A restore may have come first: look again once the row is ours.
+        // The row may be gone with its generation: look again once the row is ours.
         await tx.$queryRaw`SELECT id FROM followup_attachments WHERE id = ${id}::uuid FOR UPDATE`;
         if ((await tx.followupAttachment.count({ where: { id, ...removable } })) === 0) return;
         await storage.delete(id);
@@ -144,24 +140,22 @@ export class FollowupFilesTask implements OnApplicationBootstrap, OnApplicationS
     );
   }
 
-  /** Files whose row is gone (a deleted generation). */
+  /** Files without a row: a deleted generation, or an upload that did not end. Some are for later. */
   private async emptyQueue(storage: FileStorage): Promise<void> {
-    const queued = await this.prisma.client.followupFileDeletion.findMany({
-      orderBy: { queuedAt: 'asc' },
-      take: BATCH,
-    });
-    await this.each(
-      queued.map((q) => ({ id: q.attachmentId })),
-      'removal',
-      ({ id }) =>
-        this.prisma.client.$transaction(async (tx) => {
-          // Locked: an upload that ends right now queues the id again after this.
-          await tx.$queryRaw`
+    const queued = await this.prisma.client.$queryRaw<{ id: string }[]>`
+      SELECT attachment_id AS id FROM followup_file_deletions
+       WHERE queued_at <= now() ORDER BY queued_at LIMIT ${BATCH}`;
+    await this.each(queued, 'removal', ({ id }) =>
+      this.prisma.client.$transaction(async (tx) => {
+        // Locked: an upload that ends right now queues the id again after this.
+        const mine = await tx.$queryRaw<unknown[]>`
             SELECT attachment_id FROM followup_file_deletions
-             WHERE attachment_id = ${id}::uuid FOR UPDATE`;
-          await storage.delete(id);
-          await tx.followupFileDeletion.deleteMany({ where: { attachmentId: id } });
-        }, REMOVE_TX),
+             WHERE attachment_id = ${id}::uuid AND queued_at <= now() FOR UPDATE`;
+        // A replacement photo may have been taken into use meanwhile.
+        if (mine.length === 0) return;
+        await storage.delete(id);
+        await tx.followupFileDeletion.deleteMany({ where: { attachmentId: id } });
+      }, REMOVE_TX),
     );
   }
 

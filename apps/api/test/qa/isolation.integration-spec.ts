@@ -78,15 +78,16 @@ describe('QA B: authorization and data isolation', () => {
     // tutors 1, cards 6, comments 4, students 3, student-syncs 1) = 111 admin, 129 in all.
     // Follow-up photo and files 8 since 2026-12-28 (files of a card 2, one file 6) = 119 admin, 137 in
     // all. Follow-up labels 5 since 2026-12-29 (labels 3, on a card 2) = 124 admin, 142 in all.
+    // The restore of a follow-up file went on 2026-12-29 = 123 admin, 141 in all.
     const MONITORING_ROUTES = [
       '/api/v1/admin/monitoring/generations',
       '/api/v1/admin/monitoring/terms/:generationId/:termNumber/subjects',
       '/api/v1/admin/monitoring/subjects/summary',
       '/api/v1/admin/monitoring/subjects/students',
     ];
-    it('sanity: the live route list matches the documented 142 routes', () => {
+    it('sanity: the live route list matches the documented 141 routes', () => {
       const routes = liveRoutes(ctx);
-      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(124);
+      expect(routes.filter((r) => r.path.startsWith('/api/v1/admin'))).toHaveLength(123);
       expect(routes.filter((r) => r.path.startsWith('/api/v1/student'))).toHaveLength(5);
       const integration = routes.filter((r) => r.path.startsWith('/api/v1/integration'));
       expect(integration.map((r) => `${r.method} ${r.path}`).toSorted()).toEqual([
@@ -95,7 +96,7 @@ describe('QA B: authorization and data isolation', () => {
         'get /api/v1/integration/students/:studentId',
         'get /api/v1/integration/students/:studentId/sync',
       ]);
-      expect(routes).toHaveLength(142);
+      expect(routes).toHaveLength(141);
       // The four monitoring routes are live GETs, so B-01 and B-02 below cover them.
       const gets = new Set(routes.filter((r) => r.method === 'get').map((r) => r.path));
       for (const path of MONITORING_ROUTES) expect(gets.has(path), path).toBe(true);

@@ -6,6 +6,7 @@ import {
   FOLLOWUP_REASON_DOC_LIMITS,
   FOLLOWUP_REASON_MAX,
   type FollowupBlock,
+  type FollowupCardEvent,
   type FollowupComment,
   type FollowupDoc,
 } from '@ssrs/shared';
@@ -294,7 +295,7 @@ test('the thread: reading order, days, groups, and no comment twice', () => {
     at('2', 'a', time(4, 11)),
     at('1', 'a', time(4, 10)),
   ];
-  const shown = thread(newestFirst, now);
+  const shown = thread(newestFirst, [], true, now).filter((i) => 'comment' in i);
   assert.deepEqual(
     shown.map(({ comment, day, first, last }) => [comment.id, day, first, last]),
     [
@@ -305,4 +306,40 @@ test('the thread: reading order, days, groups, and no comment twice', () => {
     ],
   );
   assert.equal(shown[0]!.tone, shown[2]!.tone);
+});
+
+test('the thread: moves lie between the comments by time', () => {
+  const now = new Date(2027, 0, 5, 12);
+  const time = (day: number, hour: number) => new Date(2027, 0, day, hour).toISOString();
+  const comment = (id: string, day: number, hour: number) =>
+    ({ id, author: { id: 'a', name: 'a' }, createdAt: time(day, hour) }) as FollowupComment;
+  const move = (id: string, day: number, hour: number) =>
+    ({ id, type: 'MOVED_OUT', createdAt: time(day, hour) }) as FollowupCardEvent;
+  const shown = (...[comments, moves, complete]: Parameters<typeof thread>) =>
+    thread(comments, moves, complete, now).map((i) =>
+      'move' in i ? [i.move.id, i.day] : [i.comment.id, i.day, i.first, i.last],
+    );
+  const comments = [comment('c3', 4, 12), comment('c2', 4, 10), comment('c1', 4, 9)];
+  const moves = [move('m3', 5, 8), move('m2', 4, 11), move('m1', 3, 8)];
+  const later = [
+    // The move in between ends the run of one person's comments.
+    ['c2', null, false, true],
+    ['m2', null],
+    ['c3', null, true, true],
+    ['m3', 'Today'],
+  ];
+  assert.deepEqual(shown(comments, moves, true), [
+    ['m1', '03 Jan 2027'],
+    ['c1', '04 Jan 2027', true, false],
+    ...later,
+  ]);
+  // Earlier comments are left to load: the move from before them waits.
+  assert.deepEqual(shown(comments, moves, false), [['c1', '04 Jan 2027', true, false], ...later]);
+  assert.deepEqual(shown([], moves, true), [
+    ['m1', '03 Jan 2027'],
+    ['m2', '04 Jan 2027'],
+    ['m3', 'Today'],
+  ]);
+  // Not loaded, or refused: the comments alone.
+  assert.equal(shown(comments, undefined, true).length, 3);
 });

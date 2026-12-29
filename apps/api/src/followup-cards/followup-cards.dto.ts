@@ -13,6 +13,7 @@ import {
 } from '@ssrs/shared';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsUUID, Matches, ValidateBy, ValidateIf } from 'class-validator';
+import { PaginationQueryDto } from '../common/pagination.js';
 import { SearchStudentsQueryDto } from '../integration/integration.dto.js';
 
 /** Not blank, at most `max` characters counted like PostgreSQL's char_length (code points). */
@@ -28,6 +29,13 @@ const TextUpTo = (max: number) =>
 
 /** The integration search's `q`: trimmed, NFC, 2 to 100 characters. */
 export class FollowupSearchQueryDto extends PickType(SearchStudentsQueryDto, ['q'] as const) {}
+
+export class FollowupEventsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: 'Only moves out and back' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  moves?: 'true' | 'false';
+}
 
 export class MoveFollowupCardDto implements MoveFollowupCardBody {
   @ApiProperty({ enum: FOLLOWUP_CARD_STATUSES })
@@ -86,7 +94,7 @@ export class UploadFollowupFileQueryDto {
 
   @ApiPropertyOptional({
     enum: ['true', 'false'],
-    description: 'A photo only: delete the current one',
+    description: 'A photo only: delete the current one for good',
   })
   @IsOptional()
   @IsIn(['true', 'false'])

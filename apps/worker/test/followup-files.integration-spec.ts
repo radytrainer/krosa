@@ -6,11 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { FollowupAttachmentStatus, PrismaClient } from '@ssrs/database';
-import {
-  assertTestAppDatabaseUrl,
-  createOwnerTestClient,
-  truncateAllTables,
-} from '@ssrs/database/testing';
+import { assertTestAppDatabaseUrl, truncateAllTables } from '@ssrs/database/testing';
 import { loadRootEnv } from '@ssrs/shared/node';
 import type { FileStorage, ScanResult } from '@ssrs/storage';
 import { loadWorkerEnv } from '../src/config/env.js';
@@ -135,7 +131,7 @@ describe('Follow-up files task (integration)', () => {
       brokenDay: await add('SCANNING', { ageMinutes: 24 * 60 + 1 }),
       deleted: await add('SCANNING', { deletedDaysAgo: 1 }),
     };
-    scans({
+    const spy = scans({
       [ids.clean]: 'CLEAN',
       [ids.threat]: 'THREAT',
       [ids.failed]: 'FAILED',
@@ -145,6 +141,8 @@ describe('Follow-up files task (integration)', () => {
       [ids.deleted]: 'CLEAN',
     });
     await task.run();
+    // The bytes of a deleted file may be gone: its scan is not asked for.
+    expect(spy).not.toHaveBeenCalledWith(ids.deleted);
     const kept = { purged: false, stored: true };
     const gone = { purged: true, stored: false };
     expect({
@@ -166,7 +164,7 @@ describe('Follow-up files task (integration)', () => {
       broken: { status: 'SCANNING', scanned: false, ...kept },
       brokenLate: { status: 'SCANNING', scanned: false, ...kept },
       brokenDay: { status: 'FAILED', scanned: false, ...gone },
-      deleted: { status: 'CLEAN', scanned: true, ...kept },
+      deleted: { status: 'SCANNING', scanned: false, ...gone },
     });
   });
 
@@ -180,13 +178,13 @@ describe('Follow-up files task (integration)', () => {
     expect(await row(old)).toMatchObject({ status: 'FAILED', purged: true, stored: false });
   });
 
-  it('removes deleted files after 30 days, and tries a failed removal again', async () => {
-    const [recent, old, stuck] = [
+  it('removes a deleted file on the next run, tries a failed removal again, keeps the others', async () => {
+    const [deleted, longAgo, stuck] = [
+      await add('CLEAN', { deletedDaysAgo: 0 }),
       await add('CLEAN', { deletedDaysAgo: 29 }),
-      await add('CLEAN', { deletedDaysAgo: 31 }),
-      await add('CLEAN', { deletedDaysAgo: 32 }),
+      await add('CLEAN', { deletedDaysAgo: 0 }),
     ];
-    const current = await add('CLEAN');
+    const current = await add('CLEAN', { ageMinutes: 60 * 24 * 60 });
     const remove = storage.delete.bind(storage);
     const spy = vi
       .spyOn(storage, 'delete')
@@ -194,42 +192,14 @@ describe('Follow-up files task (integration)', () => {
         id === stuck ? Promise.reject(new Error('storage down')) : remove(id),
       );
     await task.run();
-    for (const id of [recent, current, stuck]) {
-      expect(await row(id)).toMatchObject({ status: 'CLEAN', purged: false, stored: true });
+    for (const id of [deleted, longAgo]) {
+      expect(await row(id)).toMatchObject({ status: 'CLEAN', purged: true, stored: false });
     }
-    expect(await row(old)).toMatchObject({ purged: true, stored: false });
+    expect(await row(stuck)).toMatchObject({ purged: false, stored: true });
     spy.mockRestore();
     await task.run();
     expect(await row(stuck)).toMatchObject({ purged: true, stored: false });
-  });
-
-  it('keeps a file that is restored while the removal waits for it', async () => {
-    const id = await add('CLEAN', { deletedDaysAgo: 31 });
-    const owner = createOwnerTestClient();
-    try {
-      let run: Promise<void> | undefined;
-      await owner.$transaction(async (tx) => {
-        await tx.followupAttachment.update({
-          where: { id },
-          data: { deletedAt: null, deletedBy: null },
-        });
-        run = task.run();
-        await expect
-          .poll(
-            async () =>
-              (
-                await tx.$queryRaw<{ n: number }[]>`
-                  SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`
-              )[0]!.n,
-            { timeout: 4_000 },
-          )
-          .toBeGreaterThan(0);
-      });
-      await run;
-    } finally {
-      await owner.$disconnect();
-    }
-    expect(await row(id)).toMatchObject({ status: 'CLEAN', purged: false, stored: true });
+    expect(await row(current)).toMatchObject({ status: 'CLEAN', purged: false, stored: true });
   });
 
   it('empties the queue of a deleted generation; a failed one stays', async () => {
@@ -247,6 +217,22 @@ describe('Follow-up files task (integration)', () => {
     expect((await prisma.followupFileDeletion.findMany()).map((d) => d.attachmentId)).toEqual([
       stuck,
     ]);
+  });
+
+  it('leaves a queued file until its time', async () => {
+    const id = randomUUID();
+    await storage.put(id, Buffer.from('x'), 'image/jpeg');
+    const later = new Date(Date.now() + 30 * MINUTE);
+    await prisma.followupFileDeletion.create({ data: { attachmentId: id, queuedAt: later } });
+    await task.run();
+    expect(existsSync(join(dir, 'followup', id))).toBe(true);
+    await prisma.followupFileDeletion.update({
+      where: { attachmentId: id },
+      data: { queuedAt: new Date(Date.now() - MINUTE) },
+    });
+    await task.run();
+    expect(existsSync(join(dir, 'followup', id))).toBe(false);
+    expect(await prisma.followupFileDeletion.count()).toBe(0);
   });
 
   it('runs once at a time', async () => {
