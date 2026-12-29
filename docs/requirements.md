@@ -192,6 +192,7 @@ export on the student and generation pages, and transcript settings.
 | FUP-05 | A Trainer can sync one student from the student's page, and views the academic pages without changing them (RO12).                                                                           |
 | FUP-06 | Students, the Admin and outside systems never learn that a card exists. Reading and changing a card is audited with IDs only.                                                                |
 | FUP-07 | A card can hold one photo and up to 20 files, opened only after a clean virus scan; Managers and Coordinators can delete them, for good (FL1–FL9).                                           |
+| FUP-08 | When a term is released, "System" adds every student with a failed subject to Follow-up, or comments on the card and moves it back (AR1–AR7).                                                |
 
 ### 2.10 Audit & monitoring (OBS)
 

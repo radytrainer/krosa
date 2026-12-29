@@ -7,6 +7,23 @@ code was later removed or changed, so it cannot be checked now
 
 _Last updated: 2026-12-29_
 
+## Automatic add on release, Phase 4 (2026-12-29, built, not deployed)
+
+Decisions AR1–AR7. Branch `feature/followup-phase4`. Migration `20261229120000_followup_release_runs`
+applied to `ssrs_test` only; `ssrs` and `krosa_beta` wait for the owner's approval. Team mode:
+task-reviewer and security-reviewer PASS; their code findings were fixed and not reviewed again.
+QA PASS, no product defect.
+
+| Check                  | Result                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| lint, typecheck, build | pass                                                                                                                   |
+| unit                   | 885 pass                                                                                                               |
+| integration            | 1,172 pass, 5 skipped                                                                                                  |
+| e2e                    | 105 pass, 11 skipped; the 11 session-rule tests pass in their own run                                                  |
+| Acceptance             | 20 of 20 checks through the built API and worker, with workbooks read from files                                       |
+| Way back               | on a copy of `ssrs_test`: stops when System has added anything, otherwise restores the old schema                      |
+| Not verified           | real Google Sheets, the beta server, a real phone; the retry waits and an unconfirmed grade scale only by worker tests |
+
 ## Permanent file deletion, action menus, moves in the thread (2026-12-29, built, not deployed)
 
 The owner's choice (decisions.md FL5, LB10). A deleted file or photo cannot be restored: the worker

@@ -486,6 +486,37 @@ is stored in the database; posts are jobs in Redis (queue `followup`).
 - **Wrong password on their side:** posts retry with backoff for about 4 hours, then fail with an
   audit entry each. Fix the setting, restart, and resend the term.
 
+## Follow-up after a release (System cards)
+
+Releasing a term leaves one row in `followup_release_runs`. The worker takes it within about 15 seconds
+and adds the students who failed a subject to Follow-up (plan-student-followup.md §8). There is no
+setting. It is not the posts to the outside system above.
+
+- **First deploy:** migrate before the restart. Terms already released get nothing; releasing one again
+  adds its failing students. **Going back to an older version** after System added something: that version
+  cannot show those cards (error 500), and the revert script refuses. Fix forward or restore the backup.
+- **Nobody was added** and the worker log warns `the grade scale is not confirmed`: confirm the
+  generation's grade scale, then release the term again.
+- **A FAILED run** could not be finished for at least one student in five attempts (about 80 minutes, less
+  after a worker restart). The other students are done, except when many rows were locked
+  (`LOCK_TIMEOUT`): three in a row end an attempt. The worker log has one line `Follow-up release run
+failed` with the kinds of error, the audit log one entry `followup.run.failed` (ids and counts). See the
+  open and failed runs:
+
+  ```sql
+  SELECT id, term_id, status, attempts, created_at FROM followup_release_runs WHERE status <> 'DONE';
+  ```
+
+- **Try again:** find and fix the cause first. Then, with the owner's approval and through
+  `scripts/db-guard.sh`, make the run open again; nothing is written twice:
+
+  ```sql
+  UPDATE followup_release_runs SET status = 'PENDING', attempts = 0, finished_at = NULL
+   WHERE id = '<run id>' AND status = 'FAILED';
+  ```
+
+  Releasing the term again works too, but also sends what a release sends (posts, group notice).
+
 ## Follow-up files (AWS setup, turn on or off)
 
 Off until `FOLLOWUP_FILES_STORAGE` is set (decisions.md FL7). First confirm PNC has the students'

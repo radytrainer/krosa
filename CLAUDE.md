@@ -6,20 +6,20 @@ release terms and manage students.
 
 ## Layout
 
-| Path                  | What                                                                        |
-| --------------------- | --------------------------------------------------------------------------- |
-| `apps/api`            | NestJS REST API (`/api/v1`)                                                 |
-| `apps/worker`         | BullMQ worker: syncs, Telegram notices, transcript exports, Follow-up posts |
-| `apps/web`            | Next.js admin and student app                                               |
-| `deploy`              | Beta server (native): Caddyfile and the `app.env` template                  |
-| `packages/sheets`     | Reads term workbooks: layout detection, roster, subject rows                |
-| `packages/sync`       | Sync engine, preview, term enrollments (`student-terms.ts`)                 |
-| `packages/database`   | Prisma schema, migrations, defaults (`ssrs_apply_term_defaults`)            |
-| `packages/shared`     | Types and rules shared by API, worker and web (grading, results)            |
-| `packages/transcript` | Transcript Word template filling, PDF via LibreOffice, ZIP export           |
-| `packages/storage`    | Follow-up files: private S3 bucket, or a local folder for development       |
-| `e2e`                 | Playwright end-to-end scenario                                              |
-| `docs`                | Requirements, design, decisions, operations; start at the table below       |
+| Path                  | What                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `apps/api`            | NestJS REST API (`/api/v1`)                                                                          |
+| `apps/worker`         | BullMQ worker: syncs, Telegram notices, transcript exports, Follow-up posts, files and automatic add |
+| `apps/web`            | Next.js admin and student app                                                                        |
+| `deploy`              | Beta server (native): Caddyfile and the `app.env` template                                           |
+| `packages/sheets`     | Reads term workbooks: layout detection, roster, subject rows                                         |
+| `packages/sync`       | Sync engine, preview, term enrollments (`student-terms.ts`)                                          |
+| `packages/database`   | Prisma schema, migrations, defaults (`ssrs_apply_term_defaults`)                                     |
+| `packages/shared`     | Types and rules shared by API, worker and web (grading, results)                                     |
+| `packages/transcript` | Transcript Word template filling, PDF via LibreOffice, ZIP export                                    |
+| `packages/storage`    | Follow-up files: private S3 bucket, or a local folder for development                                |
+| `e2e`                 | Playwright end-to-end scenario                                                                       |
+| `docs`                | Requirements, design, decisions, operations; start at the table below                                |
 
 ## Docs
 
@@ -89,7 +89,7 @@ E2E_CHANNEL=msedge pnpm test:e2e
   do changes only by migration (decisions.md RO1–RO12). "Admin" for academic work below and above means
   Manager or Coordinator; accounts and passwords are the Admin's.
 - Students see only their own data, and only released terms.
-- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9, LB1–LB10) are sensitive: only roles with
+- Follow-up cards (`/admin/followup`, decisions.md FC1–FC10, FL1–FL9, LB1–LB10, AR1–AR7) are sensitive: only roles with
   `followup.read` see them. No student, integration, Admin or audit response may show that a card
   exists; reasons, comments, label names and file names never go to logs or the audit log. A file opens only after a
   clean virus scan. A student with a card is never

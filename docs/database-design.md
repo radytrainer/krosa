@@ -586,6 +586,22 @@ The app role cannot delete label rows. Permission `followup.labels` for `ACADEMI
 `prisma/reverts/20261229100100_followup_labels.sql` undoes both migrations, before the older scripts
 above; it refuses while there are labels or formatted comments, unless confirmed. The plain text stays.
 
+### Follow-up after a release (migration `20261229120000_followup_release_runs`)
+
+Decisions SF10, SF11. "System" is no account: an empty author means System.
+
+- `followup_release_runs`: `term_id` (goes with its term, CASCADE), `status` (PENDING, DONE, FAILED),
+  `attempts`, `created_at`, `finished_at` (set exactly when not PENDING). One row per release of a term,
+  also of a visible one, written in the release's transaction (`setTermVisibility`); the worker does the
+  rest.
+- `followup_cards.created_by`, `followup_comments.author_id` and `followup_card_events.actor_id` may be
+  NULL. A CHECK allows an event without a person for ADDED and MOVED_BACK only.
+- `followup_comments.release_run_id`: set exactly for a comment without an author, which is never edited
+  (CHECK). Unique with `card_id`: at most one System comment per release and card.
+
+Way back: `prisma/reverts/20261229120000_followup_release_runs.sql`, before the older scripts above; it
+refuses once System added a card, a comment or a move.
+
 ## Generation lifecycle (migration `20261204120000_generation_lifecycle`)
 
 **Graduated** is never stored: a generation with `status = ACTIVE` and `end_date` before today in

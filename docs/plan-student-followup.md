@@ -3,7 +3,7 @@
 Written 2026-12-23. The design is approved in principle. Phase 0 is built. Phase 1 is built and on GitHub
 (`feature/followup-phase1`), not merged or deployed before 1 January 2027. Phase 2 starts on the same
 branch by the owner's decision of 2026-12-25; its deployment still waits for the beta backups and a
-tested restore. Phases 3 and 4 have not started.
+tested restore. Phases 3 and 4 are built (2026-12-28 and 2026-12-29), not merged or deployed.
 
 Follow-up replaces the Trello board trainers use today: one board per generation, one card per
 student, notes as comments. The same work replaces the single `ADMIN` role with five roles.
@@ -18,8 +18,8 @@ Priorities, in order: security, performance, readable code, scalability, maintai
 | 0     | Settle the integration; switch off what an outside system needed  | Built 2026-12-23 on `feature/followup-phase0`, not merged   |
 | 1     | Permissions, roles, user management, account move, clear-data fix | Built from 2026-12-23; deployed after 1 January 2027        |
 | 2     | Board, cards, search, comments, tutor, history, trainer sync      | Built from 2026-12-25; deployed after backups and a restore |
-| 3     | Photo and attachments                                             | After Phase 2                                               |
-| 4     | Automatic add when a term is released                             | After Phase 2; can swap with Phase 3                        |
+| 3     | Photo and attachments                                             | Built 2026-12-28                                            |
+| 4     | Automatic add when a term is released                             | Built 2026-12-29 on `feature/followup-phase4`               |
 
 Nothing here ships before go-live. Each phase has its own branch, reviews (`task-reviewer` and
 `security-reviewer` side by side) and approval.
@@ -89,7 +89,7 @@ Existing tables, columns and rows are not renamed, changed or removed. Added:
 | `followup_card_events`      | 2     | Card history: added, moved, tutor changed, files                                              |
 | `followup_attachments`      | 3     | File name, type, size, scan state and storage key; the file itself is in S3                   |
 | `followup_file_deletions`   | 3     | Files still to remove from S3 after their row is gone, so a failed removal is retried         |
-| `followup_release_runs`     | 4     | One row per release action, so a retried job never comments twice                             |
+| `followup_release_runs`     | 4     | One row per release action: the worker's work list, and why it never comments twice           |
 
 Also:
 
@@ -99,7 +99,8 @@ Also:
   read-only access to the first three tables and no `DELETE` on comments, versions and events.
 - There is no board table: a board is a generation. Its columns come from the students' current class,
   and it is read-only when the generation has graduated or is archived.
-- System comments are stored as data (term, subject, score) and shown with the student's current name.
+- A System comment is stored as the list of failed subjects, with its release (and so its term); it is
+  shown with the student's current name.
 
 Before each migration the owner sees the exact SQL, the reason for each part and the way back.
 
@@ -185,8 +186,8 @@ account's first 12 months. Check the account's Free Tier page before Phase 3. Wi
 
 ## 8. Phase 4: automatic add on release
 
-When a term is released, every student with at least one failed subject (complete, grade E) gets a card
-or a new comment. A card in "Moved out" moves back, and the comment says so.
+Built 2026-12-29. When a term is released, every student with at least one failed subject (complete,
+grade E) gets a card or a new comment. A card in "Moved out" moves back.
 
 ```text
 Term 2
@@ -196,10 +197,21 @@ Term 2
 ```
 
 - The author is "System".
-- The work is queued with the release and never delays, blocks or undoes it, like Telegram notices.
-- Just before writing, the worker checks that the term is still released and the student still fails.
+- The release saves one row in `followup_release_runs`, in its own transaction. The worker looks every 15
+  seconds and does the work; it needs neither Redis nor the posts to the outside system. A term released
+  before this version gets nothing until it is released again.
+- A new card has the reason "Failed 1 subject in Term 2". The reason of an existing card stays.
+- Just before writing, the worker checks that the term is still released, and that the student is active
+  and still fails, with the scores of that moment. A graduated or archived generation gets nothing.
+  Known small gap: a term hidden in the moment between that check and the write still gets the comment of
+  the student at hand.
+- Without a confirmed grade scale nobody can have failed: nothing is added and the worker logs a warning.
+  Confirm the scale, then release the term again.
 - At most one comment per release and student. A comment identical to the card's last System comment
-  for the same term is skipped (SF10).
+  for the same term is skipped (SF10): a card a person moved out then stays out.
+- One student's failure does not stop the others; only three students in a row whose rows are locked (a
+  sheet replacement) end the attempt. The run is tried again after 1, 5, 15 and 60 minutes;
+  after five attempts it is FAILED ([runbook.md](runbook.md) "Follow-up after a release").
 - It reuses the failing-student calculation in `packages/sync/src/followup.ts`.
 
 ## 9. What Phase 0 changed
